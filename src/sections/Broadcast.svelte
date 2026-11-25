@@ -73,10 +73,10 @@
     <button class="btn sm {enabled ? '' : 'pri'}" onclick={() => (enabled = !enabled)}>{enabled ? 'Stop broadcasting' : 'Broadcast'}</button>
   </div>
   <div class="panes" style="grid-template-columns: repeat({cols}, minmax(0, 1fr))">
-    {#each panes as p (p.id)}
+    {#each panes as p, i (p.id)}
       {@const h = store.hostById(p.hostId)}
       {@const prod = store.envOf(h) === 'production'}
-      <div class="pane" class:bcast={enabled && on[p.id]}>
+      <div class="pane" class:bcast={enabled && on[p.id]} style="--i: {i}">
         <div class="ph">
           {#if prod}<span class="badge production">prod</span>{/if}
           <span class="ellipsis">{p.title}</span>
@@ -99,7 +99,9 @@
   .bc.off { background: var(--card); color: var(--muted); border: 1px solid var(--line); font-weight: 500; }
   .bc .btn { color: inherit; border-color: color-mix(in srgb, currentColor 40%, transparent); }
   .panes { flex: 1; min-height: 0; display: grid; grid-auto-rows: minmax(0, 1fr); gap: 6px; }
-  .pane { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; background: var(--tbg); }
+  .pane { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; background: var(--tbg); transition: border-color var(--t-base) var(--ease-out), box-shadow var(--t-base) var(--ease-out); }
+  /* panes arrive one after another when the grid opens (not on later tab switches) */
+  :global(.view.fresh) .pane { animation: wm-pop var(--t-slow) var(--ease-out) backwards; animation-delay: calc(var(--stagger) * var(--i)); }
   .pane.bcast { border-color: color-mix(in srgb, var(--accent) 75%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
   .ph { height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px; font-size: 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
   .pt { position: relative; flex: 1; min-height: 0; }

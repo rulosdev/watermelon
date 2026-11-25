@@ -9,6 +9,7 @@
   import { store, type Tab } from '../lib/state.svelte';
   import { actionFor } from '../lib/keys';
   import Icon from './Icon.svelte';
+  import { dropIn, fadeOut, liftOut, popOut } from '../lib/motion';
 
   let {
     tab,
@@ -467,7 +468,7 @@
   }}></div>
 
   {#if searchOpen}
-    <div class="searchbar">
+    <div class="searchbar" in:dropIn out:liftOut>
       <Icon name="search" size={14} />
       <input class="input" bind:this={searchInput} bind:value={searchText} placeholder="Find" onkeydown={(e) => {
         if (e.key === 'Enter') doSearch(!e.shiftKey);
@@ -514,8 +515,8 @@
 </div>
 
 {#if pasteAsk}
-  <div class="overlay" role="presentation">
-    <div class="dlg" style="width: min(560px, 94vw)">
+  <div class="overlay" role="presentation" out:fadeOut>
+    <div class="dlg" style="width: min(560px, 94vw)" out:popOut>
       <div class="dh"><Icon name="alert" class="acc" />Paste {pasteAsk.lines} lines{production ? ' into a production host' : ''}?</div>
       <div class="db">
         <p class="mut">Each line may run as a command. Check what you are pasting:</p>
@@ -530,8 +531,8 @@
 {/if}
 
 {#if linkAsk}
-  <div class="overlay" role="presentation">
-    <div class="dlg" style="width: min(520px, 94vw)">
+  <div class="overlay" role="presentation" out:fadeOut>
+    <div class="dlg" style="width: min(520px, 94vw)" out:popOut>
       <div class="dh"><Icon name="external" class="acc" />Open this link?</div>
       <div class="db"><p>The program in the terminal points to:</p><code class="url selectable">{linkAsk}</code></div>
       <div class="df"><span class="grow"></span>
@@ -543,8 +544,8 @@
 {/if}
 
 {#if clipAsk !== null}
-  <div class="overlay" role="presentation">
-    <div class="dlg" style="width: min(520px, 94vw)">
+  <div class="overlay" role="presentation" out:fadeOut>
+    <div class="dlg" style="width: min(520px, 94vw)" out:popOut>
       <div class="dh"><Icon name="copy" class="acc" />Copy to your clipboard?</div>
       <div class="db"><p>A program on {store.hostById(tab.hostId)?.label ?? 'this terminal'} wants to put {clipAsk.length} characters on your clipboard.</p><pre class="preview selectable">{clipAsk.slice(0, 1000)}</pre></div>
       <div class="df"><span class="grow"></span>
@@ -558,7 +559,7 @@
 <style>
   .wrap { position: absolute; inset: 0; background: var(--tbg); }
   .wrap.bell { box-shadow: inset 0 0 0 2px var(--accent); }
-  .searchbar { position: absolute; top: 8px; right: 14px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 10px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.4); color: var(--muted); }
+  .searchbar { position: absolute; top: 8px; right: 14px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 10px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--elev-2), var(--edge); color: var(--muted); }
   .searchbar .input { width: 200px; height: 26px; }
   .searchbar .iconbtn { font: 600 11px var(--mono); }
   .state { position: absolute; left: 14px; bottom: 12px; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-size: 12px; z-index: 4; }

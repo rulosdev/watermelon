@@ -2,6 +2,7 @@
   import { onDestroy, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import { isTopModal, popModal, pushModal } from '../lib/modalStack';
+  import { fadeOut, popOut } from '../lib/motion';
 
   let {
     title,
@@ -36,8 +37,8 @@
 
 <svelte:window onkeydown={key} />
 
-<div class="overlay" role="presentation" onmousedown={(e) => { if (e.target === e.currentTarget && onclose) onclose(); }}>
-  <div class="dlg" class:danger style="width: min({width}px, 96vw)" role="dialog" aria-modal="true" aria-label={title}>
+<div class="overlay" role="presentation" out:fadeOut|global onmousedown={(e) => { if (e.target === e.currentTarget && onclose) onclose(); }}>
+  <div class="dlg" class:danger style="width: min({width}px, 96vw)" role="dialog" aria-modal="true" aria-label={title} out:popOut|global>
     <div class="dh">
       {#if icon}<Icon name={icon} class={danger ? '' : 'acc'} />{/if}
       <span class="grow ellipsis">{title}</span>

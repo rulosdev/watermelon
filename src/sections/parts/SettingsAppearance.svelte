@@ -9,6 +9,7 @@
 
   const accent = $derived(store.settings?.accent ?? '#C41E3A');
   const appearance = $derived(store.settings?.appearance ?? 'dark');
+  const motion = $derived(store.settings?.motion ?? 'system');
   const preset = $derived(ACCENTS.find((a) => a.hex.toLowerCase() === accent.toLowerCase()) ?? null);
 
   let hexText = $state('');
@@ -44,6 +45,12 @@
       hexError = true;
     }
   }
+
+  const MOTIONS: { id: T.Settings['motion']; label: string }[] = [
+    { id: 'system', label: 'Follow system' },
+    { id: 'full', label: 'Full' },
+    { id: 'reduced', label: 'Reduced' },
+  ];
 
   const MODES: { id: T.Settings['appearance']; label: string; icon: string }[] = [
     { id: 'dark', label: 'Dark', icon: 'monitor' },
@@ -90,6 +97,18 @@
 
 {#if !compact}
   <div class="field">
+    <span class="label">Motion</span>
+    <div class="seg" role="radiogroup" aria-label="Motion">
+      {#each MOTIONS as m (m.id)}
+        <button class:on={motion === m.id} role="radio" aria-checked={motion === m.id} onclick={() => store.patchSettings((s) => (s.motion = m.id))}>{m.label}</button>
+      {/each}
+    </div>
+    <span class="hint">Reduced turns off slides and fades. Follow system uses your desktop's reduce-motion setting.</span>
+  </div>
+{/if}
+
+{#if !compact}
+  <div class="field">
     <span class="label">Preview</span>
     <div class="pv" aria-hidden="true">
       <div class="pvbar"><Logo size={16} /><span>Watermelon</span><span class="grow"></span><span class="kbd">Ctrl K</span></div>
@@ -106,7 +125,9 @@
 
 <style>
   .sws { display: flex; gap: 8px; flex-wrap: wrap; }
-  .sw { width: 30px; height: 30px; border-radius: 8px; border: none; cursor: pointer; display: grid; place-items: center; color: #fff; }
+  .sw { width: 30px; height: 30px; border-radius: 8px; border: none; cursor: pointer; display: grid; place-items: center; color: #fff; transition: transform var(--t-fast) var(--ease-out), box-shadow var(--t-base) var(--ease-out); }
+  .sw:hover { transform: scale(1.08); }
+  .sw:active { transform: scale(0.94); }
   .sw.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--fg); }
   .custom { display: flex; align-items: center; gap: 10px; margin-top: 4px; flex-wrap: wrap; }
   .picker { width: 30px; height: 30px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); cursor: pointer; flex: none; position: relative; background: conic-gradient(#ff2a3a, #e3b341, #3fb950, #5cc8f5, #6e8bff, #ff6bb5, #ff2a3a); }

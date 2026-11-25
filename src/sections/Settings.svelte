@@ -4,6 +4,8 @@
   import Logo from '../components/Logo.svelte';
   import { api } from '../lib/api';
   import { store } from '../lib/state.svelte';
+  import { rise } from '../lib/motion';
+  import { tick } from 'svelte';
   import type * as T from '../lib/types';
   import SettingsAppearance from './parts/SettingsAppearance.svelte';
   import SettingsData from './parts/SettingsData.svelte';
@@ -47,8 +49,11 @@
   });
 
   function go(id: PageId) {
+    if (id === page) return;
     page = id;
     contentEl?.scrollTo({ top: 0 });
+    // the new page's content settles in, header first
+    tick().then(() => contentEl && rise(contentEl.children, { stagger: 25 }));
   }
 
   function navKey(e: KeyboardEvent) {

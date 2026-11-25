@@ -3,6 +3,7 @@
   import { api } from '../lib/api';
   import { store, SECTIONS, blankHost } from '../lib/state.svelte';
   import { binding, pretty } from '../lib/keys';
+  import { fadeOut, liftOut } from '../lib/motion';
 
   interface Item {
     group: string;
@@ -189,8 +190,8 @@
 </script>
 
 {#if store.paletteOpen}
-  <div class="pov" role="presentation" onmousedown={(e) => { if (e.target === e.currentTarget) store.paletteOpen = false; }}>
-    <div class="pal" role="dialog" aria-label="Command palette">
+  <div class="pov" role="presentation" out:fadeOut onmousedown={(e) => { if (e.target === e.currentTarget) store.paletteOpen = false; }}>
+    <div class="pal" role="dialog" aria-label="Command palette" out:liftOut>
       <div class="pin">
         <Icon name="search" size={18} />
         <input bind:this={input} bind:value={q} oninput={() => (sel = 0)} onkeydown={key} placeholder="Search hosts and actions, or type user@host" spellcheck="false" />
@@ -216,9 +217,9 @@
 {/if}
 
 <style>
-  .pov { position: fixed; inset: 0; z-index: 120; background: radial-gradient(ellipse at 50% 20%, rgba(0,0,0,.25), rgba(0,0,0,.6)); }
-  :global(:root.light) .pov { background: rgba(30, 30, 40, 0.25); }
-  .pal { position: absolute; left: 50%; top: 70px; transform: translateX(-50%); width: min(640px, 92vw); background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 40px 90px rgba(0,0,0,.6), 0 0 70px -24px var(--accent); overflow: hidden; }
+  .pov { position: fixed; inset: 0; z-index: 120; background: var(--scrim); animation: wm-fade var(--t-base) var(--ease-out); }
+  /* centered with margins, so transform is free for the entrance */
+  .pal { position: absolute; left: 0; right: 0; top: 70px; margin: 0 auto; width: min(640px, 92vw); background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--elev-3), var(--edge); overflow: hidden; transform-origin: 50% 0; animation: wm-drop var(--t-slow) var(--ease-out); }
   .pin { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); color: var(--muted); }
   .pin input { flex: 1; background: none; border: none; outline: none; font-size: 16px; color: var(--fg); }
   .res { max-height: min(460px, 60vh); overflow: auto; padding: 4px 8px 8px; }

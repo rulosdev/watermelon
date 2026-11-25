@@ -164,11 +164,18 @@
 <style>
   .wel { position: fixed; inset: 0; z-index: 150; background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 34px; padding: 44px 52px; overflow: auto; }
   .hero { display: flex; flex-direction: column; gap: 14px; justify-content: center; min-height: 0; }
+  .hero > :global(*) { animation: wm-rise var(--t-slow) var(--ease-out) backwards; }
+  .hero > :global(:nth-child(2)) { animation-delay: var(--stagger); }
+  .hero > :global(:nth-child(3)) { animation-delay: calc(var(--stagger) * 2); }
+  .hero > :global(:nth-child(4)) { animation-delay: calc(var(--stagger) * 3); }
+  .hero > :global(:nth-child(5)) { animation-delay: calc(var(--stagger) * 4); }
+  /* each step's card settles in as it replaces the last */
+  .main > :global(.card) { animation: wm-rise var(--t-slow) var(--ease-out) calc(var(--stagger) * 2) backwards; }
   .hero h1 { font-size: 30px; letter-spacing: -0.025em; line-height: 1.1; }
   .hero > p { color: var(--muted); font-size: 14px; max-width: 380px; }
   .steps { list-style: none; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-  .steps li { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
-  .steps li b { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line); font-size: 11.5px; color: var(--muted); flex: none; }
+  .steps li { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); transition: color var(--t-base) var(--ease-out); }
+  .steps li b { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line); font-size: 11.5px; color: var(--muted); flex: none; transition: background-color var(--t-slow) var(--ease-out), border-color var(--t-slow) var(--ease-out), color var(--t-base); }
   .steps li.on { color: var(--fg); font-weight: 600; }
   .steps li.on b { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
   .steps li.done b { border-color: var(--accent); color: var(--accent); }
@@ -177,7 +184,7 @@
   .main > .card { flex: none; }
   .bd p { font-size: 12.5px; line-height: 1.55; }
   .meter { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 2px; }
-  .meter i { height: 4px; border-radius: 4px; background: var(--line); }
+  .meter i { height: 4px; border-radius: 4px; background: var(--line); transition: background-color var(--t-base) var(--ease-out); }
   .meter i.on.s1 { background: var(--danger); }
   .meter i.on.s2 { background: var(--warn); }
   .meter i.on.s3 { background: var(--ok); }

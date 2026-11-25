@@ -3,6 +3,7 @@
   import { api, copyText } from '../lib/api';
   import { store, SECTIONS, type MenuItem } from '../lib/state.svelte';
   import type { Folder, Host } from '../lib/types';
+  import { reveal } from '../lib/motion';
 
   let collapsed = $state<Record<string, boolean>>(JSON.parse(localStorage.getItem('wm.collapsed') ?? '{}'));
   let dragHost = $state<string | null>(null);
@@ -113,14 +114,16 @@
     oncontextmenu={(e) => folderMenu(e, f)}
   >
     <button class="foldbtn" onclick={() => toggle(f.id)}>
-      <Icon name={collapsed[f.id] ? 'chev' : 'chevd'} size={13} />
+      <span class="chv" class:open={!collapsed[f.id]}><Icon name="chev" size={13} /></span>
       <span class="grow ellipsis">{f.name}</span>
       <span class="cnt">{count(f)}</span>
     </button>
   </div>
   {#if !collapsed[f.id]}
-    {#each children(f) as c (c.id)}{@render folderTree(c, depth + 1)}{/each}
-    {#each hostsIn(f) as h (h.id)}{@render hostRow(h, 18 + depth * 14)}{/each}
+    <div class="branch" transition:reveal>
+      {#each children(f) as c (c.id)}{@render folderTree(c, depth + 1)}{/each}
+      {#each hostsIn(f) as h (h.id)}{@render hostRow(h, 18 + depth * 14)}{/each}
+    </div>
   {/if}
 {/snippet}
 
@@ -168,22 +171,25 @@
   .wide { flex: 1; }
   .tree { flex: 1; padding: 0 8px 10px; }
   .sec { font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 14px 8px 6px; }
-  .host { display: flex; align-items: center; gap: 9px; width: 100%; padding: 5px 8px; border-radius: 6px; white-space: nowrap; color: var(--fg); font-size: 13px; background: none; border: none; cursor: pointer; text-align: left; }
+  .host { display: flex; align-items: center; gap: 9px; width: 100%; padding: 5px 8px; border-radius: 6px; white-space: nowrap; color: var(--fg); font-size: 13px; background: none; border: none; cursor: pointer; text-align: left; transition: background-color var(--t-fast) var(--ease-out); }
   .host:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
   .host.on { background: var(--soft); }
   .lat { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-  .fold { border-radius: 6px; }
+  .fold { border-radius: 6px; transition: background-color var(--t-base) var(--ease-out); }
+  .chv { display: inline-grid; place-items: center; transition: transform var(--t-base) var(--ease-out); }
+  .chv.open { transform: rotate(90deg); }
   .fold.drop, .loose.drop { background: var(--soft); }
-  .foldbtn { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 4px; color: var(--muted); font-weight: 550; font-size: 12.5px; background: none; border: none; cursor: pointer; text-align: left; }
+  .foldbtn { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 4px; color: var(--muted); font-weight: 550; font-size: 12.5px; background: none; border: none; cursor: pointer; text-align: left; transition: color var(--t-fast); }
   .foldbtn:hover { color: var(--fg); }
   .cnt { font-size: 11px; color: var(--faint); }
-  .loose { min-height: 8px; border-radius: 6px; }
+  .loose { min-height: 8px; border-radius: 6px; transition: background-color var(--t-base) var(--ease-out); }
   .hint { color: var(--muted); font-size: 12px; padding: 10px 8px; }
   .link { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; font-size: 12px; }
   .foot { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 0; padding: 8px 6px; border-top: 1px solid var(--line); }
-  .nav { position: relative; width: 100%; height: 26px; display: grid; place-items: center; color: var(--muted); background: none; border: none; cursor: pointer; border-radius: 6px; }
+  .nav { position: relative; width: 100%; height: 26px; display: grid; place-items: center; color: var(--muted); background: none; border: none; cursor: pointer; border-radius: 6px; transition: color var(--t-fast) var(--ease-out), transform var(--t-fast) var(--ease-out); }
+  .nav:active { transform: scale(0.9); }
   .nav:hover { color: var(--fg); }
   .nav.on { color: var(--accent); }
-  .nav i { position: absolute; top: -2px; right: -5px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; background: var(--accent); color: var(--accent-fg); font: 700 9px/14px var(--ui); font-style: normal; text-align: center; }
+  .nav i { position: absolute; top: -2px; right: -5px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; background: var(--accent); color: var(--accent-fg); font: 700 9px/14px var(--ui); font-style: normal; text-align: center; animation: wm-badge var(--t-slow) var(--ease-spring); }
   .nav i.warn { background: var(--warn); color: #1b1b1b; }
 </style>

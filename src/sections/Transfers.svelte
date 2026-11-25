@@ -8,6 +8,7 @@
   import { store, fmtBytes, fmtRate, fmtDuration, fmtAgo } from '../lib/state.svelte';
   import type { TransferInfo, TransferRequest } from '../lib/types';
   import { baseName, shownName } from './parts/SftpFiles';
+  import { fadeOut, flip, riseIn } from '../lib/motion';
 
   const SAMPLES = 120;
   const MAX_ATTEMPTS = 5;
@@ -286,7 +287,7 @@
       <div class="hd">History<span class="grow"></span><span class="mut">{history.length ? `${history.length} finished` : ''}</span></div>
       <div class="list scroll">
         {#each history as t (t.id)}
-          <div class="lr">
+          <div class="lr" in:riseIn animate:flip>
             {#if t.state === 'done'}
               <Icon name="check" size={15} class="okc" />
             {:else if t.state === 'failed'}
@@ -329,7 +330,7 @@
     <div class="scroll qlist">
       {#each queue as t (t.id)}
         {@const retrying = !!t.error && t.state !== 'paused'}
-        <div class="q" class:retry={retrying} class:paused={t.state === 'paused'}>
+        <div class="q" class:retry={retrying} class:paused={t.state === 'paused'} in:riseIn out:fadeOut animate:flip>
           <span class="qi" class:warnc={retrying}><Icon name={retrying ? 'sync' : dirIcon(t)} size={15} /></span>
           <div class="n">
             {shownName(t.name)}{#if t.filesTotal > 1}<span class="mut"> · {t.filesDone.toLocaleString()}/{t.filesTotal.toLocaleString()} files</span>{/if}

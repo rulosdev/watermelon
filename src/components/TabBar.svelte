@@ -2,8 +2,40 @@
   import Icon from './Icon.svelte';
   import { api } from '../lib/api';
   import { store, SECTIONS, type Tab } from '../lib/state.svelte';
+  import { tick } from 'svelte';
+  import { fadeOut, flip } from '../lib/motion';
 
   let dragId = $state<string | null>(null);
+
+  // One accent bar that slides to the active tab, instead of each tab drawing its own.
+  let bar: HTMLDivElement | undefined = $state();
+  let ind = $state({ x: 0, w: 0, shown: false, moving: false });
+
+  function measure() {
+    // by id: a closing tab keeps its "on" class while it fades out
+    const id = store.activeTabId;
+    const el = id ? bar?.querySelector<HTMLElement>(`.tab[data-id="${CSS.escape(id)}"]`) : null;
+    if (!el) {
+      ind = { ...ind, shown: false };
+      return;
+    }
+    // first placement snaps; after that it glides
+    ind = { x: el.offsetLeft, w: el.offsetWidth, shown: true, moving: ind.shown };
+  }
+
+  $effect(() => {
+    // re-measure when the active tab, the tab set or a title (width) changes
+    void store.activeTabId;
+    void store.tabs.map((t) => t.id + t.title).join();
+    tick().then(measure);
+  });
+
+  $effect(() => {
+    if (!bar) return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(bar);
+    return () => ro.disconnect();
+  });
 
   function icon(t: Tab): string {
     switch (t.kind) {
@@ -64,13 +96,15 @@
   }
 </script>
 
-<div class="tabs" role="tablist">
+<div class="tabs" role="tablist" bind:this={bar}>
+  <span class="ind" class:shown={ind.shown} class:moving={ind.moving} style="transform: translateX({ind.x}px); width: {ind.w}px"></span>
   {#each store.tabs as t (t.id)}
     {@const h = store.hostById(t.hostId)}
     {@const prod = store.envOf(h) === 'production'}
     {@const st = h ? store.conn[h.id]?.state : undefined}
     <div
       class="tab"
+      data-id={t.id}
       class:on={t.id === store.activeTabId}
       class:exited={t.exited}
       role="tab"
@@ -85,6 +119,8 @@
       onauxclick={(e) => { if (e.button === 1) close(t); }}
       oncontextmenu={(e) => menu(e, t)}
       title={h ? `${h.user ? h.user + '@' : ''}${h.address}` : t.title}
+      animate:flip
+      out:fadeOut
     >
       {#if prod}<span class="envbar"></span>{:else}<Icon name={icon(t)} size={14} />{/if}
       <span class="ellipsis">{t.title}</span>
@@ -100,18 +136,21 @@
 </div>
 
 <style>
-  .tabs { height: 38px; flex: none; display: flex; align-items: stretch; background: var(--chrome); border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .tabs { position: relative; height: 38px; flex: none; display: flex; align-items: stretch; background: var(--chrome); border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .ind { position: absolute; left: 0; top: 0; height: 2px; background: var(--accent); z-index: 1; opacity: 0; pointer-events: none; transition: opacity var(--t-fast); }
+  .ind.shown { opacity: 1; }
+  .ind.moving { transition: transform var(--t-slow) var(--ease-out), width var(--t-slow) var(--ease-out), opacity var(--t-fast); }
   .tabs::-webkit-scrollbar { display: none; }
-  .tab { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; color: var(--muted); border-right: 1px solid var(--line); white-space: nowrap; position: relative; font-size: 12.5px; max-width: 230px; min-width: 0; cursor: default; flex: none; }
+  .tab { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; color: var(--muted); border-right: 1px solid var(--line); white-space: nowrap; position: relative; font-size: 12.5px; max-width: 230px; min-width: 0; cursor: default; flex: none; background: var(--chrome); transition: color var(--t-fast) var(--ease-out), background-color var(--t-base) var(--ease-out), opacity var(--t-base); animation: tabin var(--t-slow) var(--ease-out); }
+  @keyframes tabin { from { opacity: 0; transform: translateY(5px); } }
   .tab:hover { color: var(--fg); }
   .tab.on { color: var(--fg); background: var(--bg); }
-  .tab.on::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--accent); }
   .tab.exited { opacity: 0.6; }
   .envbar { width: 3px; height: 14px; border-radius: 2px; background: var(--accent); flex: none; }
-  .x { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; background: none; border: none; color: var(--muted); cursor: pointer; opacity: 0; flex: none; }
+  .x { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; background: none; border: none; color: var(--muted); cursor: pointer; opacity: 0; flex: none; transition: opacity var(--t-fast), background-color var(--t-fast), color var(--t-fast); }
   .tab:hover .x, .tab.on .x { opacity: 0.7; }
   .x:hover { opacity: 1 !important; background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg); }
-  .plus { padding: 0 12px; background: none; border: none; color: var(--muted); cursor: pointer; flex: none; }
+  .plus { padding: 0 12px; background: none; border: none; color: var(--muted); cursor: pointer; flex: none; transition: color var(--t-fast); }
   .plus:hover { color: var(--fg); }
   .spinner.small { width: 11px; height: 11px; border-width: 1.5px; }
   .agent { display: grid; place-items: center; color: var(--muted); }

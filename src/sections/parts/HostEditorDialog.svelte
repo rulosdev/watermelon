@@ -652,7 +652,9 @@
   .ap { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 12px; }
   .notes { min-height: 92px; flex: 1; }
   .swatches { gap: 6px; flex-wrap: wrap; }
-  .sw { width: 22px; height: 22px; border-radius: 6px; border: 2px solid transparent; cursor: pointer; display: grid; place-items: center; color: var(--muted); }
+  .sw { width: 22px; height: 22px; border-radius: 6px; border: 2px solid transparent; cursor: pointer; display: grid; place-items: center; color: var(--muted); transition: transform var(--t-fast) var(--ease-out), box-shadow var(--t-base) var(--ease-out); }
+  .sw:hover { transform: scale(1.08); }
+  .sw:active { transform: scale(0.94); }
   .sw.none { background: var(--inp); border-color: var(--line); }
   .sw.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--fg); }
   .idsum { gap: 10px; }

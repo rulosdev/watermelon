@@ -3,6 +3,7 @@
   import FilePane from '../components/FilePane.svelte';
   import Icon from '../components/Icon.svelte';
   import { store, type Tab } from '../lib/state.svelte';
+  import { slideIn, slideOut } from '../lib/motion';
 
   let { tab, active }: { tab: Tab; active: boolean } = $props();
 
@@ -51,7 +52,7 @@
   </div>
   {#if tab.companion}
     <div class="divider" class:on={dragging} onpointerdown={startDrag} role="separator" aria-orientation="vertical"></div>
-    <div class="fpane" style="width:{paneWidth}px">
+    <div class="fpane" style="width:{paneWidth}px" in:slideIn out:slideOut>
       <div class="fhead">
         <Icon name="folder" size={14} />
         <span class="grow ellipsis">{tab.kind === 'local' ? 'This computer' : host?.label}</span>

@@ -489,6 +489,8 @@ pub struct Settings {
     pub accent: String,
     /// "dark" | "light" | "system"
     pub appearance: String,
+    /// "system" (follow the OS reduce-motion setting) | "full" | "reduced"
+    pub motion: String,
     /// "en" | "es"
     pub language: String,
     pub terminal: TerminalSettings,
@@ -511,6 +513,7 @@ impl Default for Settings {
         Settings {
             accent: "#C41E3A".into(),
             appearance: "dark".into(),
+            motion: "system".into(),
             language: "en".into(),
             terminal: TerminalSettings::default(),
             security: SecuritySettings::default(),

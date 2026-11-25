@@ -247,7 +247,16 @@ class Store {
     root.style.setProperty('--accent', s.accent);
     root.style.setProperty('--accent-fg', contrastFg(s.accent));
     const light = s.appearance === 'light' || (s.appearance === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches);
+    if (themeApplied && root.classList.contains('light') !== light) {
+      // cross-fade colors for a moment instead of flashing to the other theme
+      root.classList.add('wm-theme-fade');
+      clearTimeout(themeFadeTimer);
+      themeFadeTimer = setTimeout(() => root.classList.remove('wm-theme-fade'), 320);
+    }
+    themeApplied = true;
     root.classList.toggle('light', light);
+    const reduced = s.motion === 'reduced' || ((s.motion ?? 'system') === 'system' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    root.dataset.motion = reduced ? 'reduced' : 'full';
   }
 
   async saveSettings(next: T.Settings): Promise<void> {
@@ -603,7 +612,17 @@ export function contrastFg(hex: string): string {
   return lum > 0.72 ? '#16171b' : '#ffffff';
 }
 
+let themeApplied = false;
+let themeFadeTimer: ReturnType<typeof setTimeout> | undefined;
+
 export const store = new Store();
+
+// Follow the OS when the theme or motion setting is "system".
+if (typeof window !== 'undefined' && window.matchMedia) {
+  for (const q of ['(prefers-color-scheme: light)', '(prefers-reduced-motion: reduce)']) {
+    window.matchMedia(q).addEventListener('change', () => store.applyTheme());
+  }
+}
 
 // ------------------------------------------------------------------ formatting helpers
 

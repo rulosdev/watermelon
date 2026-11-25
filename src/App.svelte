@@ -27,6 +27,7 @@
   import { store } from './lib/state.svelte';
   import { actionFor, binding, pretty } from './lib/keys';
   import { api, isTauri } from './lib/api';
+  import { fresh } from './lib/motion';
 
   let bootError = $state<string | null>(null);
 
@@ -126,7 +127,7 @@
         <div class="content">
           {#each store.tabs as tab (tab.id)}
             {@const active = tab.id === store.activeTabId}
-            <div class="view" class:hidden={!active}>
+            <div class="view" class:hidden={!active} use:fresh>
               {#if tab.kind === 'terminal' || tab.kind === 'local'}
                 <Workspace {tab} {active} />
               {:else if tab.kind === 'grid'}
@@ -197,10 +198,10 @@
 
 <style>
   .boot { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; color: var(--muted); }
-  .shell { height: 100%; display: flex; flex-direction: column; }
+  .shell { height: 100%; display: flex; flex-direction: column; animation: wm-fade var(--t-slow) var(--ease-out); }
   .tb { height: 42px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 12px 0 14px; background: var(--chrome); border-bottom: 1px solid var(--line); }
   .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; letter-spacing: -0.01em; width: 210px; flex: none; }
-  .search { flex: 0 1 460px; margin: 0 auto; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; border-radius: 7px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 12.5px; cursor: pointer; text-align: left; }
+  .search { flex: 0 1 460px; margin: 0 auto; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; border-radius: 7px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 12.5px; cursor: pointer; text-align: left; transition: border-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out); }
   .search:hover { border-color: color-mix(in srgb, var(--muted) 40%, var(--line)); color: var(--fg); }
   .tbr { width: 210px; flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
   .setbtn { gap: 6px; }
@@ -208,13 +209,19 @@
   .body { flex: 1; min-height: 0; display: flex; }
   .mn { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .content { flex: 1; min-height: 0; position: relative; }
-  .view { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; }
+  /* fades in every time it is shown (display:none → flex restarts the animation) */
+  .view { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; animation: wm-fade var(--t-base) var(--ease-out); }
   .home { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 30px; }
+  .home > :global(*) { animation: wm-rise var(--t-slow) var(--ease-out) backwards; }
+  .home > :global(:nth-child(2)) { animation-delay: var(--stagger); }
+  .home > :global(:nth-child(3)) { animation-delay: calc(var(--stagger) * 2); }
+  .home > :global(:nth-child(4)) { animation-delay: calc(var(--stagger) * 3); }
+  .home > :global(:nth-child(5)) { animation-delay: calc(var(--stagger) * 4); }
   .home h2 { font-size: 22px; letter-spacing: -0.02em; }
   .quick { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
   .recent { margin-top: 18px; width: min(460px, 100%); text-align: left; }
   .recent .label { margin: 0 0 6px 10px; }
-  .rh { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; background: none; border: none; cursor: pointer; color: var(--fg); font-size: 13px; text-align: left; }
+  .rh { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; background: none; border: none; cursor: pointer; color: var(--fg); font-size: 13px; text-align: left; transition: background-color var(--t-fast) var(--ease-out); }
   .rh:hover { background: var(--soft2); }
   .rh .mono { font-size: 11.5px; }
 </style>

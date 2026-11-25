@@ -220,6 +220,8 @@ export interface HighlightRule { pattern: string; color: string; enabled: boolea
 export interface Settings {
   accent: string;
   appearance: 'dark' | 'light' | 'system';
+  /** 'system' follows the OS reduce-motion setting */
+  motion: 'system' | 'full' | 'reduced';
   language: 'en' | 'es';
   terminal: TerminalSettings;
   security: SecuritySettings;

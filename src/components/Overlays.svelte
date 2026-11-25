@@ -3,19 +3,21 @@
   import Icon from './Icon.svelte';
   import { store } from '../lib/state.svelte';
   import { isTopModal, popModal, pushModal } from '../lib/modalStack';
+  import { fadeOut, flip, popOut, slideOut } from '../lib/motion';
 
   let menuEl: HTMLDivElement | undefined = $state();
-  let pos = $state({ x: 0, y: 0 });
+  /** ox/oy: where the click was, relative to the menu, so it grows out of the cursor. */
+  let pos = $state({ x: 0, y: 0, ox: 0, oy: 0 });
 
   $effect(() => {
     const m = store.menu;
-    if (!m) return;
-    pos = { x: m.x, y: m.y };
-    setTimeout(() => {
-      if (!menuEl) return;
-      const r = menuEl.getBoundingClientRect();
-      pos = { x: Math.min(m.x, window.innerWidth - r.width - 8), y: Math.min(m.y, window.innerHeight - r.height - 8) };
-    }, 0);
+    if (!m || !menuEl) return;
+    // Effects run after the DOM update and before paint: measure now, so the menu shows up
+    // already in place instead of jumping. Its width doesn't depend on where it sits.
+    // offset sizes, not getBoundingClientRect: the entrance scale would shrink the box.
+    const x = Math.max(8, Math.min(m.x, window.innerWidth - menuEl.offsetWidth - 8));
+    const y = Math.max(8, Math.min(m.y, window.innerHeight - menuEl.offsetHeight - 8));
+    pos = { x, y, ox: m.x - x, oy: m.y - y };
   });
 
   function close() {
@@ -44,13 +46,13 @@
 </script>
 
 <svelte:window
-  onmousedown={(e) => { if (store.menu && menuEl && !menuEl.contains(e.target as Node)) close(); }}
+  onmousedown={(e) => { if (store.menu && menuEl && !(e.target instanceof Node && menuEl.contains(e.target))) close(); }}
   onkeydown={(e) => { if (e.key === 'Escape' && store.menu) close(); else if (e.key === 'Escape' && store.askDialog && isTopModal(askModal)) { e.stopPropagation(); answer(false); } }}
   onblur={close}
 />
 
 {#if store.menu}
-  <div class="menu" bind:this={menuEl} style="left:{pos.x}px; top:{pos.y}px" role="menu">
+  <div class="menu" bind:this={menuEl} style="left:{pos.x}px; top:{pos.y}px; --origin: {pos.ox}px {pos.oy}px" role="menu" out:fadeOut={{ duration: 90 }}>
     {#each store.menu.items as it}
       {#if it.separator}<hr />
       {:else if it.header}<div class="mh">{it.header}</div>
@@ -67,8 +69,8 @@
 
 {#if store.askDialog}
   {@const a = store.askDialog}
-  <div class="overlay" role="presentation" style="z-index: 250">
-    <form class="dlg" class:danger={a.danger} style="width: min(480px, 94vw)" onsubmit={(e) => { e.preventDefault(); if (!askBlocked) answer(true); }}>
+  <div class="overlay" role="presentation" style="z-index: 250" out:fadeOut>
+    <form class="dlg" class:danger={a.danger} style="width: min(480px, 94vw)" out:popOut onsubmit={(e) => { e.preventDefault(); if (!askBlocked) answer(true); }}>
       <div class="dh">{#if !a.danger}<Icon name="info" class="acc" />{:else}<Icon name="alert" />{/if}{a.title}</div>
       <div class="db">
         {#if a.message}<p class="selectable" style="white-space: pre-wrap">{a.message}</p>{/if}
@@ -88,7 +90,7 @@
 
 <div class="toasts" aria-live="polite">
   {#each store.toasts as t (t.id)}
-    <div class="toast {t.kind}">
+    <div class="toast {t.kind}" animate:flip out:slideOut={{ x: 28 }}>
       <span class="ti"><Icon name={t.kind === 'success' ? 'check' : t.kind === 'error' ? 'alert' : t.kind === 'warning' ? 'alert' : 'info'} size={16} /></span>
       <div class="grow selectable"><b>{t.title}</b>{#if t.body}<small>{t.body}</small>{/if}</div>
       {#if t.action}<button class="btn sm" onclick={() => { t.action!.run(); store.dismissToast(t.id); }}>{t.action.label}</button>{/if}

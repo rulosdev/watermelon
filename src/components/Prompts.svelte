@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import { api } from '../lib/api';
   import { store, fmtAgo } from '../lib/state.svelte';
+  import { fadeOut, popOut } from '../lib/motion';
 
   const hk = $derived(store.hostKeyPrompts[0] ?? null);
   const choice = $derived(store.choicePrompts[0] ?? null);
@@ -29,9 +30,9 @@
 </script>
 
 {#if hk}
-  <div class="overlay" role="presentation">
+  <div class="overlay" role="presentation" out:fadeOut>
     {#if hk.kind === 'new'}
-      <div class="dlg" style="width: min(460px, 96vw)" role="alertdialog" aria-label="First connection">
+      <div class="dlg" style="width: min(460px, 96vw)" role="alertdialog" aria-label="First connection" out:popOut|global>
         <div class="dh"><Icon name="shield" class="acc" />First connection<span class="mut" style="font-weight:400">{label}</span></div>
         <div class="db">
           <p class="mut">Watermelon has never seen this server. Compare its fingerprint with the one your admin gave you before you trust it.</p>
@@ -48,7 +49,7 @@
         </div>
       </div>
     {:else}
-      <div class="dlg danger" style="width: min(500px, 96vw)" role="alertdialog" aria-label="Host key changed">
+      <div class="dlg danger" out:popOut|global style="width: min(500px, 96vw)" role="alertdialog" aria-label="Host key changed">
         <div class="dh"><Icon name="shieldAlert" />Host key changed · connection blocked</div>
         <div class="db">
           <p><b>{label}</b> sent a different key from the one saved{hk.savedAt ? ` ${fmtAgo(hk.savedAt)}` : ''}. The server may have been reinstalled, or someone may be intercepting the connection.</p>
@@ -77,8 +78,8 @@
     {/if}
   </div>
 {:else if choice}
-  <div class="overlay" role="presentation">
-    <div class="dlg" style="width: min(520px, 96vw)" role="alertdialog" aria-label={choice.title}>
+  <div class="overlay" role="presentation" out:fadeOut>
+    <div class="dlg" style="width: min(520px, 96vw)" role="alertdialog" aria-label={choice.title} out:popOut>
       <div class="dh"><Icon name="info" class="acc" />{choice.title}</div>
       <div class="db"><p class="selectable" style="white-space: pre-wrap">{choice.message}</p></div>
       <div class="df" style="flex-wrap: wrap">
@@ -92,7 +93,7 @@
 {/if}
 
 {#if store.authPending.length && !hk}
-  <div class="waiting">
+  <div class="waiting" out:fadeOut>
     <Icon name="lock" size={14} />
     <span><b>{store.authPending[0].title}</b> — answer in the secure prompt window.</span>
   </div>
@@ -100,5 +101,6 @@
 
 <style>
   .bad { color: var(--accent); }
-  .waiting { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 9px; padding: 8px 14px; border-radius: 999px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: 0 10px 30px rgba(0,0,0,.4); font-size: 12.5px; }
+  .waiting { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 9px; padding: 8px 14px; border-radius: 999px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: var(--elev-2), var(--edge); font-size: 12.5px; animation: waitin var(--t-slow) var(--ease-out); }
+  @keyframes waitin { from { opacity: 0; transform: translate(-50%, 10px); } }
 </style>
