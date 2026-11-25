@@ -1,0 +1,36 @@
+[package]
+name = "wm-core"
+description = "Watermelon core: SSH, SFTP, vault and everything that is not UI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+argon2 = "0.6.0"
+base64 = "0.23.1"
+chacha20poly1305 = "0.11.0"
+directories = "6.0.0"
+futures = "0.3.34"
+getrandom = "0.4.3"
+hmac = "0.13.0"
+log = "0.4.35"
+portable-pty = "0.9.0"
+qrcode = "0.15.0"
+russh = { version = "0.65.4", default-features = false, features = ["ring", "rsa", "flate2"] }
+russh-sftp = "4.0.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha1 = "0.11.0"
+sha2 = "0.11.1"
+sysinfo = "0.38.4"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-util = { version = "0.7.20", features = ["io"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+zeroize = "1.9.2"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+zeroize = "1.9.2"

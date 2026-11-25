@@ -1,0 +1,354 @@
+//! End-to-end tests against a real OpenSSH server.
+//!
+//! Start the throwaway server first: `scripts/e2e-sshd.sh` (127.0.0.1:2222, its own keys
+//! under target/e2e-sshd/), then run `WM_E2E=1 cargo test -p wm-core --test e2e_ssh`.
+//! Without WM_E2E=1 the test is skipped.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::{Duration, Instant};
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use wm_core::events::{Event, EventSink};
+use wm_core::model::{Host, HostAuth, Tunnel, TunnelKind};
+use wm_core::paths::Paths;
+use wm_core::prompts::{AuthAnswer, HostKeyDecision};
+use wm_core::transfers::TransferRequest;
+use wm_core::{Core, Error, keys, ops, sftp, terminal};
+use zeroize::Zeroizing;
+
+struct AutoSink {
+    core: OnceLock<Weak<Core>>,
+    decision: Mutex<HostKeyDecision>,
+    passphrase: Mutex<Option<String>>,
+    choice: Mutex<String>,
+    host_key_prompts: Mutex<Vec<String>>,
+}
+
+impl EventSink for AutoSink {
+    fn emit(&self, e: Event) {
+        let Some(core) = self.core.get().and_then(|w| w.upgrade()) else { return };
+        match e {
+            Event::HostKeyPrompt(p) => {
+                self.host_key_prompts.lock().unwrap().push(p.kind.clone());
+                let _ = core.prompts.respond_host_key(&p.prompt_id, *self.decision.lock().unwrap());
+            }
+            Event::AuthPrompt(p) => {
+                let pass = self.passphrase.lock().unwrap().clone();
+                let ans = pass.map(|s| AuthAnswer { answers: p.fields.iter().map(|_| Zeroizing::new(s.clone())).collect(), remember: false });
+                let _ = core.prompts.respond_auth(&p.prompt_id, ans);
+            }
+            Event::ChoicePrompt(p) => {
+                let _ = core.prompts.respond_choice(&p.prompt_id, &self.choice.lock().unwrap());
+            }
+            _ => {}
+        }
+    }
+}
+
+fn e2e_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/e2e-sshd")
+}
+
+fn sha256_file(p: &Path) -> String {
+    wm_core::crypto::sha256_hex(&std::fs::read(p).unwrap())
+}
+
+fn user() -> String {
+    std::env::var("USER").unwrap_or_else(|_| "root".into())
+}
+
+fn host(label: &str, key: &str) -> Host {
+    Host {
+        label: label.into(),
+        address: "127.0.0.1".into(),
+        port: std::env::var("WM_E2E_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(2222),
+        user: user(),
+        auth: HostAuth { key_id: Some(key.into()), ..Default::default() },
+        keepalive_secs: 10,
+        ..Default::default()
+    }
+}
+
+async fn wait_transfer(core: &Arc<Core>, id: &str) -> wm_core::events::TransferInfo {
+    let start = Instant::now();
+    loop {
+        let t = core.transfers.list().into_iter().find(|t| t.id == id).expect("transfer exists");
+        if matches!(t.state.as_str(), "done" | "failed" | "cancelled") {
+            return t;
+        }
+        assert!(start.elapsed() < Duration::from_secs(120), "transfer took too long: {t:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+async fn echo_server() -> u16 {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = l.accept().await else { return };
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                loop {
+                    match s.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => {
+                            if s.write_all(&buf[..n]).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+    port
+}
+
+async fn roundtrip(port: u16, msg: &[u8]) -> Vec<u8> {
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    s.write_all(msg).await.unwrap();
+    let mut out = vec![0u8; msg.len()];
+    tokio::time::timeout(Duration::from_secs(10), s.read_exact(&mut out)).await.expect("echo timed out").unwrap();
+    out
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn end_to_end() {
+    if std::env::var("WM_E2E").as_deref() != Ok("1") {
+        eprintln!("skipped: set WM_E2E=1 and run scripts/e2e-sshd.sh");
+        return;
+    }
+    let dir = e2e_dir();
+    assert!(dir.join("client_ed25519").exists(), "run scripts/e2e-sshd.sh first");
+    let tmp = tempfile::tempdir().unwrap();
+    let sink = Arc::new(AutoSink {
+        core: OnceLock::new(),
+        decision: Mutex::new(HostKeyDecision::Trust),
+        passphrase: Mutex::new(Some("test-passphrase".into())),
+        choice: Mutex::new("overwrite".into()),
+        host_key_prompts: Mutex::new(vec![]),
+    });
+    let core = Core::new(Paths::at(tmp.path()), sink.clone()).unwrap();
+    sink.core.set(Arc::downgrade(&core)).ok();
+    core.vault_create("e2e master password").unwrap();
+
+    // keys: a plain one and a passphrase-protected one
+    let plain = keys::decode(&std::fs::read_to_string(dir.join("client_ed25519")).unwrap(), None).unwrap();
+    let plain = core.key_add(&plain, "e2e plain", None, None).unwrap();
+    let enc_text = std::fs::read_to_string(dir.join("client_enc")).unwrap();
+    assert!(keys::needs_passphrase(&enc_text));
+    let enc = keys::decode(&enc_text, Some("test-passphrase")).unwrap();
+    let enc = core.key_add(&enc, "e2e encrypted", Some("test-passphrase"), None).unwrap();
+
+    let h = core.host_save(host("e2e", &plain.id)).unwrap();
+
+    // ---- connect: strict TOFU prompt, post-quantum kex, modern cipher
+    let conn = core.ssh.get(&core, &h.id).await.expect("connect");
+    let d = conn.details.lock().unwrap().clone();
+    println!("negotiated: {} / {} / {}", d.kex, d.cipher, d.host_key_algorithm);
+    assert_eq!(d.kex, "mlkem768x25519-sha256");
+    assert_eq!(d.cipher, "chacha20-poly1305@openssh.com");
+    assert_eq!(sink.host_key_prompts.lock().unwrap().as_slice(), ["new"]);
+    assert_eq!(core.known_hosts().unwrap().len(), 1);
+
+    // ---- exec through POSIX sh even with a fish login shell
+    let out = conn.exec_sh("x=40; echo \"hello-$((x+2))\"", None, Duration::from_secs(10), 1024).await.unwrap();
+    assert_eq!(out.stdout_str().trim(), "hello-42");
+
+    // ---- interactive terminal
+    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let b2 = buf.clone();
+    let sid = terminal::open_remote(&core, &h.id, 100, 30, Arc::new(move |d| b2.lock().unwrap().extend(d))).await.unwrap();
+    core.terminals.resize(&sid, 120, 40).unwrap();
+    core.terminals.write(&sid, b"echo wm-e2e-term-ok\r".to_vec()).unwrap();
+    let start = Instant::now();
+    loop {
+        let text = String::from_utf8_lossy(&buf.lock().unwrap()).to_string();
+        if text.matches("wm-e2e-term-ok").count() >= 2 {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(15), "terminal output: {text}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    core.terminals.close(&sid);
+
+    // ---- local terminal
+    let lbuf = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let l2 = lbuf.clone();
+    let lsid = terminal::open_local(&core, 80, 24, Some("/bin/sh".into()), None, Some("echo local-$((1+1))-ok".into()), Arc::new(move |d| l2.lock().unwrap().extend(d))).unwrap();
+    let start = Instant::now();
+    while !String::from_utf8_lossy(&lbuf.lock().unwrap()).contains("local-2-ok") {
+        assert!(start.elapsed() < Duration::from_secs(10), "local terminal output: {}", String::from_utf8_lossy(&lbuf.lock().unwrap()));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    core.terminals.close(&lsid);
+
+    // ---- SFTP operations
+    let rdir = format!("/tmp/wm-e2e-{}", &wm_core::model::new_id()[..8]);
+    sftp::mkdir(&core, &h.id, &rdir).await.unwrap();
+    let f = format!("{rdir}/a.txt");
+    let m1 = sftp::write_text(&core, &h.id, &f, "first\n", None, false).await.unwrap();
+    let t = sftp::read_text(&core, &h.id, &f, 1 << 20).await.unwrap();
+    assert_eq!(t.content, "first\n");
+    assert!(matches!(sftp::write_text(&core, &h.id, &f, "x", Some(m1 + 1000), false).await, Err(Error::Conflict)));
+    sftp::chmod(&core, &h.id, std::slice::from_ref(&f), 0o640, false).await.unwrap();
+    sftp::write_text(&core, &h.id, &f, "second\n", Some(m1), false).await.unwrap();
+    let st = sftp::stat(&core, &h.id, &f).await.unwrap();
+    assert_eq!(st.permissions, 0o640, "atomic save keeps permissions");
+    assert_eq!(sftp::checksum(&core, &h.id, &f).await.unwrap(), wm_core::crypto::sha256_hex(b"second\n"));
+    sftp::rename(&core, &h.id, &f, &format!("{rdir}/b.txt")).await.unwrap();
+    sftp::symlink(&core, &h.id, "b.txt", &format!("{rdir}/link")).await.unwrap();
+    let listing = sftp::list(&core, &h.id, &rdir).await.unwrap();
+    let names: Vec<_> = listing.entries.iter().map(|e| e.name.as_str()).collect();
+    assert!(names.contains(&"b.txt") && names.contains(&"link"), "{names:?}");
+    assert!(listing.entries.iter().any(|e| e.kind == "symlink" && e.link_target.as_deref() == Some("b.txt")));
+
+    // ---- transfers: upload, download, server-to-server, conflicts, resume
+    let local = tmp.path().join("payload.bin");
+    let data: Vec<u8> = (0..24 * 1024 * 1024u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+    std::fs::write(&local, &data).unwrap();
+    let want = sha256_file(&local);
+    {
+        let mut s = core.settings();
+        s.transfers.verify_checksum = true;
+        core.set_settings(s).unwrap();
+    }
+    let t0 = Instant::now();
+    let up = core
+        .transfers
+        .start(&core, TransferRequest { host_id: h.id.clone(), direction: "upload".into(), sources: vec![local.display().to_string()], dest_dir: rdir.clone(), dest_host_id: None, conflict: None })
+        .unwrap();
+    let info = wait_transfer(&core, &up[0]).await;
+    assert_eq!(info.state, "done", "{info:?}");
+    assert_eq!(info.checksum_ok, Some(true));
+    println!("upload 24 MiB: {:?}", t0.elapsed());
+    let down_dir = tmp.path().join("down");
+    std::fs::create_dir_all(&down_dir).unwrap();
+    let remote_file = format!("{rdir}/payload.bin");
+    let dn = core
+        .transfers
+        .start(&core, TransferRequest { host_id: h.id.clone(), direction: "download".into(), sources: vec![remote_file.clone()], dest_dir: down_dir.display().to_string(), dest_host_id: None, conflict: None })
+        .unwrap();
+    let info = wait_transfer(&core, &dn[0]).await;
+    assert_eq!(info.state, "done", "{info:?}");
+    assert_eq!(sha256_file(&down_dir.join("payload.bin")), want);
+
+    // keep both on conflict
+    let again = core
+        .transfers
+        .start(&core, TransferRequest { host_id: h.id.clone(), direction: "upload".into(), sources: vec![local.display().to_string()], dest_dir: rdir.clone(), dest_host_id: None, conflict: Some("rename".into()) })
+        .unwrap();
+    assert_eq!(wait_transfer(&core, &again[0]).await.state, "done");
+    assert!(sftp::list(&core, &h.id, &rdir).await.unwrap().entries.iter().any(|e| e.name == "payload (2).bin"));
+
+    // resume a download from a partial file
+    let resume_dir = tmp.path().join("resume");
+    std::fs::create_dir_all(&resume_dir).unwrap();
+    std::fs::write(resume_dir.join("payload.bin.wm-part"), &data[..5 * 1024 * 1024]).unwrap();
+    let rs = core
+        .transfers
+        .start(&core, TransferRequest { host_id: h.id.clone(), direction: "download".into(), sources: vec![remote_file.clone()], dest_dir: resume_dir.display().to_string(), dest_host_id: None, conflict: None })
+        .unwrap();
+    assert_eq!(wait_transfer(&core, &rs[0]).await.state, "done");
+    assert_eq!(sha256_file(&resume_dir.join("payload.bin")), want);
+
+    // server to server (a second host entry for the same server)
+    let h2 = core.host_save(Host { label: "e2e-b".into(), ..host("e2e-b", &plain.id) }).unwrap();
+    let rdir2 = format!("{rdir}-b");
+    sftp::mkdir(&core, &h2.id, &rdir2).await.unwrap();
+    let rr = core
+        .transfers
+        .start(&core, TransferRequest { host_id: h.id.clone(), direction: "remote".into(), sources: vec![remote_file.clone()], dest_dir: rdir2.clone(), dest_host_id: Some(h2.id.clone()), conflict: None })
+        .unwrap();
+    assert_eq!(wait_transfer(&core, &rr[0]).await.state, "done");
+    assert_eq!(sftp::checksum(&core, &h2.id, &format!("{rdir2}/payload.bin")).await.unwrap(), want);
+
+    // ---- tunnels
+    let echo = echo_server().await;
+    let save = |name: &str, kind: TunnelKind, bind: &str| {
+        core.tunnel_save(Tunnel { name: name.into(), host_id: h.id.clone(), kind, bind_address: bind.into(), bind_port: 0, dest_host: "127.0.0.1".into(), dest_port: echo, ..Default::default() })
+            .unwrap()
+    };
+    let lt = save("local", TunnelKind::Local, "127.0.0.1");
+    let st = core.tunnels.start(&core, &lt.id, false).await.unwrap();
+    assert_eq!(roundtrip(st.bound_port.unwrap(), b"through-local").await, b"through-local");
+    let public = save("public", TunnelKind::Local, "0.0.0.0");
+    assert!(core.tunnels.start(&core, &public.id, false).await.is_err(), "public binds need confirmation");
+    let dt = save("socks", TunnelKind::Dynamic, "127.0.0.1");
+    let ds = core.tunnels.start(&core, &dt.id, false).await.unwrap();
+    {
+        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", ds.bound_port.unwrap())).await.unwrap();
+        s.write_all(&[5, 1, 0]).await.unwrap();
+        let mut r = [0u8; 2];
+        s.read_exact(&mut r).await.unwrap();
+        assert_eq!(r, [5, 0]);
+        let mut req = vec![5, 1, 0, 1, 127, 0, 0, 1];
+        req.extend_from_slice(&echo.to_be_bytes());
+        s.write_all(&req).await.unwrap();
+        let mut rep = [0u8; 10];
+        s.read_exact(&mut rep).await.unwrap();
+        assert_eq!(rep[1], 0, "SOCKS reply {rep:?}");
+        s.write_all(b"via-socks").await.unwrap();
+        let mut out = [0u8; 9];
+        s.read_exact(&mut out).await.unwrap();
+        assert_eq!(&out, b"via-socks");
+    }
+    let rt = save("remote", TunnelKind::Remote, "127.0.0.1");
+    let rst = core.tunnels.start(&core, &rt.id, false).await.unwrap();
+    assert_eq!(roundtrip(rst.bound_port.unwrap(), b"through-remote").await, b"through-remote");
+    core.tunnels.stop_all();
+
+    // ---- jump host chain
+    let jumped = core.host_save(Host { jump_chain: vec![h.id.clone()], ..host("e2e-jumped", &plain.id) }).unwrap();
+    let jc = core.ssh.get(&core, &jumped.id).await.expect("connect through the jump host");
+    assert_eq!(jc.details.lock().unwrap().via, vec!["e2e".to_string()]);
+    assert_eq!(jc.exec_sh("echo jumped", None, Duration::from_secs(10), 100).await.unwrap().stdout_str().trim(), "jumped");
+
+    // ---- passphrase-protected key (asked through the prompt, then cached)
+    let eh = core.host_save(host("e2e-enc", &enc.id)).unwrap();
+    core.ssh.get(&core, &eh.id).await.expect("login with the encrypted key");
+    *sink.passphrase.lock().unwrap() = None; // a second login must not ask again
+    core.ssh.close(&core, &eh.id).await;
+    core.ssh.get(&core, &eh.id).await.expect("cached key");
+
+    // ---- stats, snippets
+    let s1 = ops::server_stats(&core, &h.id).await.unwrap();
+    assert!(s1.cores > 0 && s1.mem_total > 0, "{s1:?}");
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let s2 = ops::server_stats(&core, &h.id).await.unwrap();
+    assert!(s2.cpu_percent.is_some());
+    let mut vars = BTreeMap::new();
+    vars.insert("word".to_string(), "snippet-ok".to_string());
+    let res = ops::run_on_hosts(&core, "echo {{word}}", &vars, &[h.id.clone(), h2.id.clone()], false).await.unwrap();
+    assert!(res.iter().all(|r| r.stdout.trim() == "snippet-ok" && r.exit_code == Some(0)), "{res:?}");
+
+    // ---- installing a key into authorized_keys (in a throwaway HOME)
+    let fake_home = format!("{rdir}/home");
+    let line = keys::public_line(&keys::generate("ed25519", "rotated").unwrap());
+    let cmd = format!("HOME={}; export HOME; {}", wm_core::sanitize::shell_quote(&fake_home), keys::install_command(&line));
+    assert_eq!(conn.exec_sh(&cmd, None, Duration::from_secs(10), 100).await.unwrap().stdout_str().trim(), "added");
+    assert_eq!(conn.exec_sh(&cmd, None, Duration::from_secs(10), 100).await.unwrap().stdout_str().trim(), "present");
+
+    // ---- a changed host key blocks the connection
+    core.mutate(|d| {
+        for k in d.known_hosts.iter_mut() {
+            k.fingerprint = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".into();
+        }
+        Ok(())
+    })
+    .unwrap();
+    core.ssh.close_all().await;
+    *sink.decision.lock().unwrap() = HostKeyDecision::Reject;
+    let blocked = core.ssh.get(&core, &h.id).await;
+    assert!(matches!(blocked, Err(Error::HostKey(_))), "changed key must block: {:?}", blocked.as_ref().err());
+    assert_eq!(sink.host_key_prompts.lock().unwrap().last().map(String::as_str), Some("changed"));
+    *sink.decision.lock().unwrap() = HostKeyDecision::Replace;
+    core.ssh.get(&core, &h.id).await.expect("replaced key connects");
+
+    // ---- clean up
+    sftp::delete(&core, &h.id, &[rdir.clone(), rdir2.clone()]).await.unwrap();
+    core.ssh.close_all().await;
+}

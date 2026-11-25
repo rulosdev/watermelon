@@ -1,0 +1,28 @@
+[package]
+name = "watermelon"
+description = "Watermelon: fast, private SSH and SFTP"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "watermelon_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+base64 = "0.23.1"
+libc = "0.2.191"
+log = "0.4.35"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tauri = { version = "2", features = ["isolation"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+tokio = { version = "1.54.1", features = ["full"] }
+wm-core = { path = "../crates/wm-core" }
+zeroize = "1.9.2"
+
+[build-dependencies]
+tauri-build = { version = "2", features = ["isolation"] }

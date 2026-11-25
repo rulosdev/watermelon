@@ -1,0 +1,196 @@
+// Helpers shared by FilePane and the SFTP section: paths, icons, name display.
+
+import type { FileEntry } from '../../lib/types';
+
+/** Custom drag type carrying `{ hostId, paths }` between file panes. */
+export const WM_MIME = 'application/x-wm-files';
+
+export interface DragPayload {
+  hostId: string | null;
+  paths: string[];
+}
+
+/** The drag in progress inside this window. `dragover` cannot read the payload, so panes look here. */
+export const drag: { current: (DragPayload & { pane: number; dir: string }) | null } = { current: null };
+
+let paneSeq = 0;
+export const nextPaneId = () => ++paneSeq;
+
+export function parsePayload(raw: string): DragPayload | null {
+  try {
+    const v = JSON.parse(raw) as unknown;
+    if (!v || typeof v !== 'object') return null;
+    const o = v as Record<string, unknown>;
+    const hostId = o.hostId === null ? null : typeof o.hostId === 'string' ? o.hostId : undefined;
+    if (hostId === undefined || !Array.isArray(o.paths)) return null;
+    const paths = o.paths.filter((p): p is string => typeof p === 'string' && p.length > 0);
+    return paths.length ? { hostId, paths } : null;
+  } catch {
+    return null;
+  }
+}
+
+// ------------------------------------------------------------------ paths
+
+/** Windows-style local paths use backslashes; everything else uses '/'. */
+export function sepOf(p: string): '/' | '\\' {
+  return p.includes('\\') && !p.includes('/') ? '\\' : '/';
+}
+
+export function joinPath(dir: string, name: string): string {
+  const s = sepOf(dir);
+  return dir.endsWith(s) ? dir + name : dir + s + name;
+}
+
+export function parentPath(p: string): string {
+  const s = sepOf(p);
+  if (s === '/') {
+    const t = p.replace(/\/+$/, '');
+    if (!t) return '/';
+    const i = t.lastIndexOf('/');
+    return i <= 0 ? '/' : t.slice(0, i);
+  }
+  const t = p.replace(/\\+$/, '');
+  const i = t.lastIndexOf('\\');
+  if (i < 0) return /^[A-Za-z]:$/.test(t) ? t + '\\' : p;
+  const head = t.slice(0, i);
+  return /^[A-Za-z]:$/.test(head) ? head + '\\' : head || '\\';
+}
+
+export function baseName(p: string): string {
+  const s = sepOf(p);
+  const t = p.length > 1 ? p.replace(s === '/' ? /\/+$/ : /\\+$/, '') : p;
+  return t.slice(t.lastIndexOf(s) + 1) || t;
+}
+
+export function isRoot(p: string): boolean {
+  return parentPath(p) === p || p === '/';
+}
+
+export function crumbs(p: string): { label: string; path: string }[] {
+  if (!p) return [];
+  const s = sepOf(p);
+  const out: { label: string; path: string }[] = [];
+  if (s === '/') {
+    out.push({ label: '/', path: '/' });
+    let acc = '';
+    for (const part of p.split('/').filter(Boolean)) {
+      acc += '/' + part;
+      out.push({ label: part, path: acc });
+    }
+    return out;
+  }
+  const parts = p.split('\\').filter(Boolean);
+  let acc = '';
+  parts.forEach((part, i) => {
+    acc = i === 0 ? part + '\\' : joinPath(acc, part);
+    out.push({ label: part, path: acc });
+  });
+  return out;
+}
+
+// ------------------------------------------------------------------ entries
+
+export function isDirLike(e: FileEntry): boolean {
+  return e.kind === 'dir' || (e.kind === 'symlink' && e.targetIsDir);
+}
+
+export function extOf(name: string): string {
+  const n = name.toLowerCase();
+  const i = n.lastIndexOf('.');
+  return i > 0 ? n.slice(i + 1) : '';
+}
+
+const IMAGE = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg', 'tif', 'tiff', 'avif', 'heic']);
+const ARCHIVE = new Set(['zip', 'tar', 'gz', 'tgz', 'bz2', 'tbz2', 'xz', 'txz', 'zst', '7z', 'rar', 'deb', 'rpm', 'apk', 'jar', 'war', 'iso']);
+const CODE = new Set([
+  'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'json', 'yaml', 'yml', 'toml', 'py', 'rb', 'rs', 'go', 'java', 'kt', 'c', 'h', 'cc', 'cpp', 'hpp',
+  'cs', 'php', 'html', 'htm', 'css', 'scss', 'less', 'xml', 'sql', 'sh', 'bash', 'zsh', 'fish', 'ps1', 'lua', 'pl', 'swift', 'vue', 'svelte',
+  'conf', 'ini', 'cfg', 'env', 'tf', 'hcl', 'nginx', 'service', 'dockerfile', 'md', 'markdown',
+]);
+const TEXT = new Set([
+  ...CODE, 'txt', 'log', 'csv', 'tsv', 'properties', 'cnf', 'timer', 'socket', 'mount', 'target', 'path', 'rules', 'list', 'lock', 'gradle',
+  'j2', 'tpl', 'tmpl', 'patch', 'diff', 'rst', 'adoc', 'pem', 'crt', 'pub', 'csr', 'gitignore', 'gitattributes', 'editorconfig', 'htaccess',
+  'desktop', 'repo', 'sample', 'example', 'dist', 'bak', 'old', 'orig', 'cron', 'r', 'ex', 'exs', 'erl', 'hs', 'ml', 'scala', 'clj', 'dart',
+]);
+const BINARY = new Set([
+  ...ARCHIVE, ...IMAGE, 'pdf', 'so', 'a', 'o', 'bin', 'exe', 'dll', 'dylib', 'img', 'qcow2', 'vmdk', 'mp3', 'mp4', 'mkv', 'mov', 'avi', 'wav',
+  'flac', 'ogg', 'webm', 'woff', 'woff2', 'ttf', 'otf', 'db', 'sqlite', 'sqlite3', 'pyc', 'class', 'wasm', 'dat', 'pack', 'idx', 'gpg', 'kdbx',
+  'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods',
+]);
+
+export function fileIcon(e: FileEntry): string {
+  if (isDirLike(e)) return e.kind === 'symlink' ? 'folderOpen' : 'folder';
+  if (e.kind === 'symlink') return 'link';
+  const x = extOf(e.name);
+  if (IMAGE.has(x)) return 'image';
+  if (ARCHIVE.has(x)) return 'archive';
+  if (CODE.has(x) || /^(dockerfile|makefile|containerfile|vagrantfile|jenkinsfile)$/i.test(e.name)) return 'fileCode';
+  return 'file';
+}
+
+/** Files the built-in editor should open on double-click (it still refuses binaries). */
+export function isTextLike(e: FileEntry, maxBytes = 5 * 1024 * 1024): boolean {
+  if (isDirLike(e) || e.size > maxBytes) return false;
+  const x = extOf(e.name);
+  if (BINARY.has(x)) return false;
+  if (TEXT.has(x) || !x) return true; // most config files have no extension
+  return e.size < 1024 * 1024;
+}
+
+export function isArchive(name: string): boolean {
+  return /\.(tar|tar\.gz|tgz|tar\.bz2|tbz2?|tar\.xz|txz|zip)$/i.test(name);
+}
+
+// ------------------------------------------------------------------ names
+
+// C0/C1 controls, bidi overrides/isolates and invisible characters (Trojan Source).
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f؜​‎‏‪-‮⁠-⁩﻿]/g;
+
+/** A file name as shown to the user: invisible and direction-changing characters are escaped. */
+export function shownName(name: string): string {
+  return name.replace(UNSAFE, (c) => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}}`);
+}
+
+export function hasUnsafeChars(name: string): boolean {
+  UNSAFE.lastIndex = 0;
+  const r = UNSAFE.test(name);
+  UNSAFE.lastIndex = 0;
+  return r;
+}
+
+/** Returns an error message, or null when the name can be used as a single path component. */
+export function nameError(name: string, windows = false): string | null {
+  if (!name.trim()) return 'Enter a name';
+  if (name === '.' || name === '..') return 'That name is reserved';
+  if (name.includes('/') || (windows && name.includes('\\'))) return 'A name cannot contain a slash';
+  if (name.includes('\u0000')) return 'The name contains an invalid character';
+  if (name.length > 255) return 'The name is too long';
+  return null;
+}
+
+export function octal(mode: number): string {
+  return (mode & 0o7777).toString(8).padStart(3, '0');
+}
+
+export function symbolic(mode: number): string {
+  const r = (b: number, c: string) => (mode & b ? c : '-');
+  return (
+    r(0o400, 'r') + r(0o200, 'w') + (mode & 0o4000 ? (mode & 0o100 ? 's' : 'S') : r(0o100, 'x')) +
+    r(0o040, 'r') + r(0o020, 'w') + (mode & 0o2000 ? (mode & 0o010 ? 's' : 'S') : r(0o010, 'x')) +
+    r(0o004, 'r') + r(0o002, 'w') + (mode & 0o1000 ? (mode & 0o001 ? 't' : 'T') : r(0o001, 'x'))
+  );
+}
+
+export function kindLabel(e: FileEntry): string {
+  if (e.kind === 'dir') return 'Folder';
+  if (e.kind === 'symlink') return e.targetIsDir ? 'Link to a folder' : 'Symbolic link';
+  if (e.kind === 'other') return 'Special file';
+  const x = extOf(e.name);
+  return x ? `${x.toUpperCase()} file` : 'File';
+}
+
+/** Quotes a path for pasting into a shell prompt when it needs it. */
+export function shellQuote(p: string): string {
+  return /^[\w@%+=:,./~-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`;
+}

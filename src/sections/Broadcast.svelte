@@ -1,0 +1,106 @@
+<script lang="ts">
+  import Terminal from '../components/Terminal.svelte';
+  import Icon from '../components/Icon.svelte';
+  import { api } from '../lib/api';
+  import { untrack } from 'svelte';
+  import { store, type Tab } from '../lib/state.svelte';
+
+  let { tab, active }: { tab: Tab; active: boolean } = $props();
+  // the grid is built once from the members the tab was opened with
+  const initial = untrack(() => ({ id: tab.id, members: tab.members ?? [] }));
+
+  // one pseudo-tab per pane so each terminal keeps its own session
+  let panes = $state<Tab[]>(
+    initial.members.map((m, i) => {
+      const h = store.hostById(m);
+      return m === 'local' || !h
+        ? { id: `${initial.id}-p${i}`, kind: 'local' as const, title: 'Local' }
+        : { id: `${initial.id}-p${i}`, kind: 'terminal' as const, hostId: m, title: h.label };
+    }),
+  );
+  let on = $state<Record<string, boolean>>(Object.fromEntries(initial.members.map((_, i) => [`${initial.id}-p${i}`, true])));
+  let enabled = $state(true);
+
+  const targets = $derived(panes.filter((p) => on[p.id] && p.sessionId && !p.exited));
+  const prodCount = $derived(targets.filter((p) => store.envOf(store.hostById(p.hostId)) === 'production').length);
+  const cols = $derived(panes.length <= 1 ? 1 : panes.length <= 4 ? 2 : 3);
+
+  function fanout(source: Tab, data: string): boolean {
+    if (!enabled || !on[source.id]) return false;
+    for (const p of targets) api.terminalWrite(p.sessionId!, data).catch(() => {});
+    return true;
+  }
+
+  function addPane() {
+    store.openMenu(new MouseEvent('click', { clientX: 300, clientY: 120 }), [
+      { header: 'Add a pane' },
+      { label: 'Local terminal', icon: 'term', run: () => (panes = [...panes, { id: `${tab.id}-p${panes.length}-${Date.now()}`, kind: 'local', title: 'Local' }]) },
+      ...store.library.hosts.slice(0, 30).map((h) => ({
+        label: h.label,
+        icon: 'server',
+        run: () => {
+          const id = `${tab.id}-p${panes.length}-${Date.now()}`;
+          panes = [...panes, { id, kind: 'terminal', hostId: h.id, title: h.label }];
+          on[id] = true;
+        },
+      })),
+    ]);
+  }
+
+  function remove(p: Tab) {
+    panes = panes.filter((x) => x.id !== p.id);
+  }
+</script>
+
+{#if tab.deferred}
+  <div class="deferred-grid">
+    <Icon name="cast" size={28} />
+    <b>{tab.title}</b>
+    <span class="mut">{panes.length} panes, restored from your last session.</span>
+    <button class="btn pri" onclick={() => (tab.deferred = false)}><Icon name="bolt" size={14} />Connect all</button>
+  </div>
+{:else}
+<div class="grid-wrap">
+  <div class="bc" class:off={!enabled}>
+    <Icon name="cast" size={15} />
+    {#if enabled}
+      <span>Broadcasting to {targets.length} pane{targets.length === 1 ? '' : 's'}{prodCount ? ` · ${prodCount} production` : ''}. Each keystroke goes to all of them.</span>
+    {:else}
+      <span>Broadcast is off: each pane gets its own input.</span>
+    {/if}
+    <span class="grow"></span>
+    <button class="btn sm" onclick={addPane}><Icon name="plus" size={13} />Pane</button>
+    <button class="btn sm {enabled ? '' : 'pri'}" onclick={() => (enabled = !enabled)}>{enabled ? 'Stop broadcasting' : 'Broadcast'}</button>
+  </div>
+  <div class="panes" style="grid-template-columns: repeat({cols}, minmax(0, 1fr))">
+    {#each panes as p (p.id)}
+      {@const h = store.hostById(p.hostId)}
+      {@const prod = store.envOf(h) === 'production'}
+      <div class="pane" class:bcast={enabled && on[p.id]}>
+        <div class="ph">
+          {#if prod}<span class="badge production">prod</span>{/if}
+          <span class="ellipsis">{p.title}</span>
+          <span class="grow"></span>
+          <button class="iconbtn" class:on={on[p.id]} title={on[p.id] ? 'Included in broadcast' : 'Not broadcasting'} onclick={() => (on[p.id] = !on[p.id])}><Icon name="cast" size={13} /></button>
+          <button class="iconbtn" title="Remove pane" onclick={() => remove(p)}><Icon name="x" size={13} /></button>
+        </div>
+        <div class="pt"><Terminal tab={p} {active} production={prod} oninput={(d) => fanout(p, d)} /></div>
+      </div>
+    {/each}
+  </div>
+</div>
+{/if}
+
+<style>
+  .deferred-grid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--muted); }
+  .deferred-grid b { color: var(--fg); font-size: 15px; }
+  .grid-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+  .bc { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 8px; background: var(--accent); color: var(--accent-fg); font-weight: 600; font-size: 12.5px; flex: none; }
+  .bc.off { background: var(--card); color: var(--muted); border: 1px solid var(--line); font-weight: 500; }
+  .bc .btn { color: inherit; border-color: color-mix(in srgb, currentColor 40%, transparent); }
+  .panes { flex: 1; min-height: 0; display: grid; grid-auto-rows: minmax(0, 1fr); gap: 6px; }
+  .pane { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; background: var(--tbg); }
+  .pane.bcast { border-color: color-mix(in srgb, var(--accent) 75%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+  .ph { height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px; font-size: 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .pt { position: relative; flex: 1; min-height: 0; }
+</style>

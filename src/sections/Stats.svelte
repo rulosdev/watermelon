@@ -1,0 +1,488 @@
+<script lang="ts">
+  // Server stats over an exec channel. Polls every 5 s only while this tab is shown
+  // and the window is visible.
+  import { untrack } from 'svelte';
+  import Icon from '../components/Icon.svelte';
+  import Modal from '../components/Modal.svelte';
+  import Sparkline from '../components/Sparkline.svelte';
+  import { api, copyText, errorKind, errorMessage } from '../lib/api';
+  import { store, fmtBytes, fmtRate, fmtDuration, fmtAgo, type Tab, type MenuItem } from '../lib/state.svelte';
+  import type { Disk, Host, ServerStats, Service } from '../lib/types';
+
+  let { tab }: { tab: Tab } = $props();
+
+  /** The store's tab object; written through the store rather than the prop. */
+  const self = (): Tab => store.tabs.find((t) => t.id === tab.id) ?? tab;
+
+  const INTERVAL = 5000;
+  const KEEP = 180; // 15 minutes
+  type Series = { cpu: number[]; mem: number[]; disk: number[]; rx: number[]; tx: number[]; load: number[] };
+  type Action = 'start' | 'stop' | 'restart' | 'reload';
+  const empty = (): Series => ({ cpu: [], mem: [], disk: [], rx: [], tx: [], load: [] });
+
+  let stats = $state.raw<ServerStats | null>(null);
+  let err = $state<{ msg: string; kind: string } | null>(null);
+  let loading = $state(false);
+  let userPaused = $state(false);
+  let visible = $state(document.visibilityState === 'visible');
+  let lastAt = $state(0);
+  let now = $state(Date.now());
+  let hist = $state.raw<Series>(empty());
+  let busySvc = $state<string | null>(null);
+  let logs = $state<{ name: string; text: string | null; error: string | null } | null>(null);
+  let pickQuery = $state('');
+  let seq = 0;
+
+  const hostId = $derived(tab.statsHost ?? null);
+  const host = $derived(store.hostById(hostId));
+  const env = $derived(store.envOf(host));
+  const isActive = $derived(store.activeTabId === tab.id);
+  const running = $derived(!!hostId && isActive && visible && !userPaused);
+  const pausedReason = $derived(userPaused ? 'Paused' : !visible ? 'Paused · window hidden' : !isActive ? 'Paused · tab hidden' : '');
+  const root = $derived(stats ? rootDisk(stats.disks) : null);
+  const memPct = $derived(stats && stats.memTotal ? (stats.memUsed / stats.memTotal) * 100 : 0);
+  const unreachable = $derived(!!err && ['connection', 'timeout', 'ssh', 'hostKey', 'auth'].includes(err.kind));
+
+  const hostsSorted = $derived.by(() => {
+    const q = pickQuery.trim().toLowerCase();
+    const on = (h: Host) => store.conn[h.id]?.state === 'connected';
+    return store.library.hosts
+      .filter((h) => !h.archived && (!q || h.label.toLowerCase().includes(q) || h.address.toLowerCase().includes(q)))
+      .sort((a, b) => Number(on(b)) - Number(on(a)) || (b.lastUsed ?? 0) - (a.lastUsed ?? 0) || a.label.localeCompare(b.label));
+  });
+
+  function rootDisk(disks: Disk[]): Disk | null {
+    return disks.find((d) => d.mount === '/') ?? disks[0] ?? null;
+  }
+
+  function push(arr: number[], v: number | null): number[] {
+    if (v == null || !Number.isFinite(v)) return arr;
+    const next = arr.length >= KEEP ? arr.slice(arr.length - KEEP + 1) : arr.slice();
+    next.push(v);
+    return next;
+  }
+
+  function split(s: string): [string, string] {
+    const i = s.indexOf(' ');
+    return i > 0 ? [s.slice(0, i), s.slice(i + 1)] : [s, ''];
+  }
+
+  async function poll(h: string) {
+    const my = ++seq;
+    loading = true;
+    try {
+      const s = await api.serverStats(h);
+      if (my !== seq || h !== hostId) return;
+      stats = s;
+      err = null;
+      lastAt = Date.now();
+      const d = rootDisk(s.disks);
+      hist = {
+        cpu: push(hist.cpu, s.cpuPercent),
+        mem: push(hist.mem, s.memTotal ? (s.memUsed / s.memTotal) * 100 : null),
+        disk: push(hist.disk, d && d.size ? (d.used / d.size) * 100 : null),
+        rx: push(hist.rx, s.netRxBps),
+        tx: push(hist.tx, s.netTxBps),
+        load: push(hist.load, s.load[0]),
+      };
+    } catch (e) {
+      if (my !== seq) return;
+      err = { msg: errorMessage(e), kind: errorKind(e) };
+    } finally {
+      if (my === seq) loading = false;
+    }
+  }
+
+  function refresh() {
+    if (hostId) poll(hostId);
+  }
+
+  // a different host starts from scratch
+  $effect(() => {
+    void hostId;
+    untrack(() => {
+      seq++;
+      stats = null;
+      err = null;
+      lastAt = 0;
+      loading = false;
+      hist = empty();
+    });
+  });
+
+  // polling loop
+  $effect(() => {
+    if (!running || !hostId) return;
+    const h = hostId;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const loop = async () => {
+      await poll(h);
+      if (!stopped) timer = setTimeout(loop, INTERVAL);
+    };
+    const since = Date.now() - untrack(() => lastAt);
+    timer = setTimeout(loop, since >= INTERVAL ? 0 : INTERVAL - since);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  });
+
+  // "updated 3 s ago"
+  $effect(() => {
+    if (!isActive) return;
+    const t = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(t);
+  });
+
+  function chooseHost(id: string) {
+    pickQuery = '';
+    self().statsHost = id;
+  }
+
+  function switchMenu(ev: MouseEvent) {
+    const items: MenuItem[] = [{ header: 'Show stats for' }];
+    for (const h of hostsSorted.slice(0, 14)) {
+      items.push({ label: h.label, icon: store.conn[h.id]?.state === 'connected' ? 'dot' : 'server', disabled: h.id === hostId, run: () => chooseHost(h.id) });
+    }
+    items.push({ separator: true }, { label: 'All hosts…', icon: 'search', run: () => (self().statsHost = null) });
+    store.openMenu(ev, items);
+  }
+
+  // ------------------------------------------------------------ services
+
+  const PAST: Record<Action, string> = { start: 'Started', stop: 'Stopped', restart: 'Restarted', reload: 'Reloaded' };
+  const VERB: Record<Action, string> = { start: 'Start', stop: 'Stop', restart: 'Restart', reload: 'Reload' };
+
+  function svcName(s: Service): string {
+    return s.name.replace(/\.service$/, '');
+  }
+
+  async function service(s: Service, action: Action) {
+    const h = hostId;
+    if (!h || busySvc) return;
+    if (env === 'production') {
+      const ok = await store.confirm(
+        `${VERB[action]} ${s.name} on ${host?.label ?? 'this server'}?`,
+        `This is a production server. ${action === 'stop' ? 'The service stays stopped until someone starts it again.' : action === 'start' ? 'The service will start accepting work.' : 'The service may be briefly unavailable.'}`,
+        VERB[action],
+        true,
+      );
+      if (!ok) return;
+    }
+    busySvc = s.name;
+    try {
+      const out = await api.serviceAction(h, s.name, action);
+      store.toast('success', `${PAST[action]} ${s.name}`, out.trim().slice(0, 300) || undefined);
+      await poll(h);
+    } catch (e) {
+      store.error(`Could not ${action} ${s.name}`, e);
+    } finally {
+      busySvc = null;
+    }
+  }
+
+  function svcMenu(ev: MouseEvent, s: Service) {
+    const activeNow = s.state === 'active';
+    store.openMenu(ev, [
+      { header: s.name },
+      { label: 'Restart', icon: 'sync', disabled: !activeNow, run: () => service(s, 'restart') },
+      { label: 'Reload', icon: 'refresh', disabled: !activeNow, run: () => service(s, 'reload') },
+      activeNow ? { label: 'Stop', icon: 'pause', danger: true, run: () => service(s, 'stop') } : { label: 'Start', icon: 'play', run: () => service(s, 'start') },
+      { separator: true },
+      { label: 'Logs', icon: 'history', run: () => showLogs(s) },
+    ]);
+  }
+
+  async function showLogs(s: Service) {
+    const h = hostId;
+    if (!h) return;
+    logs = { name: s.name, text: null, error: null };
+    try {
+      const text = await api.serviceLogs(h, s.name);
+      if (logs?.name === s.name) logs = { ...logs, text };
+    } catch (e) {
+      if (logs?.name === s.name) logs = { ...logs, error: errorMessage(e) };
+    }
+  }
+
+  function svcChip(s: Service): string {
+    if (s.state === 'active') return 'ok';
+    if (s.state === 'failed') return '';
+    if (s.state === 'activating' || s.state === 'reloading' || s.state === 'deactivating') return 'warn';
+    return 'off';
+  }
+
+  function autofocus(node: HTMLInputElement) {
+    node.focus();
+  }
+</script>
+
+<svelte:document onvisibilitychange={() => (visible = document.visibilityState === 'visible')} />
+
+{#if !hostId}
+  <div class="page">
+    <div class="page-h">
+      <h1>Server stats</h1>
+      <span class="sub">CPU, memory, disks, services and processes, read over SSH. Nothing is installed on the server.</span>
+    </div>
+    <div class="card pickcard">
+      <div class="psearch">
+        <Icon name="search" size={14} />
+        <input class="pinput" placeholder="Search hosts" bind:value={pickQuery} use:autofocus aria-label="Search hosts" spellcheck="false" />
+      </div>
+      <div class="list scroll">
+        {#each hostsSorted as h (h.id)}
+          {@const e = store.envOf(h)}
+          {@const c = store.conn[h.id]?.state}
+          <button class="lr" onclick={() => chooseHost(h.id)}>
+            <span class="dot {c === 'connected' ? '' : 'off'}"></span>
+            <div class="grow">
+              <b>{h.label}{#if e !== 'none'}<span class="badge {e}">{e === 'production' ? 'prod' : e}</span>{/if}</b>
+              <small class="mono">{h.user ? h.user + '@' : ''}{h.address}</small>
+            </div>
+            <span class="mut when">{c === 'connected' ? 'connected' : h.lastUsed ? fmtAgo(h.lastUsed) : ''}</span>
+            <Icon name="chev" size={14} />
+          </button>
+        {:else}
+          <div class="empty"><p>{pickQuery ? 'No hosts match.' : 'No hosts yet. Add one from the Hosts page.'}</p></div>
+        {/each}
+      </div>
+    </div>
+  </div>
+{:else}
+  <div class="page">
+    <div class="page-h">
+      <h1 class="hh">
+        <button class="hostbtn" onclick={switchMenu} title="Switch host">{host?.label ?? 'Unknown host'}<Icon name="chevd" size={14} /></button>
+        {#if env !== 'none'}<span class="badge {env}">{env === 'production' ? 'prod' : env}</span>{/if}
+      </h1>
+      <span class="sub">
+        {#if stats}
+          {stats.osName || stats.osId || 'Linux'} · up {fmtDuration(stats.uptimeSecs)} · {stats.cores} core{stats.cores === 1 ? '' : 's'} · read over SSH, nothing installed
+        {:else}
+          Read over SSH, nothing installed
+        {/if}
+      </span>
+      <div class="acts">
+        {#if pausedReason}
+          <span class="chip off"><Icon name="pause" size={11} />{pausedReason}</span>
+        {:else if loading}
+          <span class="spinner"></span>
+        {:else if lastAt}
+          <span class="mut upd">Updated {Math.max(0, Math.round((now - lastAt) / 1000))} s ago</span>
+        {/if}
+        <button class="btn" onclick={() => (userPaused = !userPaused)}>
+          <Icon name={userPaused ? 'play' : 'pause'} size={14} />{userPaused ? 'Resume' : 'Pause'}
+        </button>
+        <button class="btn" onclick={refresh} disabled={loading}><Icon name="refresh" size={14} />Refresh</button>
+      </div>
+    </div>
+
+    {#if err}
+      <div class="banner err">
+        <Icon name="alert" size={15} />
+        <span class="grow">
+          {unreachable ? `${host?.label ?? 'The host'} is unreachable: ` : 'Could not read stats: '}{err.msg}
+          {#if stats && lastAt}<span class="mut"> · showing the sample from {fmtAgo(lastAt)}</span>{/if}
+        </span>
+        <button class="btn sm pri" onclick={refresh} disabled={loading}>{#if loading}<span class="spinner"></span>{/if}Retry</button>
+      </div>
+    {/if}
+
+    {#if !stats}
+      {#if !err}
+        <div class="empty"><span class="spinner"></span><p>Reading /proc on {host?.label ?? 'the server'}…</p></div>
+      {/if}
+    {:else}
+      {@const s = stats}
+      <div class="tiles" class:stale={!!err}>
+        <div class="card tile">
+          <span class="lbl">CPU</span>
+          {#if s.cpuPercent == null}
+            <span class="val">— <small>measuring…</small></span>
+          {:else}
+            <span class="val">{s.cpuPercent.toFixed(0)} <small>% of {s.cores} core{s.cores === 1 ? '' : 's'}</small></span>
+          {/if}
+          <Sparkline values={hist.cpu.length > 1 ? hist.cpu : [0, 0]} />
+        </div>
+        <div class="card tile">
+          <span class="lbl">Memory</span>
+          <span class="val">{split(fmtBytes(s.memUsed))[0]} <small>{split(fmtBytes(s.memUsed))[1]} / {fmtBytes(s.memTotal)}</small></span>
+          <Sparkline values={hist.mem.length > 1 ? hist.mem : [0, 0]} />
+        </div>
+        <div class="card tile">
+          <span class="lbl">Disk {root?.mount ?? '/'}</span>
+          {#if root && root.size}
+            <span class="val">{((root.used / root.size) * 100).toFixed(0)} <small>% · {fmtBytes(root.size - root.used)} free</small></span>
+          {:else}
+            <span class="val">—</span>
+          {/if}
+          <Sparkline values={hist.disk.length > 1 ? hist.disk : [0, 0]} />
+        </div>
+        <div class="card tile">
+          <span class="lbl">Network</span>
+          {#if s.netRxBps == null}
+            <span class="val">— <small>measuring…</small></span>
+          {:else}
+            <span class="val">{split(fmtRate(s.netRxBps))[0]} <small>{split(fmtRate(s.netRxBps))[1]} ↓ · {fmtRate(s.netTxBps)} ↑</small></span>
+          {/if}
+          <Sparkline values={hist.rx.length > 1 ? hist.rx : [0, 0]} second={hist.tx.length > 1 ? hist.tx : null} />
+        </div>
+        <div class="card tile">
+          <span class="lbl">Load</span>
+          <span class="val">{s.load[0].toFixed(2)} <small>{s.load[1].toFixed(2)} {s.load[2].toFixed(2)}</small></span>
+          <Sparkline values={hist.load.length > 1 ? hist.load : [0, 0]} />
+        </div>
+      </div>
+
+      <div class="r1">
+        <div class="card chartc">
+          <div class="hd">CPU and memory<span class="mut">· CPU solid, memory dashed · % used</span><span class="grow"></span><span class="mut">{memPct.toFixed(0)}% memory{s.swapTotal ? ` · swap ${fmtBytes(s.swapUsed)} / ${fmtBytes(s.swapTotal)}` : ''}</span></div>
+          <div class="chart">
+            {#if hist.cpu.length > 1 || hist.mem.length > 1}
+              <Sparkline values={hist.cpu.length > 1 ? hist.cpu : hist.mem.map(() => 0)} second={hist.mem.length > 1 ? hist.mem : null} height={124} />
+            {:else}
+              <span class="mut wait">The chart fills in as samples arrive every 5 seconds.</span>
+            {/if}
+          </div>
+        </div>
+        <div class="card svcs">
+          <div class="hd">Services<span class="mut">· systemd</span><span class="grow"></span><span class="mut">{s.services.length}</span></div>
+          <div class="scroll">
+            {#each s.services as svc (svc.name)}
+              <div class="svc">
+                <span class="dot {svc.state === 'active' ? '' : svc.state === 'failed' ? 'bad' : 'off'}"></span>
+                <div class="grow sn"><b title={svc.name}>{svcName(svc)}</b><small title={svc.description}>{svc.description}</small></div>
+                <span class="chip {svcChip(svc)}">{svc.sub || svc.state}</span>
+                {#if busySvc === svc.name}
+                  <span class="spinner"></span>
+                {:else if svc.state === 'active'}
+                  <button class="btn ghost sm" onclick={() => service(svc, 'restart')} disabled={!!busySvc}><Icon name="sync" size={12} />Restart</button>
+                {:else}
+                  <button class="btn ghost sm" onclick={() => service(svc, 'start')} disabled={!!busySvc}><Icon name="play" size={12} />Start</button>
+                {/if}
+                <button class="btn ghost sm" onclick={() => showLogs(svc)}>Logs</button>
+                <button class="iconbtn" title="More" onclick={(e) => svcMenu(e, svc)}><Icon name="more" size={14} /></button>
+              </div>
+            {:else}
+              <div class="empty small"><p>No systemd services were found.</p></div>
+            {/each}
+          </div>
+        </div>
+      </div>
+
+      <div class="r2">
+        <div class="card disks">
+          <div class="hd">Disks<span class="grow"></span><span class="mut">{s.disks.length}</span></div>
+          <div class="scroll">
+            <table class="tbl">
+              <colgroup><col /><col style="width:64px" /><col style="width:78px" /><col style="width:130px" /></colgroup>
+              <thead><tr><th>Mount</th><th>FS</th><th>Size</th><th>Used</th></tr></thead>
+              <tbody>
+                {#each s.disks as d (d.mount)}
+                  {@const p = d.size ? (d.used / d.size) * 100 : 0}
+                  <tr>
+                    <td class="mono" title={d.mount}>{d.mount}</td>
+                    <td>{d.fs}</td>
+                    <td>{fmtBytes(d.size)}</td>
+                    <td>
+                      <div class="use" title="{fmtBytes(d.used)} used">
+                        <div class="pb" class:warn={p >= 80 && p < 92}><i style="width:{p.toFixed(1)}%;{p >= 92 ? 'background:var(--danger)' : ''}"></i></div>
+                        <span>{p.toFixed(0)}%</span>
+                      </div>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card procs">
+          <div class="hd">Top processes<span class="grow"></span><span class="mut">by CPU</span></div>
+          <div class="scroll">
+            <table class="tbl">
+              <colgroup><col style="width:72px" /><col style="width:96px" /><col style="width:66px" /><col style="width:66px" /><col /></colgroup>
+              <thead><tr><th>PID</th><th>User</th><th>CPU</th><th>Mem</th><th>Command</th></tr></thead>
+              <tbody>
+                {#each s.processes as p (p.pid)}
+                  <tr>
+                    <td class="mono">{p.pid}</td>
+                    <td title={p.user}>{p.user}</td>
+                    <td>{p.cpu.toFixed(1)}%</td>
+                    <td>{p.mem.toFixed(1)}%</td>
+                    <td class="mono cmd" title={p.command}>{p.command}</td>
+                  </tr>
+                {:else}
+                  <tr><td colspan="5" class="mut">No processes reported.</td></tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    {/if}
+  </div>
+{/if}
+
+{#if logs}
+  {@const l = logs}
+  <Modal title="Logs · {l.name}" icon="history" width={920} onclose={() => (logs = null)}>
+    {#if l.error}
+      <div class="banner err"><Icon name="alert" size={14} />{l.error}</div>
+    {:else if l.text === null}
+      <div class="row"><span class="spinner"></span><span class="mut">Reading the journal…</span></div>
+    {:else}
+      <pre class="logs selectable">{l.text || 'The journal is empty for this unit.'}</pre>
+    {/if}
+    {#snippet footer()}
+      <span class="mut">Last lines from journalctl</span>
+      <span class="grow"></span>
+      <button class="btn" onclick={() => { const svc = stats?.services.find((x) => x.name === l.name); if (svc) showLogs(svc); }}><Icon name="refresh" size={14} />Refresh</button>
+      <button class="btn" disabled={!l.text} onclick={() => l.text && copyText(l.text).then(() => store.toast('success', 'Logs copied'))}><Icon name="copy" size={14} />Copy</button>
+      <button class="btn pri" onclick={() => (logs = null)}>Close</button>
+    {/snippet}
+  </Modal>
+{/if}
+
+<style>
+  .hh { display: flex; align-items: center; gap: 8px; }
+  .hostbtn { display: flex; align-items: center; gap: 6px; background: none; border: 1px solid transparent; border-radius: var(--rad-s); padding: 2px 6px; margin-left: -6px; font: inherit; color: inherit; cursor: pointer; }
+  .hostbtn:hover { border-color: var(--line); background: color-mix(in srgb, var(--fg) 5%, transparent); }
+  .hostbtn :global(svg) { color: var(--muted); }
+  .upd { font-size: 12px; white-space: nowrap; }
+  .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; flex: none; }
+  .tiles.stale { opacity: 0.6; }
+  .tile { padding: 12px 14px; gap: 4px; }
+  .tile .lbl { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .val { font-size: 21px; font-weight: 720; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .val small { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
+  .r1 { display: flex; gap: 14px; height: 196px; flex: none; min-height: 0; }
+  .chartc { flex: 1.45; }
+  .svcs { flex: 1; }
+  .chart { flex: 1; min-height: 0; padding: 12px 12px 8px; display: flex; align-items: flex-end; }
+  .wait { margin: auto; font-size: 12px; }
+  .svcs .scroll { flex: 1; }
+  .svc { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 14px; border-bottom: 1px solid var(--line2); font-size: 12.5px; min-width: 0; }
+  .svc:last-child { border-bottom: none; }
+  .sn { min-width: 0; }
+  .sn b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sn small { display: block; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .r2 { display: flex; gap: 14px; flex: 1; min-height: 200px; }
+  .disks { flex: 1; }
+  .procs { flex: 1.6; }
+  .r2 .scroll { flex: 1; }
+  .use { display: flex; align-items: center; gap: 8px; }
+  .use span { width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+  .cmd { font-size: 12px; }
+  .empty.small { padding: 20px 14px; }
+  .logs { font: 11.5px/1.55 var(--mono); white-space: pre-wrap; word-break: break-all; max-height: 62vh; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--rad-s); background: var(--tbg); color: var(--tfg); margin: 0; }
+  .pickcard { flex: 1; min-height: 0; max-width: 720px; }
+  .psearch { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--muted); flex: none; }
+  .pinput { flex: 1; background: none; border: none; outline: none; color: var(--fg); font-size: 13px; user-select: text; -webkit-user-select: text; }
+  .pickcard .scroll { flex: 1; }
+  .pickcard .lr { width: 100%; background: none; border: none; border-bottom: 1px solid var(--line2); text-align: left; cursor: pointer; color: var(--fg); }
+  .pickcard .lr :global(svg) { color: var(--muted); }
+  .pickcard .lr b .badge { margin-left: 7px; vertical-align: 1px; }
+  .when { font-size: 11.5px; flex: none; }
+</style>

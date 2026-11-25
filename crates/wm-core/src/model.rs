@@ -1,0 +1,598 @@
+//! Data model shared with the UI. Everything here serializes as camelCase JSON.
+//! Secrets (passwords, private keys) never live in these types: they are kept in
+//! `VaultData::secrets` / `VaultData::key_material` and never sent to the UI.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+pub type Id = String;
+
+pub fn new_id() -> Id {
+    uuid::Uuid::new_v4().to_string()
+}
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Environment {
+    Production,
+    Staging,
+    Dev,
+    #[default]
+    None,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HostAuth {
+    /// A shared identity (user + key/password). Overrides the fields below when set.
+    pub identity_id: Option<Id>,
+    /// A key from the vault's key manager.
+    pub key_id: Option<Id>,
+    /// Offer the keys held by the system ssh-agent.
+    pub use_agent: bool,
+    /// Try password authentication (saved password, or ask).
+    pub use_password: bool,
+    /// Allow keyboard-interactive prompts (passwords, one-time codes).
+    pub use_keyboard_interactive: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvVar {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Host {
+    pub id: Id,
+    pub label: String,
+    pub address: String,
+    pub port: u16,
+    pub user: String,
+    pub folder_id: Option<Id>,
+    pub environment: Environment,
+    pub color: Option<String>,
+    pub tags: Vec<String>,
+    pub notes: String,
+    pub auth: HostAuth,
+    /// Jump hosts, first hop first (ids of other hosts).
+    pub jump_chain: Vec<Id>,
+    pub agent_forwarding: bool,
+    pub auto_reconnect: bool,
+    /// Attach (or create) this tmux session after login.
+    pub tmux_session: Option<String>,
+    pub shell_integration: bool,
+    pub startup_command: Option<String>,
+    pub env_vars: Vec<EnvVar>,
+    pub keepalive_secs: u32,
+    pub compression: bool,
+    pub legacy_algorithms: bool,
+    pub encoding: String,
+    pub sftp_start_dir: Option<String>,
+    pub term_theme: Option<String>,
+    pub favorite: bool,
+    pub archived: bool,
+    /// Detected on first connect, e.g. "ubuntu", "debian", "alpine".
+    pub os: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub last_used: Option<i64>,
+}
+
+impl Default for Host {
+    fn default() -> Self {
+        Host {
+            id: String::new(),
+            label: String::new(),
+            address: String::new(),
+            port: 22,
+            user: String::new(),
+            folder_id: None,
+            environment: Environment::None,
+            color: None,
+            tags: Vec::new(),
+            notes: String::new(),
+            auth: HostAuth { use_agent: true, use_password: true, use_keyboard_interactive: true, ..Default::default() },
+            jump_chain: Vec::new(),
+            agent_forwarding: false,
+            auto_reconnect: true,
+            tmux_session: None,
+            shell_integration: false,
+            startup_command: None,
+            env_vars: Vec::new(),
+            keepalive_secs: 30,
+            compression: false,
+            legacy_algorithms: false,
+            encoding: "utf-8".into(),
+            sftp_start_dir: None,
+            term_theme: None,
+            favorite: false,
+            archived: false,
+            os: None,
+            created_at: 0,
+            updated_at: 0,
+            last_used: None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FolderDefaults {
+    pub user: Option<String>,
+    pub port: Option<u16>,
+    pub identity_id: Option<Id>,
+    pub jump_chain: Option<Vec<Id>>,
+    pub environment: Option<Environment>,
+    pub color: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Folder {
+    pub id: Id,
+    pub name: String,
+    pub parent_id: Option<Id>,
+    pub defaults: FolderDefaults,
+    pub collapsed: bool,
+    pub updated_at: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Identity {
+    pub id: Id,
+    pub name: String,
+    pub user: Option<String>,
+    pub key_id: Option<Id>,
+    pub use_agent: bool,
+    pub use_password: bool,
+    pub updated_at: i64,
+}
+
+/// A private key stored in the vault (the material itself is in `VaultData::key_material`).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct KeyRecord {
+    pub id: Id,
+    pub name: String,
+    /// OpenSSH algorithm name, e.g. "ssh-ed25519".
+    pub algorithm: String,
+    pub bits: Option<u32>,
+    pub comment: String,
+    /// OpenSSH public key line.
+    pub public_key: String,
+    pub fingerprint: String,
+    pub has_passphrase: bool,
+    /// The file it was imported from, if any.
+    pub source_path: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// What the UI sees for a key.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyInfo {
+    #[serde(flatten)]
+    pub record: KeyRecord,
+    /// "Ed25519", "ECDSA P-256", "RSA 4096", "Ed25519 · FIDO2"...
+    pub label: String,
+    pub randomart: String,
+    /// Host ids and identity ids that use this key.
+    pub used_by_hosts: Vec<Id>,
+    pub used_by_identities: Vec<Id>,
+    /// "weak", "noPassphrase", "sha1Only"...
+    pub warnings: Vec<String>,
+    pub in_agent: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct KnownHost {
+    pub host: String,
+    pub port: u16,
+    pub algorithm: String,
+    pub fingerprint: String,
+    /// Base64 key blob as in known_hosts.
+    pub public_key: String,
+    pub added_at: i64,
+    /// "watermelon" (trusted here) or "known_hosts" (read from ~/.ssh/known_hosts).
+    pub source: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Snippet {
+    pub id: Id,
+    pub name: String,
+    pub command: String,
+    pub description: String,
+    pub tags: Vec<String>,
+    pub updated_at: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TunnelKind {
+    #[default]
+    Local,
+    Remote,
+    Dynamic,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Tunnel {
+    pub id: Id,
+    pub name: String,
+    pub host_id: Id,
+    pub kind: TunnelKind,
+    /// Where we listen: locally for Local/Dynamic, on the server for Remote.
+    pub bind_address: String,
+    pub bind_port: u16,
+    /// Destination host/port as seen from the server (Local) or from here (Remote).
+    pub dest_host: String,
+    pub dest_port: u16,
+    pub auto_start: bool,
+    pub updated_at: i64,
+}
+
+impl Default for Tunnel {
+    fn default() -> Self {
+        Tunnel {
+            id: String::new(),
+            name: String::new(),
+            host_id: String::new(),
+            kind: TunnelKind::Local,
+            bind_address: "127.0.0.1".into(),
+            bind_port: 0,
+            dest_host: "localhost".into(),
+            dest_port: 0,
+            auto_start: false,
+            updated_at: 0,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Workspace {
+    pub id: Id,
+    pub name: String,
+    /// Opaque layout description owned by the UI.
+    pub layout: serde_json::Value,
+    pub updated_at: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DeviceInfo {
+    pub id: Id,
+    pub name: String,
+    pub platform: String,
+    pub app_version: String,
+    pub last_seen: i64,
+    pub revoked: bool,
+}
+
+/// Everything inside the encrypted vault.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VaultData {
+    pub version: u32,
+    pub hosts: Vec<Host>,
+    pub folders: Vec<Folder>,
+    pub identities: Vec<Identity>,
+    pub keys: Vec<KeyRecord>,
+    /// key id -> OpenSSH private key PEM (encrypted with its passphrase when it has one).
+    pub key_material: BTreeMap<Id, String>,
+    pub known_hosts: Vec<KnownHost>,
+    pub snippets: Vec<Snippet>,
+    pub tunnels: Vec<Tunnel>,
+    pub workspaces: Vec<Workspace>,
+    /// "host:<id>" / "identity:<id>" -> saved password.
+    pub secrets: BTreeMap<String, String>,
+    /// Per-host command history (most recent last), used for suggestions.
+    pub history: BTreeMap<Id, Vec<String>>,
+    /// Deleted item ids -> deletion time, so sync can propagate deletions.
+    pub tombstones: BTreeMap<Id, i64>,
+    pub devices: Vec<DeviceInfo>,
+    /// Secret used to encrypt sync snapshots (base64, 32 bytes). Created on first sync.
+    pub sync_key: Option<String>,
+}
+
+// ----------------------------------------------------------------- settings
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TerminalSettings {
+    pub font_family: String,
+    pub font_size: u32,
+    pub line_height: f32,
+    pub cursor_style: String,
+    pub cursor_blink: bool,
+    pub scrollback: u32,
+    pub copy_on_select: bool,
+    pub theme: String,
+    pub bell: String,
+    pub ligatures: bool,
+    pub renderer: String,
+}
+
+impl Default for TerminalSettings {
+    fn default() -> Self {
+        TerminalSettings {
+            font_family: "JetBrains Mono, Cascadia Code, Fira Code, DejaVu Sans Mono, monospace".into(),
+            font_size: 13,
+            line_height: 1.25,
+            cursor_style: "block".into(),
+            cursor_blink: true,
+            scrollback: 10_000,
+            copy_on_select: false,
+            theme: "watermelon".into(),
+            bell: "visual".into(),
+            ligatures: false,
+            renderer: "auto".into(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SecuritySettings {
+    /// 0 = never.
+    pub auto_lock_minutes: u32,
+    pub lock_on_sleep: bool,
+    /// "always" | "production" | "never"
+    pub paste_warning: String,
+    /// "ask" | "allow" | "deny"
+    pub osc52_write: String,
+    /// "ask" | "allow"
+    pub link_open: String,
+    pub pq_kex_first: bool,
+    pub legacy_algorithms: bool,
+    pub agent_forwarding_default: bool,
+    pub check_updates: bool,
+    /// "ask" | "never"
+    pub crash_reports: String,
+    pub clear_clipboard_seconds: u32,
+}
+
+impl Default for SecuritySettings {
+    fn default() -> Self {
+        SecuritySettings {
+            auto_lock_minutes: 15,
+            lock_on_sleep: true,
+            paste_warning: "always".into(),
+            osc52_write: "ask".into(),
+            link_open: "ask".into(),
+            pq_kex_first: true,
+            legacy_algorithms: false,
+            agent_forwarding_default: false,
+            check_updates: false,
+            crash_reports: "ask".into(),
+            clear_clipboard_seconds: 30,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TransferSettings {
+    pub parallel_files: u32,
+    pub verify_checksum: bool,
+    /// "ask" | "overwrite" | "skip" | "rename" | "newer"
+    pub conflict_default: String,
+    /// 0 = unlimited.
+    pub bandwidth_limit_kbps: u32,
+    pub keep_awake: bool,
+    pub exclude: Vec<String>,
+}
+
+impl Default for TransferSettings {
+    fn default() -> Self {
+        TransferSettings {
+            parallel_files: 4,
+            verify_checksum: false,
+            conflict_default: "ask".into(),
+            bandwidth_limit_kbps: 0,
+            keep_awake: true,
+            exclude: vec![".git".into(), "node_modules".into()],
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NotificationSettings {
+    pub transfer_done: bool,
+    pub disconnect: bool,
+    pub agent_input: bool,
+    pub agent_done: bool,
+    pub command_done: bool,
+}
+
+impl Default for NotificationSettings {
+    fn default() -> Self {
+        NotificationSettings { transfer_done: true, disconnect: true, agent_input: true, agent_done: true, command_done: false }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SyncWhat {
+    pub hosts: bool,
+    pub identities: bool,
+    /// Key ids whose private material may sync.
+    pub keys: Vec<Id>,
+    pub snippets: bool,
+    pub settings: bool,
+    pub history: bool,
+}
+
+impl Default for SyncWhat {
+    fn default() -> Self {
+        SyncWhat { hosts: true, identities: true, keys: Vec::new(), snippets: true, settings: true, history: false }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SyncSettings {
+    pub enabled: bool,
+    /// "folder" for now.
+    pub backend: String,
+    pub folder_path: Option<String>,
+    pub what: SyncWhat,
+    pub last_sync: Option<i64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AgentProject {
+    pub path: String,
+    pub name: String,
+    pub pinned: bool,
+    pub last_used: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HighlightRule {
+    pub pattern: String,
+    pub color: String,
+    pub enabled: bool,
+}
+
+impl Default for HighlightRule {
+    fn default() -> Self {
+        HighlightRule { pattern: String::new(), color: "#e3b341".into(), enabled: true }
+    }
+}
+
+/// Non-secret preferences, stored as plain JSON next to the vault.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    /// Brand accent, a CSS hex color. Cardinal by default.
+    pub accent: String,
+    /// "dark" | "light" | "system"
+    pub appearance: String,
+    /// "en" | "es"
+    pub language: String,
+    pub terminal: TerminalSettings,
+    pub security: SecuritySettings,
+    pub transfers: TransferSettings,
+    pub notifications: NotificationSettings,
+    pub sync: SyncSettings,
+    /// action id -> accelerator, e.g. "palette" -> "Ctrl+K".
+    pub keybindings: BTreeMap<String, String>,
+    pub agent_projects: Vec<AgentProject>,
+    pub highlight_rules: Vec<HighlightRule>,
+    pub sidebar_collapsed: bool,
+    pub device_id: Id,
+    pub device_name: String,
+    pub onboarded: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            accent: "#C41E3A".into(),
+            appearance: "dark".into(),
+            language: "en".into(),
+            terminal: TerminalSettings::default(),
+            security: SecuritySettings::default(),
+            transfers: TransferSettings::default(),
+            notifications: NotificationSettings::default(),
+            sync: SyncSettings { backend: "folder".into(), ..Default::default() },
+            keybindings: BTreeMap::new(),
+            agent_projects: Vec::new(),
+            highlight_rules: vec![
+                HighlightRule { pattern: r"\b(ERROR|FATAL|CRITICAL|FAIL(ED)?)\b".into(), color: "#ff7b72".into(), enabled: true },
+                HighlightRule { pattern: r"\b(WARN(ING)?)\b".into(), color: "#e3b341".into(), enabled: true },
+            ],
+            sidebar_collapsed: false,
+            device_id: String::new(),
+            device_name: String::new(),
+            onboarded: false,
+        }
+    }
+}
+
+// ----------------------------------------------------------------- runtime views
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Library {
+    pub hosts: Vec<Host>,
+    pub folders: Vec<Folder>,
+    pub identities: Vec<Identity>,
+    /// Host ids / identity ids that have a saved password.
+    pub saved_passwords: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AppState {
+    pub version: String,
+    pub platform: String,
+    pub vault_exists: bool,
+    pub unlocked: bool,
+    pub device_name: String,
+    pub data_dir: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEntry {
+    pub name: String,
+    /// "file" | "dir" | "symlink" | "other"
+    pub kind: String,
+    pub size: u64,
+    /// Seconds since the epoch.
+    pub mtime: u64,
+    pub permissions: u32,
+    pub perm_string: String,
+    pub owner: String,
+    pub group: String,
+    pub link_target: Option<String>,
+    /// True when the name had bidi / control characters (shown escaped).
+    pub suspicious_name: bool,
+    /// For symlinks: the target is a folder (so the UI can open it).
+    pub target_is_dir: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DirListing {
+    pub path: String,
+    pub entries: Vec<FileEntry>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionDetails {
+    pub host_id: Id,
+    pub server_version: String,
+    pub kex: String,
+    pub cipher: String,
+    pub mac: String,
+    pub host_key_algorithm: String,
+    pub host_key_fingerprint: String,
+    pub user: String,
+    pub latency_ms: Option<u32>,
+    pub connected_at: i64,
+    pub via: Vec<String>,
+}

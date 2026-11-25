@@ -1,0 +1,292 @@
+<script lang="ts">
+  // "Bring in what you have": scans ~/.ssh and other clients, lets the user pick,
+  // then imports. Used by the welcome flow and by the Hosts section.
+  import { onMount } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
+  import Icon from '../../components/Icon.svelte';
+  import { api, errorMessage } from '../../lib/api';
+  import { store } from '../../lib/state.svelte';
+  import type * as T from '../../lib/types';
+  import { plural } from './HostsUtil';
+
+  let {
+    onfinish,
+    onskip = null,
+    skipLabel = 'Start empty',
+    finishLabel = 'Continue',
+  }: {
+    onfinish: (report: T.ImportReport | null) => void;
+    onskip?: (() => void) | null;
+    skipLabel?: string;
+    finishLabel?: string;
+  } = $props();
+
+  let scan = $state<T.ImportScan | null>(null);
+  let loading = $state(true);
+  let scanError = $state<string | null>(null);
+  let applying = $state(false);
+  let report = $state<T.ImportReport | null>(null);
+  let showHosts = $state(false);
+  let showKeys = $state(false);
+
+  const aliases = new SvelteSet<string>();
+  const keyPaths = new SvelteSet<string>();
+  let knownHosts = $state(false);
+  let putty = $state(false);
+  let filezilla = $state(false);
+
+  const src = (name: string) => scan?.sources.find((s) => s.source === name) ?? null;
+  const known = $derived(new Set(store.keys.map((k) => k.fingerprint)));
+  const sshSrc = $derived(src('sshConfig'));
+  const khSrc = $derived(src('knownHosts'));
+  const keySrc = $derived(src('keys'));
+  const puttySrc = $derived(src('putty'));
+  const fzSrc = $derived(src('filezilla'));
+  const otherSources = $derived(scan?.sources.filter((s) => !['sshConfig', 'knownHosts', 'keys', 'putty', 'filezilla'].includes(s.source)) ?? []);
+  const sshHosts = $derived(scan?.sshConfigHosts ?? []);
+  const foundKeys = $derived(scan?.keys ?? []);
+
+  const hostCount = $derived(aliases.size + (putty ? (puttySrc?.count ?? 0) : 0) + (filezilla ? (fzSrc?.count ?? 0) : 0));
+  const nothing = $derived(!hostCount && !keyPaths.size && !knownHosts);
+  const importLabel = $derived.by(() => {
+    const parts: string[] = [];
+    if (hostCount) parts.push(plural(hostCount, 'host'));
+    if (keyPaths.size) parts.push(plural(keyPaths.size, 'key'));
+    if (!parts.length && knownHosts) return 'Import host keys';
+    return parts.length ? `Import ${parts.join(' and ')}` : 'Import';
+  });
+
+  onMount(load);
+
+  async function load() {
+    loading = true;
+    scanError = null;
+    try {
+      const s = await api.importScan();
+      scan = s;
+      aliases.clear();
+      keyPaths.clear();
+      for (const h of s.sshConfigHosts) aliases.add(h.alias);
+      for (const k of s.keys) if (!known.has(k.fingerprint)) keyPaths.add(k.path);
+      knownHosts = !!s.sources.find((x) => x.source === 'knownHosts')?.found;
+      putty = false;
+      filezilla = false;
+    } catch (e) {
+      scanError = errorMessage(e);
+    } finally {
+      loading = false;
+    }
+  }
+
+  function toggleAll(set: SvelteSet<string>, all: string[]) {
+    const every = all.length > 0 && all.every((x) => set.has(x));
+    set.clear();
+    if (!every) for (const x of all) set.add(x);
+  }
+
+  function toggle(set: SvelteSet<string>, v: string) {
+    if (set.has(v)) set.delete(v);
+    else set.add(v);
+  }
+
+  function triState(set: SvelteSet<string>, all: string[]): 'on' | 'part' | '' {
+    if (!all.length || !set.size) return '';
+    return all.every((x) => set.has(x)) ? 'on' : 'part';
+  }
+
+  async function apply() {
+    if (applying || nothing) return;
+    applying = true;
+    try {
+      report = await api.importApply({
+        sshConfigAliases: sshHosts.filter((h) => aliases.has(h.alias)).map((h) => h.alias),
+        knownHosts,
+        keyPaths: foundKeys.filter((k) => keyPaths.has(k.path)).map((k) => k.path),
+        putty,
+        filezilla,
+      });
+    } catch (e) {
+      store.error('Import failed', e);
+    } finally {
+      applying = false;
+    }
+  }
+
+  const sshAll = $derived(sshHosts.map((h) => h.alias));
+  const keyAll = $derived(foundKeys.filter((k) => !known.has(k.fingerprint)).map((k) => k.path));
+  const sshState = $derived(triState(aliases, sshAll));
+  const keyState = $derived(triState(keyPaths, keyAll));
+  const jumpCount = $derived(new Set(sshHosts.flatMap((h) => h.proxyJump)).size);
+  const unsupportedHosts = $derived(sshHosts.filter((h) => h.unsupported.length).length);
+</script>
+
+{#if report}
+  <div class="card">
+    <div class="hd"><Icon name="check" class="acc" />Import finished</div>
+    <div class="bd">
+      <div class="banner ok">
+        <Icon name="check" />
+        <span>
+          Added {plural(report.hostsAdded, 'host')}, {plural(report.keysAdded, 'key')} and {plural(report.knownHostsAdded, 'trusted host key')}.
+        </span>
+      </div>
+      {#if report.skipped.length}
+        <div class="label">Skipped</div>
+        <ul class="skipped scroll selectable">
+          {#each report.skipped as s, i (i)}<li class="mono">{s}</li>{/each}
+        </ul>
+      {/if}
+    </div>
+  </div>
+  <div class="acts">
+    <button class="btn pri" onclick={() => onfinish(report)}>{finishLabel}<Icon name="right" size={14} /></button>
+  </div>
+{:else}
+  <div class="card imp">
+    <div class="hd">
+      {#if loading}<span class="spinner"></span>Looking for existing setups…{:else}We found existing setups{/if}
+      <span class="grow"></span><span class="mut">nothing is uploaded</span>
+      <button class="iconbtn" onclick={load} disabled={loading} title="Scan again" aria-label="Scan again"><Icon name="refresh" size={14} /></button>
+    </div>
+    {#if scanError}
+      <div class="bd"><div class="banner err"><Icon name="alert" />{scanError}</div></div>
+    {:else if scan}
+      <div class="scroll body">
+        <!-- ~/.ssh/config -->
+        <div class="ir" class:dis={!sshSrc?.found}>
+          <button class="check {sshState === 'on' ? 'on' : ''}" class:part={sshState === 'part'} role="checkbox" aria-checked={sshState === 'on' ? true : sshState === 'part' ? 'mixed' : false} aria-label="Import hosts from SSH config" disabled={!sshHosts.length} onclick={() => toggleAll(aliases, sshAll)}></button>
+          <Icon name="file" class={sshSrc?.found ? 'acc' : ''} />
+          <div class="grow">
+            <b>{sshSrc?.path ?? '~/.ssh/config'}</b>
+            <small>
+              {#if sshSrc?.found}
+                {plural(sshHosts.length, 'host')}{#if jumpCount} · {plural(jumpCount, 'jump host')}{/if}{#if unsupportedHosts || scan.unsupportedOptions.length} · {plural(scan.unsupportedOptions.length || unsupportedHosts, 'unsupported option')} reported{/if}
+              {:else}{sshSrc?.detail || 'Not found on this system'}{/if}
+            </small>
+          </div>
+          {#if sshHosts.length}
+            <button class="btn sm ghost" onclick={() => (showHosts = !showHosts)} aria-expanded={showHosts}>
+              {aliases.size} of {sshHosts.length}<Icon name={showHosts ? 'chevd' : 'chev'} size={13} />
+            </button>
+          {/if}
+        </div>
+        {#if showHosts}
+          <div class="sub">
+            {#each sshHosts as h (h.alias)}
+              <button class="sr" role="checkbox" aria-checked={aliases.has(h.alias)} onclick={() => toggle(aliases, h.alias)}>
+                <span class="check" class:on={aliases.has(h.alias)}></span>
+                <span class="nm">{h.alias}</span>
+                <span class="mono mut ellipsis grow">{h.user ? `${h.user}@` : ''}{h.hostname}{h.port && h.port !== 22 ? `:${h.port}` : ''}</span>
+                {#if h.proxyJump.length}<span class="chip info">via {h.proxyJump.join(' → ')}</span>{/if}
+                {#if h.localForwards.length + h.remoteForwards.length + h.dynamicForwards.length}<span class="chip off">{plural(h.localForwards.length + h.remoteForwards.length + h.dynamicForwards.length, 'tunnel')}</span>{/if}
+                {#if h.forwardAgent}<span class="chip warn" title="Agent forwarding stays off until you turn it on per host">agent forwarding off</span>{/if}
+                {#if h.unsupported.length}<span class="chip warn" title={h.unsupported.join('\n')}>{plural(h.unsupported.length, 'unsupported option')}</span>{/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
+
+        <!-- known_hosts -->
+        <div class="ir" class:dis={!khSrc?.found}>
+          <button class="check" class:on={knownHosts} role="checkbox" aria-checked={knownHosts} aria-label="Import known hosts" disabled={!khSrc?.found} onclick={() => (knownHosts = !knownHosts)}></button>
+          <Icon name="shield" class={khSrc?.found ? 'acc' : ''} />
+          <div class="grow">
+            <b>{khSrc?.path ?? '~/.ssh/known_hosts'}</b>
+            <small>{khSrc?.found ? `${plural(khSrc.count, 'host key')}, kept as trusted` : khSrc?.detail || 'Not found on this system'}</small>
+          </div>
+        </div>
+
+        <!-- keys -->
+        <div class="ir" class:dis={!foundKeys.length}>
+          <button class="check {keyState === 'on' ? 'on' : ''}" class:part={keyState === 'part'} role="checkbox" aria-checked={keyState === 'on' ? true : keyState === 'part' ? 'mixed' : false} aria-label="Import keys" disabled={!keyAll.length} onclick={() => toggleAll(keyPaths, keyAll)}></button>
+          <Icon name="key" class={foundKeys.length ? 'acc' : ''} />
+          <div class="grow">
+            <b>Keys in {keySrc?.path ?? '~/.ssh'}</b>
+            <small>
+              {#if foundKeys.length}
+                {foundKeys.map((k) => (k.path.split('/').pop() ?? k.path) + (k.encrypted ? ' (passphrase)' : '')).join(' · ')}
+              {:else}{keySrc?.detail || 'No private keys found'}{/if}
+            </small>
+          </div>
+          {#if foundKeys.length}
+            <button class="btn sm ghost" onclick={() => (showKeys = !showKeys)} aria-expanded={showKeys}>
+              {keyPaths.size} of {foundKeys.length}<Icon name={showKeys ? 'chevd' : 'chev'} size={13} />
+            </button>
+          {/if}
+        </div>
+        {#if showKeys}
+          <div class="sub">
+            {#each foundKeys as k (k.path)}
+              {@const dup = known.has(k.fingerprint)}
+              <button class="sr" role="checkbox" aria-checked={keyPaths.has(k.path)} disabled={dup} onclick={() => toggle(keyPaths, k.path)}>
+                <span class="check" class:on={keyPaths.has(k.path)}></span>
+                <span class="mono ellipsis grow">{k.path}</span>
+                <span class="mut">{k.algorithm}</span>
+                {#if k.encrypted}<span class="chip off">passphrase</span>{/if}
+                {#if dup}<span class="chip ok">already in the vault</span>{/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
+
+        <!-- other clients -->
+        {#each [{ s: puttySrc, name: 'PuTTY sessions', get: () => putty, set: (v: boolean) => (putty = v) }, { s: fzSrc, name: 'FileZilla sites', get: () => filezilla, set: (v: boolean) => (filezilla = v) }] as o (o.name)}
+          <div class="ir" class:dis={!o.s?.found}>
+            <button class="check" class:on={o.get()} role="checkbox" aria-checked={o.get()} aria-label="Import {o.name}" disabled={!o.s?.found} onclick={() => o.set(!o.get())}></button>
+            <Icon name="file" class={o.s?.found ? 'acc' : ''} />
+            <div class="grow">
+              <b class="ui">{o.name}</b>
+              <small>{o.s?.found ? `${plural(o.s.count, 'host')}${o.s.path ? ` · ${o.s.path}` : ''} · passwords are never imported` : o.s?.detail || 'Not found on this system'}</small>
+            </div>
+          </div>
+        {/each}
+
+        {#each otherSources as o (o.source)}
+          <div class="ir dis">
+            <span class="check"></span>
+            <Icon name="file" />
+            <div class="grow"><b class="ui">{o.source}</b><small>{o.detail}</small></div>
+          </div>
+        {/each}
+      </div>
+    {:else if loading}
+      <div class="bd"><p class="mut">Reading ~/.ssh and other clients' settings on this computer…</p></div>
+    {/if}
+  </div>
+
+  {#if scan?.unsupportedOptions.length}
+    <div class="banner warn">
+      <Icon name="alert" />
+      <span class="grow">Not supported yet, so reported instead of silently dropped: <span class="mono">{scan.unsupportedOptions.join(', ')}</span></span>
+    </div>
+  {/if}
+
+  <div class="acts">
+    {#if onskip}<button class="btn ghost" onclick={onskip} disabled={applying}>{skipLabel}</button>{/if}
+    <button class="btn pri" onclick={apply} disabled={applying || loading || nothing}>
+      {#if applying}<span class="spinner"></span>{:else}<Icon name="download" size={15} />{/if}{importLabel}
+    </button>
+  </div>
+{/if}
+
+<style>
+  .imp { min-height: 0; }
+  .imp .body { max-height: min(52vh, 460px); }
+  .ir { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line2); font-size: 12.5px; }
+  .ir:last-child { border-bottom: none; }
+  .ir b { display: block; font-weight: 600; font-family: var(--mono); font-size: 12px; }
+  .ir b.ui { font-family: var(--ui); font-size: 12.5px; }
+  .ir small { display: block; color: var(--muted); font-size: 11.5px; }
+  .ir.dis { opacity: 0.5; }
+  .check.part { border-color: var(--accent); background: var(--soft); }
+  .check.part::after { content: ''; width: 7px; height: 2px; background: var(--accent); }
+  .check:disabled { cursor: default; }
+  .sub { display: flex; flex-direction: column; padding: 2px 14px 8px 44px; border-bottom: 1px solid var(--line2); background: color-mix(in srgb, var(--fg) 2.5%, transparent); }
+  .sr { display: flex; align-items: center; gap: 9px; padding: 5px 4px; background: none; border: none; color: var(--fg); text-align: left; cursor: pointer; font-size: 12px; min-width: 0; border-radius: 6px; }
+  .sr:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+  .sr:disabled { opacity: 0.6; cursor: default; }
+  .sr .nm { font-weight: 600; min-width: 90px; }
+  .sr .mono { font-size: 11.5px; }
+  .acts { display: flex; justify-content: flex-end; gap: 8px; flex: none; }
+  .skipped { list-style: none; max-height: 160px; font-size: 11.5px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+</style>
