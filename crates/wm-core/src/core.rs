@@ -82,7 +82,12 @@ impl Core {
     // ------------------------------------------------------------ app & vault
 
     pub fn app_state(&self) -> AppState {
+        let recovery_key_created_at = match self.vault.read().unwrap().as_ref() {
+            Some(v) => v.unlocked.header.recovery.as_ref().map(|r| r.created_at),
+            None => vault::read_header(&self.paths.vault()).ok().and_then(|h| h.recovery).map(|r| r.created_at),
+        };
         AppState {
+            recovery_key_created_at,
             version: crate::version().into(),
             platform: std::env::consts::OS.into(),
             vault_exists: vault::exists(&self.paths.vault()),
@@ -141,6 +146,41 @@ impl Core {
         let g = self.vault.read().unwrap();
         let v = g.as_ref().ok_or(Error::Locked)?;
         vault::check_password(&v.unlocked, password)
+    }
+
+    /// Makes (or replaces) the recovery key after checking the master password. The key
+    /// is returned once, for the user to write down.
+    pub fn vault_recovery_create(&self, password: &str) -> Result<zeroize::Zeroizing<String>> {
+        let mut g = self.vault.write().unwrap();
+        let v = g.as_mut().ok_or(Error::Locked)?;
+        vault::check_password(&v.unlocked, password)?;
+        vault::set_recovery(&self.paths.vault(), &mut v.unlocked, &v.data, crate::crypto::KdfParams::recommended())
+    }
+
+    pub fn vault_recovery_remove(&self, password: &str) -> Result<()> {
+        let mut g = self.vault.write().unwrap();
+        let v = g.as_mut().ok_or(Error::Locked)?;
+        vault::check_password(&v.unlocked, password)?;
+        vault::remove_recovery(&self.paths.vault(), &mut v.unlocked, &v.data)
+    }
+
+    /// Forgot the master password: opens the vault with the recovery key and sets a new one.
+    pub fn vault_recover(&self, recovery_key: &str, new_password: &str) -> Result<()> {
+        let (data, unlocked) = vault::recover(&self.paths.vault(), recovery_key, new_password)?;
+        *self.vault.write().unwrap() = Some(OpenVault { data, unlocked });
+        self.touch();
+        self.emit(Event::LibraryChanged);
+        Ok(())
+    }
+
+    /// Ends every session (terminals, tunnels, transfers, connections) and locks. Used when
+    /// the window closes, before switching profiles and before starting over.
+    pub async fn close_everything(&self) {
+        self.terminals.close_all();
+        self.tunnels.stop_all();
+        self.transfers.cancel_all();
+        self.vault_lock();
+        self.ssh.close_all().await;
     }
 
     pub fn touch(&self) {

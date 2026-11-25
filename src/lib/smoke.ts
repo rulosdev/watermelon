@@ -198,7 +198,72 @@ export async function runSmoke(cfg: Record<string, string>): Promise<void> {
     }
   });
   await step('unlock', () => api.vaultUnlock(PASSWORD));
+
+  // forgot-password path: a recovery key opens the vault and sets a new password
+  const NEW_PASSWORD = 'smoke recovered password';
+  let rkey = '';
+  await step('recovery key create', async () => {
+    try {
+      await api.vaultRecoveryCreate('not the password');
+      throw new Error('made a recovery key without the master password');
+    } catch (e) {
+      if (errorKind(e) !== 'wrongPassword') throw e;
+    }
+    rkey = await api.vaultRecoveryCreate(PASSWORD);
+    if (!/^([0-9A-HJKMNP-TV-Z]{4}-){7}[0-9A-HJKMNP-TV-Z]{4}$/.test(rkey)) throw new Error(`bad format: ${rkey.length} chars`);
+    if (!(await api.appState()).recoveryKeyCreatedAt) throw new Error('app state does not show it');
+    return '8 groups of 4';
+  });
+  await step('recover with the key, new password', async () => {
+    await api.vaultLock();
+    try {
+      await api.vaultRecover('0000-0000-0000-0000-0000-0000-0000-0000', NEW_PASSWORD);
+      throw new Error('a wrong key opened the vault');
+    } catch (e) {
+      if (errorKind(e) !== 'invalid') throw e;
+    }
+    await api.vaultRecover(rkey.toLowerCase().replace(/-/g, ' '), NEW_PASSWORD);
+    await api.libraryGet();
+    await api.vaultLock();
+    try {
+      await api.vaultUnlock(PASSWORD);
+      throw new Error('the old password still works');
+    } catch (e) {
+      if (errorKind(e) !== 'wrongPassword') throw e;
+    }
+    await api.vaultUnlock(NEW_PASSWORD);
+    await api.vaultChangePassword(NEW_PASSWORD, PASSWORD);
+    await api.vaultRecoveryRemove(PASSWORD);
+    if ((await api.appState()).recoveryKeyCreatedAt) throw new Error('still listed after removal');
+    return 'old password refused, new one works';
+  });
+  await step('profiles', async () => {
+    const before = await api.profilesList();
+    if (!before.some((p) => p.active)) throw new Error('no active profile');
+    const p = await api.profileCreate(`Smoke ${Date.now()}`);
+    const r = await api.profileRename(p.id, `${p.name} renamed`);
+    const after = await api.profilesList();
+    if (!after.some((x) => x.id === p.id && x.name === r.name && !x.active && !x.vaultExists)) throw new Error('new profile not listed');
+    try {
+      await api.profileRemove(after.find((x) => x.active)!.id);
+      throw new Error('removed the open profile');
+    } catch (e) {
+      if (errorKind(e) !== 'invalid') throw e;
+    }
+    return `${after.length} profiles`;
+  });
+
   await store.afterUnlock();
   un();
+  const profiles = await api.profilesList();
+  const active = profiles.find((p) => p.active);
+  await log(`PROFILE ${active?.name ?? '?'}`);
   await log(`SUMMARY pass=${pass} fail=${fail}`);
+  // First run (default profile): switch to the profile made above. The app restarts into
+  // it and runs this whole test again there, with a fresh vault; that run doesn't switch.
+  const next = profiles.find((p) => !p.active && p.name.startsWith('Smoke'));
+  if (active?.id === 'default' && next) {
+    await log(`SWITCH ${next.name}`);
+    await api.profileSwitch(next.id);
+  }
 }

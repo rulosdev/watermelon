@@ -16,6 +16,9 @@ use zeroize::Zeroizing;
 pub struct App {
     pub core: Arc<Core>,
     pub agents_prev: Mutex<std::collections::HashMap<String, wm_core::events::AgentSession>>,
+    /// Where profiles are listed; the open profile's own files are in `core.paths`.
+    pub base: wm_core::paths::Paths,
+    pub profile_id: String,
 }
 
 impl App {
@@ -51,6 +54,113 @@ pub async fn vault_unlock(s: S<'_>, password: String) -> Result<()> {
 #[tauri::command]
 pub fn vault_lock(s: S<'_>) {
     s.core.vault_lock();
+}
+
+// ------------------------------------------------------------------ recovery & profiles
+
+/// Returns the new recovery key, once. The master password is checked first.
+#[tauri::command]
+pub async fn vault_recovery_create(s: S<'_>, password: String) -> Result<String> {
+    let core = s.core().clone();
+    let pw = Zeroizing::new(password);
+    let key = tokio::task::spawn_blocking(move || core.vault_recovery_create(&pw)).await.map_err(|e| Error::Other(e.to_string()))??;
+    Ok(key.to_string())
+}
+
+#[tauri::command]
+pub async fn vault_recovery_remove(s: S<'_>, password: String) -> Result<()> {
+    let core = s.core().clone();
+    let pw = Zeroizing::new(password);
+    tokio::task::spawn_blocking(move || core.vault_recovery_remove(&pw)).await.map_err(|e| Error::Other(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn vault_recover(s: S<'_>, recovery_key: String, new_password: String) -> Result<()> {
+    let core = s.core.clone();
+    let (k, n) = (Zeroizing::new(recovery_key), Zeroizing::new(new_password));
+    tokio::task::spawn_blocking(move || core.vault_recover(&k, &n)).await.map_err(|e| Error::Other(e.to_string()))?
+}
+
+/// Forgot the password and has no recovery key: the locked vault moves, untouched, into a
+/// new profile named after this one, and this profile starts empty. Sessions end first.
+#[tauri::command]
+pub async fn vault_start_over(s: S<'_>) -> Result<wm_core::profiles::ProfileInfo> {
+    if s.core.is_unlocked() {
+        return Err(Error::Invalid("Lock Watermelon before starting over".into()));
+    }
+    s.core.close_everything().await;
+    let archived = wm_core::profiles::archive_vault(&s.base, &s.profile_id, &local_date())?;
+    // run the whole setup again, recovery key step included
+    s.core.update_settings(|st| st.onboarded = false)?;
+    Ok(archived)
+}
+
+#[tauri::command]
+pub fn profiles_list(s: S<'_>) -> Vec<wm_core::profiles::ProfileInfo> {
+    wm_core::profiles::list(&s.base)
+}
+
+#[tauri::command]
+pub fn profile_create(s: S<'_>, name: String) -> Result<wm_core::profiles::ProfileInfo> {
+    wm_core::profiles::create(&s.base, &name)
+}
+
+#[tauri::command]
+pub fn profile_rename(s: S<'_>, id: String, name: String) -> Result<wm_core::profiles::ProfileInfo> {
+    wm_core::profiles::rename(&s.base, &id, &name)
+}
+
+/// Moves the profile's folders to the trash, then takes it off the list. If the trash
+/// isn't available nothing changes.
+#[tauri::command]
+pub fn profile_remove(s: S<'_>, id: String) -> Result<()> {
+    let p = wm_core::profiles::list(&s.base).into_iter().find(|p| p.id == id).ok_or_else(|| Error::NotFound("Profile".into()))?;
+    if p.active || id == s.profile_id || id == wm_core::profiles::DEFAULT_ID {
+        return Err(Error::Invalid("This profile can't be removed while it is open".into()));
+    }
+    let dirs = wm_core::profiles::paths_for(&s.base, &id)?;
+    let folders: Vec<String> = [dirs.data_dir, dirs.config_dir].into_iter().filter(|d| d.exists()).map(|d| d.display().to_string()).collect();
+    if !folders.is_empty() {
+        ops::local_trash(&folders, false)?;
+    }
+    wm_core::profiles::remove(&s.base, &id).map(|_| ())
+}
+
+/// Opens another profile. Watermelon restarts into it, so nothing from this vault stays
+/// in memory next to the other one.
+#[tauri::command]
+pub async fn profile_switch(app: tauri::AppHandle, s: S<'_>, id: String) -> Result<()> {
+    if id == s.profile_id {
+        return Ok(());
+    }
+    wm_core::profiles::set_active(&s.base, &id)?;
+    s.core.close_everything().await;
+    app.restart();
+}
+
+/// Today in the local time zone, "YYYY-MM-DD".
+fn local_date() -> String {
+    #[cfg(unix)]
+    {
+        // SAFETY: localtime_r writes only into `tm`, which we own.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        let t = unsafe { libc::time(std::ptr::null_mut()) };
+        if !unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+            return format!("{:04}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+        }
+    }
+    // UTC from the Unix day count (civil-from-days)
+    let days = wm_core::model::now_ms().div_euclid(86_400_000);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
 }
 
 #[tauri::command]

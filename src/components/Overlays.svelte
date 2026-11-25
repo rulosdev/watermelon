@@ -76,7 +76,7 @@
         {#if a.message}<p class="selectable" style="white-space: pre-wrap">{a.message}</p>{/if}
         {#if a.input !== undefined || a.typeToConfirm !== undefined}
           {#if a.typeToConfirm !== undefined}<label class="label" for="ask-in">Type <b class="mono">{a.typeToConfirm}</b> to confirm</label>{/if}
-          <input id="ask-in" class="input" bind:this={askInput} bind:value={askValue} placeholder={a.placeholder ?? ''} spellcheck="false" autocomplete="off"
+          <input id="ask-in" class="input" type={a.password ? 'password' : 'text'} bind:this={askInput} bind:value={askValue} placeholder={a.placeholder ?? ''} spellcheck="false" autocomplete="off"
             onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); answer(false); } }} />
         {/if}
       </div>

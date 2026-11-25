@@ -11,6 +11,7 @@ pub mod keys;
 pub mod model;
 pub mod ops;
 pub mod paths;
+pub mod profiles;
 pub mod prompts;
 pub mod sanitize;
 pub mod sftp;

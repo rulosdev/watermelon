@@ -52,7 +52,9 @@
   });
   onDestroy(() => store.destroy());
 
-  const showWelcome = $derived(store.booted && (!store.app?.vaultExists || (store.unlocked && store.settings && !store.settings.onboarded)));
+  const showWelcome = $derived(
+    store.booted && (store.setupRunning || !store.app?.vaultExists || (store.unlocked && store.settings && !store.settings.onboarded)),
+  );
   const showLock = $derived(store.booted && !!store.app?.vaultExists && !store.unlocked);
 
   function cycle(dir: number) {

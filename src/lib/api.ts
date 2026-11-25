@@ -57,6 +57,17 @@ export const api = {
   vaultUnlock: (password: string) => call<void>('vault_unlock', { password }),
   vaultLock: () => call<void>('vault_lock'),
   vaultChangePassword: (old: string, next: string) => call<void>('vault_change_password', { old, new: next }),
+  /** Returns the new recovery key, once. */
+  vaultRecoveryCreate: (password: string) => call<string>('vault_recovery_create', { password }),
+  vaultRecoveryRemove: (password: string) => call<void>('vault_recovery_remove', { password }),
+  vaultRecover: (recoveryKey: string, newPassword: string) => call<void>('vault_recover', { recoveryKey, newPassword }),
+  vaultStartOver: () => call<T.ProfileInfo>('vault_start_over'),
+  profilesList: () => call<T.ProfileInfo[]>('profiles_list'),
+  profileCreate: (name: string) => call<T.ProfileInfo>('profile_create', { name }),
+  profileRename: (id: string, name: string) => call<T.ProfileInfo>('profile_rename', { id, name }),
+  profileRemove: (id: string) => call<void>('profile_remove', { id }),
+  /** Restarts Watermelon into that profile. */
+  profileSwitch: (id: string) => call<void>('profile_switch', { id }),
   activity: () => call<void>('activity'),
   settingsGet: () => call<T.Settings>('settings_get'),
   settingsSet: (settings: T.Settings) => call<T.Settings>('settings_set', { settings }),
@@ -267,4 +278,19 @@ export async function notify(title: string, body: string): Promise<void> {
 
 export async function copyText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text);
+}
+
+/** Copies a secret and clears it from the clipboard after `seconds`, unless something
+ *  else was copied since. If the clipboard can't be read back, it is left alone. */
+export async function copySecret(text: string, seconds: number): Promise<void> {
+  await navigator.clipboard.writeText(text);
+  if (seconds > 0) {
+    setTimeout(async () => {
+      try {
+        if ((await navigator.clipboard.readText()) === text) await navigator.clipboard.writeText('');
+      } catch {
+        /* reading the clipboard isn't allowed here */
+      }
+    }, seconds * 1000);
+  }
 }

@@ -25,12 +25,16 @@ Linux first; built with Rust and [Tauri 2](https://v2.tauri.app) so macOS, Windo
 - **AI coding agents** (Claude Code, Codex, Gemini CLI, Aider, OpenCode) in local terminals: status badges, notifications, a project launcher and image attachments.
 - **Sync** (optional): end-to-end encrypted through a folder you already sync. Devices pair with a QR or code and can be revoked.
 - **Import** from `~/.ssh/config`, `known_hosts`, PuTTY, FileZilla, CSV and Watermelon JSON. Encrypted backups.
+- **Profiles:** separate vaults side by side (say, Personal and Work), each with its own master password, hosts and settings. Switching restarts the app, so nothing from one vault stays in memory next to the other.
 
 ## Security
 
 - **Isolation:** the Rust core owns every secret. The webview gets IDs and display data only.
 - **Passwords and passphrases** are typed in a separate prompt window. Its capability lets it read and answer its own prompt and nothing else.
 - **Vault:** Argon2id (t=3, p=4, 64 MiB) → XChaCha20-Poly1305. Files are written atomically with mode 0600. Auto-lock, and no core dumps.
+- **Forgotten password:**
+  - A recovery key (160 random bits, shown once at setup) wraps the same data key a second time. It opens the vault and sets a new master password.
+  - Without one, "start over" keeps the old vault, still locked, as its own profile, and begins with an empty one. Nothing is deleted.
 - **SSH policy:**
   - Post-quantum key exchange first (`mlkem768x25519-sha256`), strict kex (Terrapin), no SHA-1, compression off.
   - Strict trust-on-first-use: a changed host key blocks the connection, and replacing it means typing the host name.

@@ -56,6 +56,13 @@ for (const k of keys) k.usedByHosts = hosts.filter((h) => h.auth.keyId === k.id)
 const db = {
   unlocked: false,
   vaultExists: true,
+  password: '',
+  recoveryKey: '' as string,
+  recoveryAt: null as number | null,
+  profiles: [
+    { id: 'default', name: 'Personal', active: true, vaultExists: true, createdAt: now - 86400000 * 40, lastUsed: now },
+    { id: 'p-work', name: 'Work', active: false, vaultExists: true, createdAt: now - 86400000 * 9, lastUsed: now - 86400000 },
+  ] as T.ProfileInfo[],
   settings: null as T.Settings | null,
   library: { hosts, folders, identities: [{ id: 'i-ops', name: 'ops', user: 'ops', keyId: 'k-work', useAgent: true, usePassword: false, updatedAt: now }], savedPasswords: ['host:h-stgweb'] } as T.Library,
   keys,
@@ -216,15 +223,77 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
   const r = (v: unknown) => v as R;
   switch (cmd) {
     case 'app_state':
-      return r({ version: '0.1.0', platform: 'linux', vaultExists: db.vaultExists, unlocked: db.unlocked, deviceName: 'workstation', dataDir: '~/.local/share/watermelon' });
+      return r({ version: '0.1.0', platform: 'linux', vaultExists: db.vaultExists, unlocked: db.unlocked, deviceName: 'workstation', dataDir: '~/.local/share/watermelon', recoveryKeyCreatedAt: db.recoveryAt });
+    case 'vault_recovery_create': {
+      await delay(500);
+      if (db.password && a.password !== db.password) throw { kind: 'wrongPassword', message: 'Wrong master password' };
+      const A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+      const raw = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => A[b & 31]).join('');
+      db.recoveryKey = raw;
+      db.recoveryAt = Date.now();
+      return r(raw.match(/.{4}/g)!.join('-'));
+    }
+    case 'vault_recovery_remove':
+      if (db.password && a.password !== db.password) throw { kind: 'wrongPassword', message: 'Wrong master password' };
+      db.recoveryKey = '';
+      db.recoveryAt = null;
+      return r(undefined);
+    case 'vault_recover': {
+      await delay(600);
+      const norm = String(a.recoveryKey).toUpperCase().replace(/[\s_-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+      if (!db.recoveryKey) throw { kind: 'invalid', message: 'This vault has no recovery key' };
+      if (norm !== db.recoveryKey) throw { kind: 'invalid', message: "That recovery key doesn't open this vault" };
+      if (String(a.newPassword).length < 8) throw { kind: 'invalid', message: 'The master password needs at least 8 characters' };
+      db.password = a.newPassword;
+      db.unlocked = true;
+      return r(undefined);
+    }
+    case 'vault_start_over': {
+      await delay(300);
+      const cur = db.profiles.find((p) => p.active)!;
+      const archived = { id: 'p-' + id().slice(0, 8), name: `${cur.name} (archived ${new Date().toISOString().slice(0, 10)})`, active: false, vaultExists: true, createdAt: Date.now(), lastUsed: 0 };
+      db.profiles.push(archived);
+      db.vaultExists = false;
+      if (db.settings) db.settings.onboarded = false;
+      db.recoveryKey = '';
+      db.recoveryAt = null;
+      return r(archived);
+    }
+    case 'profiles_list':
+      return r(structuredClone(db.profiles));
+    case 'profile_create': {
+      const name = String(a.name).trim().replace(/\s+/g, ' ');
+      if (!name) throw { kind: 'invalid', message: 'Give the profile a name' };
+      if (db.profiles.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw { kind: 'invalid', message: 'There is already a profile with that name' };
+      const p = { id: 'p-' + id().slice(0, 8), name, active: false, vaultExists: false, createdAt: Date.now(), lastUsed: 0 };
+      db.profiles.push(p);
+      return r(p);
+    }
+    case 'profile_rename': {
+      const p = db.profiles.find((x) => x.id === a.id);
+      if (!p) throw { kind: 'notFound', message: 'Profile not found' };
+      p.name = String(a.name).trim();
+      return r(p);
+    }
+    case 'profile_remove':
+      if (db.profiles.find((x) => x.id === a.id)?.active || a.id === 'default') throw { kind: 'invalid', message: "This profile can't be removed while it is open" };
+      db.profiles = db.profiles.filter((x) => x.id !== a.id);
+      return r(undefined);
+    case 'profile_switch':
+      // the desktop app restarts into the profile; the preview just pretends
+      for (const p of db.profiles) p.active = p.id === a.id;
+      db.unlocked = false;
+      setTimeout(() => location.reload(), 150);
+      return r(undefined);
     case 'vault_create':
       if (String(a.password).length < 8) throw { kind: 'invalid', message: 'The master password needs at least 8 characters' };
+      db.password = a.password;
       db.vaultExists = true;
       db.unlocked = true;
       return r(undefined);
     case 'vault_unlock':
       await delay(400);
-      if (a.password === 'wrong') throw { kind: 'wrongPassword', message: 'Wrong master password' };
+      if (a.password === 'wrong' || (db.password && a.password !== db.password)) throw { kind: 'wrongPassword', message: 'Wrong master password' };
       db.unlocked = true;
       return r(undefined);
     case 'vault_lock':

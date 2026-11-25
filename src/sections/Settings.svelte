@@ -5,6 +5,7 @@
   import { api } from '../lib/api';
   import { store } from '../lib/state.svelte';
   import { rise } from '../lib/motion';
+  import ProfilesPanel from '../components/ProfilesPanel.svelte';
   import { tick } from 'svelte';
   import type * as T from '../lib/types';
   import SettingsAppearance from './parts/SettingsAppearance.svelte';
@@ -15,11 +16,11 @@
 
   type PageId = 'general' | 'appearance' | 'terminal' | 'keyboard' | 'security' | 'transfers' | 'notifications' | 'data' | 'about';
   const PAGES: { id: PageId; label: string; icon: string; sub: string; keywords: string }[] = [
-    { id: 'general', label: 'General', icon: 'gear', sub: 'This device and language', keywords: 'device name language sidebar' },
-    { id: 'appearance', label: 'Appearance', icon: 'palette', sub: 'Accent color and light or dark', keywords: 'theme accent color red dark light system' },
+    { id: 'general', label: 'General', icon: 'gear', sub: 'This device and language', keywords: 'device name language sidebar profile profiles vault work personal switch' },
+    { id: 'appearance', label: 'Appearance', icon: 'palette', sub: 'Accent color and light or dark', keywords: 'theme accent color red dark light system motion animation reduce' },
     { id: 'terminal', label: 'Terminal', icon: 'term', sub: 'Font, cursor and highlight rules', keywords: 'font size line height cursor blink scrollback copy select bell renderer webgl ligatures highlight regex' },
     { id: 'keyboard', label: 'Keyboard', icon: 'keyboard', sub: 'Every shortcut can be changed', keywords: 'shortcuts keybindings keys hotkeys' },
-    { id: 'security', label: 'Security & privacy', icon: 'shield', sub: 'Safe defaults; risky options are off', keywords: 'lock vault master password host key legacy agent forwarding paste clipboard osc 52 links telemetry crash updates post-quantum' },
+    { id: 'security', label: 'Security & privacy', icon: 'shield', sub: 'Safe defaults; risky options are off', keywords: 'lock vault master password recovery key forgot host key legacy agent forwarding paste clipboard osc 52 links telemetry crash updates post-quantum' },
     { id: 'transfers', label: 'Transfers', icon: 'swap', sub: 'Parallel files, checksums and limits', keywords: 'sftp parallel checksum conflict overwrite bandwidth limit awake exclude' },
     { id: 'notifications', label: 'Notifications', icon: 'bell', sub: 'What tells you when you are elsewhere', keywords: 'notify alerts transfer disconnect agent command' },
     { id: 'data', label: 'Data', icon: 'archive', sub: 'Export, import and backups', keywords: 'export import backup restore folder json csv' },
@@ -148,6 +149,10 @@
           <div class="t"><b>Lock now</b><small>Open sessions keep running</small></div>
           <button class="btn sm" onclick={() => store.lock()}><Icon name="lock" size={13} />Lock</button>
         </div>
+      </div>
+      <div class="card narrow">
+        <div class="hd">Profiles<span class="grow"></span><span class="mut">separate vaults, each with its own master password</span></div>
+        <ProfilesPanel />
       </div>
     {:else if page === 'appearance'}
       <div class="card narrow"><div class="bd"><SettingsAppearance /></div></div>

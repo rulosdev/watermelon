@@ -1,5 +1,6 @@
 <script lang="ts">
-  // First run: (1) create the vault, (2) bring in what you have, (3) pick a look.
+  // First run: (1) create the vault, (2) save its recovery key, (3) bring in what you
+  // have, (4) pick a look.
   // The app shell shows this while there is no vault, or until settings.onboarded is set.
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
@@ -8,10 +9,13 @@
   import { store } from '../lib/state.svelte';
   import type * as T from '../lib/types';
   import SettingsAppearance from './parts/SettingsAppearance.svelte';
+  import RecoveryKeyView from '../components/RecoveryKeyView.svelte';
   import WelcomeImport from './parts/WelcomeImport.svelte';
   import { plural } from './parts/HostsUtil';
 
-  let step = $state(store.app?.vaultExists ? 1 : 0);
+  let step = $state(store.app?.vaultExists ? 2 : 0);
+  let recoveryKey = $state<string | null>(null);
+  let recoverySaved = $state(false);
   let password = $state('');
   let repeat = $state('');
   let creating = $state(false);
@@ -20,9 +24,10 @@
   let imported = $state<T.ImportReport | null>(null);
   let pwEl: HTMLInputElement | undefined = $state();
 
-  const STEPS = ['Protect your vault', 'Bring in what you already have', 'Pick a look'];
+  const STEPS = ['Protect your vault', 'Save a recovery key', 'Bring in what you already have', 'Pick a look'];
 
   onMount(() => {
+    store.setupRunning = true;
     if (step === 0) setTimeout(() => pwEl?.focus(), 60);
   });
 
@@ -65,10 +70,16 @@
     createError = null;
     try {
       await api.vaultCreate(password);
+      // made right away, while the password is at hand; shown once on the next step
+      try {
+        recoveryKey = await api.vaultRecoveryCreate(password);
+      } catch (err) {
+        store.error('Could not make a recovery key', err);
+      }
       password = '';
       repeat = '';
       await store.afterUnlock();
-      step = 1;
+      step = recoveryKey ? 1 : 2;
     } catch (err) {
       createError = errorMessage(err);
     } finally {
@@ -84,6 +95,7 @@
     try {
       await api.onboardingDone();
       await store.patchSettings((s) => (s.onboarded = true));
+      store.setupRunning = false;
     } catch (e) {
       store.error('Could not finish setup', e);
     } finally {
@@ -128,7 +140,7 @@
           </div>
           <div class="banner">
             <Icon name="shield" class="acc" />
-            <span>Argon2id + XChaCha20-Poly1305. There is no account and no copy anywhere else, so <b>if you forget this password, the vault can't be recovered</b>.</span>
+            <span>Argon2id + XChaCha20-Poly1305. There is no account and no copy anywhere else. Next you get a <b>recovery key</b>, the only other way in if you forget this password.</span>
           </div>
           {#if createError}<div class="banner err"><Icon name="alert" />{createError}</div>{/if}
         </div>
@@ -136,13 +148,24 @@
       <div class="acts">
         <button class="btn pri" type="submit" form="wel-create" disabled={!canCreate}>{#if creating}<span class="spinner"></span>{:else}<Icon name="lock" size={15} />{/if}Create vault</button>
       </div>
-    {:else if step === 1}
+    {:else if step === 1 && recoveryKey}
+      <div class="card">
+        <div class="hd"><Icon name="key" class="acc" />Save your recovery key</div>
+        <div class="bd">
+          <p>If you ever forget the master password, this key opens the vault and lets you set a new one. <b>It is shown only now</b>, and anyone who has it can open the vault, so keep it as safe as the password: in a password manager, or on paper.</p>
+          <RecoveryKeyView value={recoveryKey} bind:saved={recoverySaved} />
+        </div>
+      </div>
+      <div class="acts">
+        <button class="btn pri" disabled={!recoverySaved} onclick={() => { recoveryKey = null; step = 2; }}>Continue<Icon name="right" size={14} /></button>
+      </div>
+    {:else if step <= 2}
       <WelcomeImport
         skipLabel="Skip, start empty"
-        onskip={() => (step = 2)}
+        onskip={() => (step = 3)}
         onfinish={(r) => {
           imported = r;
-          step = 2;
+          step = 3;
         }}
       />
     {:else}
@@ -154,7 +177,7 @@
         <p class="mut done">Imported {plural(imported.hostsAdded, 'host')} and {plural(imported.keysAdded, 'key')}. They are waiting in Hosts.</p>
       {/if}
       <div class="acts">
-        <button class="btn ghost" onclick={() => (step = 1)} disabled={finishing}><Icon name="left" size={14} />Back</button>
+        <button class="btn ghost" onclick={() => (step = 2)} disabled={finishing}><Icon name="left" size={14} />Back</button>
         <button class="btn pri" onclick={finish} disabled={finishing}>{#if finishing}<span class="spinner"></span>{/if}Start using Watermelon<Icon name="right" size={14} /></button>
       </div>
     {/if}

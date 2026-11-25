@@ -157,9 +157,12 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let sink = Arc::new(TauriSink { app: app.handle().clone() });
-            let core = Core::new(Paths::detect(), sink)?;
+            // The open profile decides which vault and settings this run uses.
+            let base = Paths::detect();
+            let (profile, paths) = wm_core::profiles::active(&base);
+            let core = Core::new(paths, sink)?;
             wm_core::ops::clean_attachments(&core);
-            app.manage(commands::App { core: core.clone(), agents_prev: Default::default() });
+            app.manage(commands::App { core: core.clone(), agents_prev: Default::default(), base, profile_id: profile.id });
             spawn_background(core, app.handle().clone());
             Ok(())
         })
@@ -167,11 +170,7 @@ pub fn run() {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 let state = window.state::<commands::App>();
                 let core = state.core.clone();
-                core.terminals.close_all();
-                core.tunnels.stop_all();
-                core.transfers.cancel_all();
-                core.vault_lock();
-                tauri::async_runtime::block_on(async move { core.ssh.close_all().await });
+                tauri::async_runtime::block_on(async move { core.close_everything().await });
                 window.app_handle().exit(0);
             }
         })
@@ -180,6 +179,15 @@ pub fn run() {
             commands::vault_create,
             commands::vault_unlock,
             commands::vault_lock,
+            commands::vault_recovery_create,
+            commands::vault_recovery_remove,
+            commands::vault_recover,
+            commands::vault_start_over,
+            commands::profiles_list,
+            commands::profile_create,
+            commands::profile_rename,
+            commands::profile_remove,
+            commands::profile_switch,
             commands::vault_change_password,
             commands::activity,
             commands::settings_get,

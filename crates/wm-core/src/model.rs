@@ -555,6 +555,8 @@ pub struct AppState {
     pub unlocked: bool,
     pub device_name: String,
     pub data_dir: String,
+    /// The vault has a recovery key (when it was made, ms).
+    pub recovery_key_created_at: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

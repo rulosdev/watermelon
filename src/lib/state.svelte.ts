@@ -53,6 +53,8 @@ export interface AskOptions {
   message?: string;
   /** show a text field with this initial value */
   input?: string;
+  /** the field hides what is typed (passwords) */
+  password?: boolean;
   placeholder?: string;
   confirm?: string;
   cancel?: string;
@@ -124,6 +126,8 @@ class Store {
   authPending = $state<T.AuthPrompt[]>([]);
   toasts = $state<Toast[]>([]);
   paletteOpen = $state(false);
+  /** The setup screen is mid-way: keep it up even while app state and settings reload. */
+  setupRunning = $state(false);
   hostEditor = $state<{ host: T.Host; isNew: boolean } | null>(null);
   menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   askDialog = $state<(AskOptions & { resolve: (v: string | null) => void }) | null>(null);
@@ -370,6 +374,7 @@ class Store {
 
   onLocked(): void {
     if (this.app) this.app = { ...this.app, unlocked: false };
+    this.setupRunning = false;
     this.library = { hosts: [], folders: [], identities: [], savedPasswords: [] };
     this.keys = [];
     this.snippets = [];
@@ -418,6 +423,14 @@ class Store {
     ev.preventDefault();
     ev.stopPropagation();
     this.menu = { x: ev.clientX, y: ev.clientY, items };
+  }
+
+  /** A menu that drops from a button (keyboard activation has no pointer position). */
+  openMenuBelow(ev: MouseEvent, items: MenuItem[]): void {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    this.menu = { x: r.left, y: r.bottom + 6, items };
   }
 
   // ------------------------------------------------------------ tabs

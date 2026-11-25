@@ -2,6 +2,7 @@
   // Vault, connection, terminal and privacy settings. Risky options are off by default.
   import Icon from '../../components/Icon.svelte';
   import Modal from '../../components/Modal.svelte';
+  import RecoveryKeyDialog from '../../components/RecoveryKeyDialog.svelte';
   import { api, errorKind, errorMessage } from '../../lib/api';
   import { store } from '../../lib/state.svelte';
   import type * as T from '../../lib/types';
@@ -33,6 +34,8 @@
   // ------------------------------------------------------------ master password
 
   let pwOpen = $state(false);
+  let rkMode = $state<'create' | 'replace' | 'remove' | null>(null);
+  const rkAt = $derived(store.app?.recoveryKeyCreatedAt ?? null);
   let cur = $state('');
   let next = $state('');
   let again = $state('');
@@ -96,6 +99,18 @@
       <div class="opt">
         <div class="t"><b>Master password</b><small>Argon2id + XChaCha20-Poly1305 · can't be recovered if lost</small></div>
         <button class="btn sm" onclick={openPw}>Change…</button>
+      </div>
+      <div class="opt">
+        <div class="t">
+          <b>Recovery key</b>
+          <small>{rkAt ? `Made on ${new Date(rkAt).toLocaleDateString()} · opens the vault if you forget the password` : 'None · a forgotten password means starting over'}</small>
+        </div>
+        {#if rkAt}
+          <button class="btn sm" onclick={() => (rkMode = 'replace')}>Replace…</button>
+          <button class="btn sm ghost" onclick={() => (rkMode = 'remove')} aria-label="Remove the recovery key"><Icon name="trash" size={13} /></button>
+        {:else}
+          <button class="btn sm pri" onclick={() => (rkMode = 'create')}><Icon name="key" size={13} />Create…</button>
+        {/if}
       </div>
       <div class="opt">
         <div class="t"><b>Clear copied passwords</b><small>Removes them from the clipboard after a while</small></div>
@@ -209,6 +224,10 @@
       <button class="btn pri" type="submit" form="pwform" disabled={pwBusy || !!pwProblem}>{#if pwBusy}<span class="spinner"></span>{/if}Change password</button>
     {/snippet}
   </Modal>
+{/if}
+
+{#if rkMode}
+  <RecoveryKeyDialog mode={rkMode} onclose={() => (rkMode = null)} />
 {/if}
 
 <style>

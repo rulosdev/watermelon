@@ -252,6 +252,17 @@ export interface AppState {
   unlocked: boolean;
   deviceName: string;
   dataDir: string;
+  /** When the vault's recovery key was made; null when it has none. */
+  recoveryKeyCreatedAt: number | null;
+}
+
+export interface ProfileInfo {
+  id: string;
+  name: string;
+  active: boolean;
+  vaultExists: boolean;
+  createdAt: number;
+  lastUsed: number;
 }
 
 export interface FileEntry {
