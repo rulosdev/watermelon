@@ -82,7 +82,8 @@
         case 'toggleFiles':
           if (t && (t.kind === 'terminal' || t.kind === 'local')) t.companion = !t.companion;
           return true;
-        case 'broadcast': store.openSection('hosts'); return true;
+        case 'openSftp': store.openSftpHere(); return true;
+        case 'broadcast': store.broadcastHere(); return true;
         default: return false; // terminal-scoped actions are handled by the terminal
       }
     })();
@@ -114,7 +115,7 @@
       </button>
       <div class="tbr">
         {#if !isTauri}<span class="chip warn" title="Running in a browser with sample data">Preview mode</span>{/if}
-        <button class="iconbtn" title="Settings" onclick={() => store.openSection('settings')}><Icon name="gear" /></button>
+        <button class="btn sm ghost setbtn" class:on={store.activeTab?.kind === 'section' && store.activeTab.section === 'settings'} title="Settings ({pretty(binding(store.settings, 'settings'))})" onclick={() => store.openSection('settings')}><Icon name="gear" size={15} />Settings</button>
         <button class="iconbtn" title="Lock" onclick={() => store.lock()}><Icon name="lock" /></button>
       </div>
     </header>
@@ -202,6 +203,8 @@
   .search { flex: 0 1 460px; margin: 0 auto; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; border-radius: 7px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 12.5px; cursor: pointer; text-align: left; }
   .search:hover { border-color: color-mix(in srgb, var(--muted) 40%, var(--line)); color: var(--fg); }
   .tbr { width: 210px; flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
+  .setbtn { gap: 6px; }
+  .setbtn.on { color: var(--fg); background: var(--soft); }
   .body { flex: 1; min-height: 0; display: flex; }
   .mn { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .content { flex: 1; min-height: 0; position: relative; }

@@ -20,6 +20,8 @@ export interface Tab {
   shell?: string | null;
   /** terminal: SFTP companion pane open */
   companion?: boolean;
+  /** terminal: the shell's current folder, as last reported (not saved with the session) */
+  cwd?: string | null;
   /** grid: host ids or "local" */
   members?: string[];
   /** set by the terminal component */
@@ -514,6 +516,35 @@ class Store {
 
   openGrid(members: string[], title = 'Broadcast'): void {
     this.addTab({ kind: 'grid', members, title });
+  }
+
+  /** Full SFTP tab for the active tab's server, in the shell's current folder (or the edited file's folder). */
+  openSftpHere(): void {
+    const t = this.activeTab;
+    if (!t || t.kind === 'sftp') return;
+    if (t.hostId && t.kind === 'terminal') return this.openSftp(t.hostId, t.cwd ?? null);
+    if (t.hostId && t.kind === 'editor') return this.openSftp(t.hostId, t.path ? t.path.replace(/\/[^/]*$/, '') || '/' : null);
+    if (t.kind === 'local') return this.openSection('files');
+    this.toast('info', 'Open a server terminal first', 'This shortcut opens the files of the server you are in.');
+  }
+
+  /** Broadcast grid with every host in the same folder as the active tab's host. */
+  broadcastHere(): void {
+    const h = this.hostById(this.activeTab?.hostId);
+    if (!h) {
+      this.toast('info', 'Open a server terminal first', 'This shortcut opens every host in its folder. You can also right-click a folder in the sidebar and pick "Connect to all".');
+      return;
+    }
+    const folders = this.library.folders;
+    const folder = folders.find((f) => f.id === h.folderId);
+    const peers = this.library.hosts
+      .filter((x) => !x.archived && (folder ? x.folderId === folder.id : !x.folderId || !folders.some((f) => f.id === x.folderId)))
+      .sort((a, b) => a.label.localeCompare(b.label));
+    if (peers.length < 2) {
+      this.toast('info', `${h.label} is alone ${folder ? `in ${folder.name}` : 'outside folders'}`, 'Broadcast needs at least two hosts in the same folder.');
+      return;
+    }
+    this.openGrid(peers.map((x) => x.id), folder?.name ?? 'Hosts');
   }
 
   newHost(partial: Partial<T.Host> = {}): void {

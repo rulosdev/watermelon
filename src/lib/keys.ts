@@ -27,7 +27,8 @@ export const ACTIONS: Action[] = [
   { id: 'zoomIn', label: 'Larger text', group: 'Terminal', default: 'Ctrl+=' },
   { id: 'zoomOut', label: 'Smaller text', group: 'Terminal', default: 'Ctrl+-' },
   { id: 'zoomReset', label: 'Reset text size', group: 'Terminal', default: 'Ctrl+0' },
-  { id: 'broadcast', label: 'Broadcast input', group: 'Terminal', default: 'Ctrl+Shift+B' },
+  { id: 'openSftp', label: 'Full SFTP tab in the current folder', group: 'Terminal', default: 'Ctrl+Shift+O' },
+  { id: 'broadcast', label: 'Broadcast to the hosts in this folder', group: 'Terminal', default: 'Ctrl+Shift+B' },
   { id: 'transfers', label: 'Transfers', group: 'Files', default: 'Ctrl+Shift+J' },
 ];
 

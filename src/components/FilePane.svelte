@@ -263,14 +263,18 @@
       /* ignore */
     }
     const start = follow || path || remembered || (h ? store.hostById(h)?.sftpStartDir : null) || null;
+    // A newer navigation (the terminal reporting its folder, a click) wins: falling back to
+    // the home folder after being superseded would undo it.
+    let mark = loadSeq;
     if (start) {
       if (await load(start)) return;
-      if (gen !== initGen || lastErrorFatal) return;
+      if (gen !== initGen || lastErrorFatal || loadSeq !== mark + 1) return;
     }
     try {
       loading = true;
+      mark = loadSeq;
       const home = h ? await api.sftpHome(h) : await api.localHome();
-      if (gen !== initGen) return;
+      if (gen !== initGen || loadSeq !== mark) return;
       await load(home);
     } catch (e) {
       if (gen !== initGen) return;

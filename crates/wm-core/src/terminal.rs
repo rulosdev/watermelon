@@ -149,11 +149,10 @@ async fn open_shell(conn: &Connection, host: &Host, cols: u32, rows: u32) -> Res
         None => ch.request_shell(false).await?,
     }
     if host.shell_integration {
-        // Reports the working directory (OSC 7) after every prompt, for this session only.
-        let snippet = concat!(
-            " if [ -n \"$BASH_VERSION\" ]; then PROMPT_COMMAND='printf \"\\033]7;file://%s%s\\033\\\\\" \"$HOSTNAME\" \"$PWD\"'\"${PROMPT_COMMAND:+;$PROMPT_COMMAND}\"; ",
-            "elif [ -n \"$ZSH_VERSION\" ]; then __wm_osc7() { printf '\\033]7;file://%s%s\\033\\\\' \"$HOST\" \"$PWD\"; }; precmd_functions+=(__wm_osc7); fi\n"
-        );
+        // Reports the working directory (OSC 7) before every prompt, for this session only.
+        // One line that parses the same in sh, bash, zsh and fish: each shell only runs its own
+        // part, inside `eval "…"`, so the others never see syntax they would reject.
+        let snippet = SHELL_INTEGRATION;
         ch.data_bytes(snippet.as_bytes().to_vec()).await?;
     }
     if let Some(cmd) = host.startup_command.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
@@ -161,6 +160,10 @@ async fn open_shell(conn: &Connection, host: &Host, cols: u32, rows: u32) -> Res
     }
     Ok(ch)
 }
+
+/// Typed into the remote shell when shell integration is on (leading space: kept out of history).
+const SHELL_INTEGRATION: &str = r#" test -n "$BASH_VERSION" && eval "PROMPT_COMMAND='printf \"\033]7;file://%s%s\a\" \"\$HOSTNAME\" \"\$PWD\"'\"\${PROMPT_COMMAND:+;\$PROMPT_COMMAND}\""; test -n "$ZSH_VERSION" && eval "__wm_osc7() { printf '\033]7;file://%s%s\a' \"\$HOST\" \"\$PWD\"; }; precmd_functions+=(__wm_osc7)"; test -n "$FISH_VERSION" && eval "function __wm_osc7 --on-event fish_prompt; printf '\e]7;file://%s%s\a' (prompt_hostname) \$PWD; end"; true
+"#;
 
 #[allow(clippy::too_many_arguments)]
 async fn run_remote(
@@ -389,4 +392,37 @@ pub fn open_local(
         drop(master);
     });
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SHELL_INTEGRATION;
+    use std::process::Command;
+
+    /// Runs the hook in each shell found on this machine, then fires that shell's prompt hook,
+    /// and expects an OSC 7 report of the folder with no error output.
+    #[test]
+    fn shell_integration_parses_and_reports_the_folder() {
+        let cases = [
+            ("sh", "-c", "\n:"),
+            ("bash", "-c", "\neval \"$PROMPT_COMMAND\""),
+            ("zsh", "-c", "\nfor f in $precmd_functions; do $f; done"),
+            ("fish", "-c", "\nemit fish_prompt"),
+        ];
+        let dir = std::env::temp_dir();
+        let mut ran = 0;
+        for (shell, flag, fire) in cases {
+            let Ok(out) = Command::new(shell).arg(flag).arg(format!("{SHELL_INTEGRATION}{fire}")).current_dir(&dir).output() else {
+                continue; // not installed here
+            };
+            ran += 1;
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success() && stderr.is_empty(), "{shell}: {stderr}");
+            if shell != "sh" {
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                assert!(stdout.contains("\x1b]7;file://"), "{shell} did not report its folder: {stdout:?}");
+            }
+        }
+        assert!(ran > 0, "no shell to test with");
+    }
 }

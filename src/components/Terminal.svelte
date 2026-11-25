@@ -47,6 +47,7 @@
   let cwdTimer: ReturnType<typeof setTimeout> | null = null;
   let home = '';
   let lastCwd = '';
+  let osc7Seen = false;
   let scanned = 0;
   let disposed = false;
 
@@ -192,7 +193,10 @@
   function osc7(data: string): boolean {
     // file://host/path
     const m = /^file:\/\/[^/]*(\/.*)$/.exec(data);
-    if (m) setCwd(decodeURIComponent(m[1]));
+    if (m) {
+      osc7Seen = true;
+      setCwd(decodeURIComponent(m[1]));
+    }
     return true;
   }
 
@@ -204,7 +208,8 @@
 
   // Fallback cwd tracking from prompts like "user@host:/srv/api$ " or "user@host:~/x$ ".
   function scanPrompt() {
-    if (!term) return;
+    // the shell reports its folder exactly (OSC 7): don't second-guess it from the screen
+    if (!term || osc7Seen) return;
     const b = term.buffer.active;
     const line = b.getLine(b.cursorY + b.viewportY)?.translateToString(true) ?? '';
     // bash/zsh "user@host:/path$ " and fish "user@host ~/path> "

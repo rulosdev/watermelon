@@ -41,7 +41,7 @@
         <button class="btn pri" onclick={() => (tab.deferred = false)}><Icon name="bolt" size={14} />{tab.kind === 'local' ? 'Start shell' : 'Connect'}</button>
       </div>
     {:else}
-      <Terminal {tab} {active} {production} oncwd={(p) => (cwd = p)} />
+      <Terminal {tab} {active} {production} oncwd={(p) => { cwd = p; store.updateTab(tab.id, { cwd: p }); }} />
     {/if}
     {#if !tab.companion}
       <button class="filesbtn" title="Files beside the terminal (Ctrl+Shift+F)" onclick={() => (tab.companion = true)}>

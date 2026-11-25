@@ -133,24 +133,41 @@ const files: Record<string, string> = {
 
 // ------------------------------------------------------------------ terminals
 
-interface MockTerm { onData: (d: Uint8Array) => void; host: string; line: string; user: string }
+interface MockTerm { onData: (d: Uint8Array) => void; host: string; line: string; user: string; home: string; cwd: string }
 const terms = new Map<string, MockTerm>();
 const enc = new TextEncoder();
-let pendingChannel: ((d: Uint8Array) => void) | null = null;
+type OnData = (d: Uint8Array) => void;
 
-export function mockChannel(onData: (d: Uint8Array) => void): unknown {
-  pendingChannel = onData;
-  return { __mockChannel: true };
+/** The channel travels with its own call, so terminals opened at the same time never swap output. */
+export function mockChannel(onData: OnData): unknown {
+  return { __mockChannel: onData };
+}
+
+function channelOf(arg: unknown): OnData {
+  return (arg as { __mockChannel?: OnData } | null)?.__mockChannel ?? (() => {});
 }
 
 function prompt(t: MockTerm) {
-  return `\x1b[1;32m${t.user}@${t.host}\x1b[0m:\x1b[34m~\x1b[0m$ `;
+  const shown = t.cwd === t.home ? '~' : t.cwd.startsWith(t.home + '/') ? '~' + t.cwd.slice(t.home.length) : t.cwd;
+  // OSC 7 reports the folder, like the shell hook the real app installs
+  return `\x1b]7;file://${t.host}${encodeURI(t.cwd)}\x07\x1b[1;32m${t.user}@${t.host}\x1b[0m:\x1b[34m${shown}\x1b[0m$ `;
 }
 
-function openTerm(host: string, user: string): string {
+function resolveCd(t: MockTerm, arg: string): string {
+  if (!arg || arg === '~') return t.home;
+  const start = arg.startsWith('/') ? [] : (arg.startsWith('~/') ? t.home : t.cwd).split('/');
+  const parts = start.filter(Boolean);
+  for (const seg of (arg.startsWith('~/') ? arg.slice(2) : arg).split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') parts.pop();
+    else parts.push(seg);
+  }
+  return '/' + parts.join('/');
+}
+
+function openTerm(onData: OnData, host: string, user: string, home: string): string {
   const sid = id();
-  const t: MockTerm = { onData: pendingChannel ?? (() => {}), host, line: '', user };
-  pendingChannel = null;
+  const t: MockTerm = { onData, host, line: '', user, home, cwd: home };
   terms.set(sid, t);
   setTimeout(() => {
     t.onData(enc.encode(`\x1b[2mLast login: Tue Nov 25 04:12:09 2026 from 10.0.4.12\x1b[0m\r\n`));
@@ -170,6 +187,8 @@ function termInput(sid: string, data: string) {
       if (cmd === 'ls') out = 'releases  shared  logs  config  docker-compose.yml  deploy.sh  README.md\r\n';
       else if (cmd === 'uptime') out = ' 04:31:12 up 41 days,  3:02,  2 users,  load average: 0.42, 0.38, 0.35\r\n';
       else if (cmd.startsWith('echo ')) out = cmd.slice(5) + '\r\n';
+      else if (cmd === 'pwd') out = t.cwd + '\r\n';
+      else if (cmd === 'cd' || cmd.startsWith('cd ')) t.cwd = resolveCd(t, cmd.slice(2).trim());
       else if (cmd) out = `${cmd.split(' ')[0]}: simulated\r\n`;
       t.onData(enc.encode('\r\n' + out + prompt(t)));
     } else if (ch === '\x7f') {
@@ -371,10 +390,10 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
       emit({ type: 'connectionState', hostId: a.hostId, state: 'connecting', message: null });
       await delay(300);
       emit({ type: 'connectionState', hostId: a.hostId, state: 'connected', message: null });
-      return r(openTerm(h?.label ?? 'server', h?.user || 'deploy'));
+      return r(openTerm(channelOf(a.onData), h?.label ?? 'server', h?.user || 'deploy', '/srv/api'));
     }
     case 'terminal_open_local': {
-      const sid = openTerm('workstation', 'you');
+      const sid = openTerm(channelOf(a.onData), 'workstation', 'you', '/home/you');
       if (a.command) setTimeout(() => termInput(sid, a.command + '\r'), 300);
       return r(sid);
     }
