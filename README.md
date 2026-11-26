@@ -10,17 +10,29 @@ Linux first; built with Rust and [Tauri 2](https://v2.tauri.app) so macOS, Windo
   - Tabs and splits, plus an SFTP pane beside each terminal that follows the shell's folder.
   - A broadcast grid that types into many servers at once.
   - Local shells, search, highlight rules, and auto-reconnect with tmux attach.
-- **Hosts:** folders whose settings pass down to the hosts inside, environment labels (production gets a red frame and extra confirmations), identities, jump host chains, and quick connect (`user@host:port`).
+  - Command history per server, searchable (Ctrl+Shift+R) and inserted without running.
+  - A notification when a long command finishes in a background tab.
+  - Session logging to a file, "Save output…", and a right-click menu.
+  - Files dropped from the desktop upload to the shell's folder, and their paths are typed in, quoted.
+  - Shell keys stay with the shell: Ctrl+K, Ctrl+N and Alt+B never trigger app shortcuts inside a terminal.
+- **Hosts**
+  - Folders whose settings pass down to the hosts inside (user, identity, port, jump hosts, color).
+  - Environment labels: production gets a red frame and extra confirmations.
+  - Identities, jump host chains (loops are refused), and quick connect (`user@host:port`).
+  - Field search everywhere: `tag:`, `user:`, `env:`, `folder:`, `port:`, `is:fav`, `-tag:x`.
+  - Bulk edits with undo (delete restores tunnels, jump references and saved secrets too), drag and drop into folders, and a compact sidebar.
 - **Files**
-  - Dual-pane SFTP (local ↔ remote, remote ↔ remote) and a remote editor with a conflict diff.
+  - Dual-pane SFTP (local ↔ remote, remote ↔ remote) with bookmarks per server.
+  - A remote editor that keeps line endings and encodings as they are, with a per-change merge when the file changed on the server.
   - Saving with sudo, checksums, compressing and extracting on the server, and opening files in a local app.
 - **Transfers:** pipelined SFTP with many requests in flight, parallel files, pause/resume/retry, resume from partial files, atomic replace, checksums, a bandwidth limit, and keeping the machine awake while transfers run.
-- **Tunnels:** local (`-L`), remote (`-R`) and dynamic SOCKS5 (`-D`) forwards. They can start with the host, and only bind to loopback unless you confirm otherwise.
+- **Tunnels:** local (`-L`), remote (`-R`) and dynamic SOCKS5 (`-D`) forwards, with presets for common services. They can start with the host, re-register after a reconnect, and only bind to loopback unless you confirm otherwise.
 - **Keys**
   - Generate, import (OpenSSH, PEM, PuTTY), export, change passphrase, find keys on disk.
   - Install a key on a server, and rotate a key across every host that uses it.
   - Known hosts, and the system agent.
-- **Snippets** with `{{placeholders}}`, run in a terminal or on many hosts at once with per-host results.
+- **Snippets** with `{{placeholders}}`, run in a terminal or on many hosts at once with per-host results. JSON import and export.
+- **Command palette** (Ctrl+K, or Ctrl+Shift+P inside a terminal): hosts with their own actions (→), open tabs, settings pages and every main action.
 - **Server stats** over SSH with nothing installed on the server: CPU, memory, disks, network, processes and systemd services.
 - **AI coding agents** (Claude Code, Codex, Gemini CLI, Aider, OpenCode) in local terminals: status badges, notifications, a project launcher and image attachments.
 - **Sync** (optional): end-to-end encrypted through a folder you already sync. Devices pair with a QR or code and can be revoked.

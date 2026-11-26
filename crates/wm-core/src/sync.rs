@@ -13,7 +13,7 @@ use sha2::Digest;
 use zeroize::Zeroizing;
 
 use crate::crypto::{self, KEY_LEN};
-use crate::error::{Error, Result, invalid};
+use crate::error::{Result, invalid};
 use crate::model::{DeviceInfo, Folder, Host, Id, Identity, KeyRecord, KnownHost, Snippet, SyncWhat, Tunnel, VaultData, Workspace};
 
 /// Additional data bound to every snapshot.
@@ -41,6 +41,17 @@ pub struct MergeReport {
     pub updated: usize,
     pub deleted: usize,
     pub devices: Vec<DeviceInfo>,
+    /// Device files that couldn't be decrypted with this device's sync key (skipped).
+    pub unreadable: usize,
+    /// Something the user should know about this sync (why files were skipped, …).
+    pub warning: Option<String>,
+}
+
+/// The snapshots that could be read, and how many files couldn't.
+#[derive(Debug, Default)]
+pub struct ReadResult {
+    pub snapshots: Vec<SyncSnapshot>,
+    pub unreadable: usize,
 }
 
 pub fn new_sync_key() -> String {
@@ -139,15 +150,16 @@ pub fn write_snapshot(folder: &Path, sync_key_b64: &str, snap: &SyncSnapshot) ->
 
 /// Reads and decrypts every device snapshot in the folder (skips our own device id).
 ///
-/// Files that fail to decrypt (half-synced, from another sync group) are skipped; if
-/// no file at all can be read, the key is wrong and `Error::Crypto` is returned. Copies
-/// of one device's file (sync conflicts) collapse to the newest.
-pub fn read_snapshots(folder: &Path, sync_key_b64: &str, own_device_id: &str) -> crate::Result<Vec<SyncSnapshot>> {
+/// Files that fail to decrypt (half-synced, from another sync group, or still sealed with
+/// an older key after a device was revoked) are skipped and counted: sync goes on with
+/// the rest instead of failing until every device is paired again. Copies of one
+/// device's file (sync conflicts) collapse to the newest.
+pub fn read_snapshots(folder: &Path, sync_key_b64: &str, own_device_id: &str) -> crate::Result<ReadResult> {
     let key = decode_key(sync_key_b64)?;
     let dir = folder.join(SYNC_DIR);
     let entries = match std::fs::read_dir(&dir) {
         Ok(e) => e,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(ReadResult::default()),
         Err(e) => return Err(e.into()),
     };
     let mut paths: Vec<PathBuf> = entries
@@ -162,11 +174,10 @@ pub fn read_snapshots(folder: &Path, sync_key_b64: &str, own_device_id: &str) ->
     paths.sort();
 
     let mut by_device: HashMap<String, SyncSnapshot> = HashMap::new();
-    let (mut ok, mut failed) = (0usize, 0usize);
+    let mut failed = 0usize;
     for path in paths {
         match read_one(&path, &key) {
             Some(snap) => {
-                ok += 1;
                 if snap.device.id.is_empty() || snap.device.id == own_device_id {
                     continue;
                 }
@@ -183,12 +194,9 @@ pub fn read_snapshots(folder: &Path, sync_key_b64: &str, own_device_id: &str) ->
             }
         }
     }
-    if ok == 0 && failed > 0 {
-        return Err(Error::Crypto);
-    }
     let mut out: Vec<SyncSnapshot> = by_device.into_values().collect();
     out.sort_by(|a, b| a.device.id.cmp(&b.device.id));
-    Ok(out)
+    Ok(ReadResult { snapshots: out, unreadable: failed })
 }
 
 fn read_one(path: &Path, key: &[u8; KEY_LEN]) -> Option<SyncSnapshot> {
@@ -274,14 +282,17 @@ fn purge<T: Synced>(local: &mut Vec<T>, tombstones: &BTreeMap<Id, i64>, tally: &
     removed
 }
 
+/// Trusted keys merge per host, port *and* key type: a server has one key per algorithm,
+/// and two devices may each have trusted a different one.
 fn known_host_key(k: &KnownHost) -> String {
-    known_host_tombstone_id(&k.host, k.port)
+    format!("{}:{}", known_host_tombstone_id(&k.host, k.port), k.algorithm)
 }
 
 fn merge_known_hosts(local: &mut Vec<KnownHost>, remote: &[KnownHost], tombstones: &BTreeMap<Id, i64>, tally: &mut Tally) {
     for r in remote {
         let key = known_host_key(r);
-        if r.host.is_empty() || tombstoned(tombstones, &key, r.added_at) {
+        // Deleting trusted keys removes the host:port as a whole.
+        if r.host.is_empty() || tombstoned(tombstones, &known_host_tombstone_id(&r.host, r.port), r.added_at) {
             continue;
         }
         match local.iter_mut().find(|l| known_host_key(l) == key) {
@@ -373,7 +384,7 @@ pub fn merge(data: &mut VaultData, snaps: &[SyncSnapshot], what: &SyncWhat) -> M
         purge(&mut data.tunnels, &tombs, &mut tally);
         purge(&mut data.workspaces, &tombs, &mut tally);
         let before = data.known_hosts.len();
-        data.known_hosts.retain(|k| !tombstoned(&tombs, &known_host_key(k), k.added_at));
+        data.known_hosts.retain(|k| !tombstoned(&tombs, &known_host_tombstone_id(&k.host, k.port), k.added_at));
         tally.deleted += before - data.known_hosts.len();
     }
     if what.identities {
@@ -433,7 +444,7 @@ pub fn merge(data: &mut VaultData, snaps: &[SyncSnapshot], what: &SyncWhat) -> M
         }
     }
 
-    MergeReport { added: tally.added, updated: tally.updated, deleted: tally.deleted, devices: data.devices.clone() }
+    MergeReport { added: tally.added, updated: tally.updated, deleted: tally.deleted, devices: data.devices.clone(), ..Default::default() }
 }
 
 // ----------------------------------------------------------------- pairing
@@ -652,25 +663,29 @@ mod tests {
             assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
         }
 
-        let snaps = read_snapshots(dir.path(), &key, "A").unwrap();
+        let snaps = read_snapshots(dir.path(), &key, "A").unwrap().snapshots;
         assert_eq!(snaps.len(), 1, "our own file is skipped");
         assert_eq!(snaps[0].device.id, "B");
         assert_eq!(snaps[0].data.hosts.len(), 2);
         assert_eq!(snaps[0].data.secrets.get("host:h1").map(String::as_str), Some("host-pass"));
         assert!(snaps[0].data.sync_key.is_none());
-        assert_eq!(read_snapshots(dir.path(), &key, "C").unwrap().len(), 2);
+        assert_eq!(read_snapshots(dir.path(), &key, "C").unwrap().snapshots.len(), 2);
 
-        // A wrong key reads nothing at all.
-        assert!(matches!(read_snapshots(dir.path(), &new_sync_key(), "C"), Err(Error::Crypto)));
+        // A wrong (or rotated) key reads nothing, and says how many files it skipped
+        // instead of failing the whole sync.
+        let other = read_snapshots(dir.path(), &new_sync_key(), "C").unwrap();
+        assert!(other.snapshots.is_empty());
+        assert_eq!(other.unreadable, 2);
         // One damaged file is skipped, the rest still sync.
         let mut bad = raw.clone();
         bad[40] ^= 1;
         std::fs::write(&file, bad).unwrap();
-        let snaps = read_snapshots(dir.path(), &key, "C").unwrap();
-        assert_eq!(snaps.len(), 1);
-        assert_eq!(snaps[0].device.id, "B");
+        let read = read_snapshots(dir.path(), &key, "C").unwrap();
+        assert_eq!(read.snapshots.len(), 1);
+        assert_eq!(read.unreadable, 1);
+        assert_eq!(read.snapshots[0].device.id, "B");
         // No folder yet: nothing to read.
-        assert!(read_snapshots(&dir.path().join("nope"), &key, "A").unwrap().is_empty());
+        assert!(read_snapshots(&dir.path().join("nope"), &key, "A").unwrap().snapshots.is_empty());
         // Device ids cannot escape the folder.
         let mut evil = snapshot(&data, &what, &dev("A"));
         evil.device.id = "../../etc/x".into();
@@ -691,7 +706,7 @@ mod tests {
         write_snapshot(dir.path(), &key, &old).unwrap();
         std::fs::rename(dir.path().join("watermelon-sync/B.wms"), dir.path().join("watermelon-sync/B.sync-conflict-1.wms")).unwrap();
         write_snapshot(dir.path(), &key, &new).unwrap();
-        let snaps = read_snapshots(dir.path(), &key, "A").unwrap();
+        let snaps = read_snapshots(dir.path(), &key, "A").unwrap().snapshots;
         assert_eq!(snaps.len(), 1);
         assert_eq!(snaps[0].data.hosts[0].label, "new");
     }
@@ -776,6 +791,15 @@ mod tests {
                 },
                 KnownHost { host: "db.example".into(), port: 2222, added_at: 5, ..Default::default() },
                 KnownHost { host: "gone.example".into(), port: 22, added_at: 5, ..Default::default() },
+                // another key type for a host this device already trusts: added next to it
+                KnownHost {
+                    host: "web.example".into(),
+                    port: 22,
+                    algorithm: "ecdsa-sha2-nistp256".into(),
+                    fingerprint: "SHA256:ec".into(),
+                    added_at: 3,
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         };
@@ -793,8 +817,9 @@ mod tests {
         let what = SyncWhat { history: true, ..Default::default() };
         merge(&mut local, &[remote("B", r), remote("C", c_data)], &what);
 
-        assert_eq!(local.known_hosts.len(), 2);
-        assert_eq!(local.known_hosts[0].fingerprint, "SHA256:new", "newer key for the same host:port wins");
+        assert_eq!(local.known_hosts.len(), 3);
+        assert_eq!(local.known_hosts[0].fingerprint, "SHA256:new", "newer key of the same type for the same host:port wins");
+        assert!(local.known_hosts.iter().any(|k| k.algorithm == "ecdsa-sha2-nistp256" && k.fingerprint == "SHA256:ec"), "other key types merge separately");
         assert!(local.known_hosts.iter().any(|k| k.host == "db.example" && k.port == 2222));
         assert!(!local.known_hosts.iter().any(|k| k.host == "gone.example"));
         assert_eq!(local.key_material.get("k3").map(String::as_str), Some("PEM-K3"));
@@ -820,7 +845,7 @@ mod tests {
         let mut a = sample();
         let mut b = VaultData::default();
         write_snapshot(dir.path(), &key, &snapshot(&a, &what, &dev("A"))).unwrap();
-        let rep = merge(&mut b, &read_snapshots(dir.path(), &key, "B").unwrap(), &what);
+        let rep = merge(&mut b, &read_snapshots(dir.path(), &key, "B").unwrap().snapshots, &what);
         assert_eq!(b.hosts.len(), 2);
         assert_eq!(b.identities.len(), 1);
         assert!(rep.added >= 5);
@@ -830,7 +855,7 @@ mod tests {
         b.hosts[0].label = "renamed on B".into();
         b.hosts[0].updated_at = 500;
         write_snapshot(dir.path(), &key, &snapshot(&b, &what, &dev("B"))).unwrap();
-        merge(&mut a, &read_snapshots(dir.path(), &key, "A").unwrap(), &what);
+        merge(&mut a, &read_snapshots(dir.path(), &key, "A").unwrap().snapshots, &what);
         assert_eq!(a.hosts.len(), 1);
         assert_eq!(a.hosts[0].label, "renamed on B");
         assert!(!a.secrets.contains_key("host:h2"));

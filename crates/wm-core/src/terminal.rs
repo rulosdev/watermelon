@@ -1,14 +1,19 @@
 //! Terminal sessions: remote PTYs over SSH (with auto-reconnect) and local shells.
+//!
+//! Output of every session goes through one small task (`pump`) that coalesces bursts
+//! into fewer, larger messages for the UI, copies the bytes to the session log when one
+//! is running, and reports the end of the session after the last byte was delivered.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use russh::ChannelMsg;
 use serde::Serialize;
 use tokio::sync::mpsc;
+use tokio::sync::mpsc::error::TryRecvError;
 
 use crate::core::Core;
 use crate::error::{Error, Result};
@@ -16,15 +21,23 @@ use crate::events::{ConnState, Event};
 use crate::model::{Host, Id, new_id, now_ms};
 use crate::sanitize::shell_quote;
 use crate::ssh::Connection;
+use crate::termlog::LogTap;
 
 /// Receives raw terminal output for one session.
 pub type Output = Arc<dyn Fn(Vec<u8>) + Send + Sync>;
+
+/// Output is held back at most this long to batch bursts…
+const BATCH_DELAY: Duration = Duration::from_millis(8);
+/// …or until this much is waiting.
+const BATCH_MAX: usize = 64 * 1024;
 
 enum Input {
     Data(Vec<u8>),
     Resize(u32, u32),
     Close,
 }
+
+type LogSlot = Arc<Mutex<Option<LogTap>>>;
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +57,7 @@ struct Session {
     info: SessionInfo,
     tx: mpsc::UnboundedSender<Input>,
     last_output: Arc<Mutex<Instant>>,
+    log: LogSlot,
 }
 
 #[derive(Default)]
@@ -82,6 +96,44 @@ impl Terminals {
         self.sessions.lock().unwrap().values().map(|s| s.info.clone()).collect()
     }
 
+    /// Starts copying the terminal's output to `path` (created or truncated, owner-only).
+    /// It keeps going across reconnects and stops when the terminal closes. Starting
+    /// again replaces the previous log.
+    pub fn log_start(&self, core: &Core, id: &str, path: &str, plain: bool) -> Result<()> {
+        let slot = self.sessions.lock().unwrap().get(id).map(|s| s.log.clone()).ok_or_else(|| Error::NotFound("Terminal".into()))?;
+        // A write error ends this log (not a newer one) and says so.
+        let (failed_slot, sink, session) = (slot.clone(), core.sink.clone(), id.to_string());
+        let tap = LogTap::start(path, plain, move |tap_id, err| {
+            let ended = {
+                let mut g = failed_slot.lock().unwrap();
+                let current = g.as_ref().is_some_and(|t| t.id == tap_id);
+                if current {
+                    *g = None;
+                }
+                current
+            };
+            if ended {
+                sink.emit(Event::TerminalLog { session_id: session, path: None });
+                sink.emit(Event::Notify { title: "Terminal log stopped".into(), body: format!("Writing the log failed: {err}"), kind: "error".into() });
+            }
+        })?;
+        let path = tap.path.clone();
+        *slot.lock().unwrap() = Some(tap);
+        core.emit(Event::TerminalLog { session_id: id.to_string(), path: Some(path) });
+        Ok(())
+    }
+
+    /// Stops the session log (nothing to do when there is none).
+    pub fn log_stop(&self, core: &Core, id: &str) -> Result<()> {
+        let slot = self.sessions.lock().unwrap().get(id).map(|s| s.log.clone());
+        if let Some(slot) = slot
+            && slot.lock().unwrap().take().is_some()
+        {
+            core.emit(Event::TerminalLog { session_id: id.to_string(), path: None });
+        }
+        Ok(())
+    }
+
     /// (session id, shell pid, last output) for local sessions — used by agent detection.
     pub(crate) fn local_roots(&self) -> Vec<(String, u32, Instant, Option<String>)> {
         self.sessions
@@ -101,16 +153,103 @@ impl Terminals {
     }
 }
 
+// ------------------------------------------------------------------ output
+
+enum Out {
+    Data(Vec<u8>),
+    /// The session is over: deliver what's left, then report it.
+    End(Option<u32>, String),
+}
+
+/// The producer side of a session's output.
+#[derive(Clone)]
+struct Sink(mpsc::UnboundedSender<Out>);
+
+impl Sink {
+    fn data(&self, d: Vec<u8>) {
+        let _ = self.0.send(Out::Data(d));
+    }
+
+    fn note(&self, text: &str) {
+        self.data(format!("\r\n\x1b[2m[watermelon] {text}\x1b[0m\r\n").into_bytes());
+    }
+
+    fn end(&self, code: Option<u32>, reason: &str) {
+        let _ = self.0.send(Out::End(code, reason.to_string()));
+    }
+}
+
+fn spawn_pump(rt: &tokio::runtime::Handle, core: Arc<Core>, id: String, output: Output, log: LogSlot) -> Sink {
+    let (tx, rx) = mpsc::unbounded_channel();
+    rt.spawn(pump(core, id, output, log, rx));
+    Sink(tx)
+}
+
+/// Small interactive echoes go out at once; bursts are batched (at most `BATCH_DELAY`
+/// late, at most `BATCH_MAX` per message) so a flood of output doesn't become a flood of
+/// IPC messages.
+async fn pump(core: Arc<Core>, id: String, output: Output, log: LogSlot, mut rx: mpsc::UnboundedReceiver<Out>) {
+    let mut pending: Vec<u8> = Vec::new();
+    let mut last_send: Option<Instant> = None;
+    let end = loop {
+        let msg = if pending.is_empty() {
+            rx.recv().await
+        } else {
+            let due = last_send.map(|t| t + BATCH_DELAY).unwrap_or_else(Instant::now);
+            tokio::select! {
+                m = rx.recv() => m,
+                _ = tokio::time::sleep_until(due.into()) => {
+                    output(std::mem::take(&mut pending));
+                    last_send = Some(Instant::now());
+                    continue;
+                }
+            }
+        };
+        match msg {
+            Some(Out::Data(d)) => {
+                if let Some(t) = log.lock().unwrap().as_ref() {
+                    t.write(&d);
+                }
+                let idle = last_send.is_none_or(|t| t.elapsed() >= BATCH_DELAY);
+                if pending.is_empty() && idle {
+                    output(d);
+                    last_send = Some(Instant::now());
+                } else {
+                    pending.extend_from_slice(&d);
+                    if pending.len() >= BATCH_MAX {
+                        output(std::mem::take(&mut pending));
+                        last_send = Some(Instant::now());
+                    }
+                }
+            }
+            Some(Out::End(code, reason)) => break (code, reason),
+            None => break (None, "closed".to_string()),
+        }
+    };
+    if !pending.is_empty() {
+        output(pending);
+    }
+    if log.lock().unwrap().take().is_some() {
+        core.emit(Event::TerminalLog { session_id: id.clone(), path: None });
+    }
+    core.terminals.remove(&id);
+    core.emit(Event::TerminalExit { session_id: id, code: end.0, reason: end.1 });
+}
+
 // ------------------------------------------------------------------ remote
 
 pub async fn open_remote(core: &Arc<Core>, host_id: &str, cols: u32, rows: u32, output: Output) -> Result<String> {
     let host = core.host(host_id)?;
     // Connect first so errors (auth, host key) surface to the caller.
     let conn = core.ssh.get(core, host_id).await?;
+    // A "Disconnect" from here on ends this terminal instead of reconnecting it.
+    let generation = core.ssh.close_generation(host_id);
     let ch = open_shell(&conn, &host, cols, rows).await?;
     let id = new_id();
     let (tx, rx) = mpsc::unbounded_channel();
     let last_output = Arc::new(Mutex::new(Instant::now()));
+    let log = LogSlot::default();
+    let sink = spawn_pump(&tokio::runtime::Handle::current(), core.clone(), id.clone(), output, log.clone());
     core.terminals.insert(Session {
         info: SessionInfo {
             id: id.clone(),
@@ -124,12 +263,20 @@ pub async fn open_remote(core: &Arc<Core>, host_id: &str, cols: u32, rows: u32, 
         },
         tx,
         last_output: last_output.clone(),
+        log,
     });
-    tokio::spawn(run_remote(core.clone(), id.clone(), host, ch, cols, rows, output, rx, last_output));
+    tokio::spawn(run_remote(core.clone(), id.clone(), host.id.clone(), ch, Size { cols, rows }, sink, rx, last_output, generation));
     Ok(id)
 }
 
 async fn open_shell(conn: &Connection, host: &Host, cols: u32, rows: u32) -> Result<russh::Channel<russh::client::Msg>> {
+    let tmux = host.tmux_session.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    // With tmux, anything typed after login would land in whatever runs in the attached
+    // session (on every reconnect), so the setup below is only typed into a plain shell.
+    let use_tmux = match tmux {
+        Some(_) => conn.exec_sh("command -v tmux >/dev/null 2>&1", None, Duration::from_secs(15), 256).await.map(|o| o.ok()).unwrap_or(true),
+        None => false,
+    };
     let ch = conn.handle.channel_open_session().await?;
     if host.agent_forwarding {
         let _ = ch.agent_forward(false).await;
@@ -139,43 +286,58 @@ async fn open_shell(conn: &Connection, host: &Host, cols: u32, rows: u32) -> Res
     }
     let _ = ch.set_env(false, "COLORTERM", "truecolor").await;
     ch.request_pty(false, "xterm-256color", cols.max(2), rows.max(1), 0, 0, &[]).await?;
-    match host.tmux_session.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    match tmux.filter(|_| use_tmux) {
         Some(name) => {
-            let q = shell_quote(name);
-            // Fall back to a normal shell when tmux isn't installed.
-            let cmd = format!("command -v tmux >/dev/null 2>&1 && exec tmux new-session -A -s {q} || exec \"${{SHELL:-/bin/sh}}\" -l");
-            ch.exec(false, cmd.into_bytes()).await?;
+            // Through sh so it works whatever the login shell is (fish, tcsh…), and with a
+            // fallback to a normal shell in case tmux disappeared.
+            let script = format!("command -v tmux >/dev/null 2>&1 && exec tmux new-session -A -s {} || exec \"${{SHELL:-/bin/sh}}\" -l", shell_quote(name));
+            ch.exec(false, format!("sh -c {}", shell_quote(&script)).into_bytes()).await?;
         }
-        None => ch.request_shell(false).await?,
-    }
-    if host.shell_integration {
-        // Reports the working directory (OSC 7) before every prompt, for this session only.
-        // One line that parses the same in sh, bash, zsh and fish: each shell only runs its own
-        // part, inside `eval "…"`, so the others never see syntax they would reject.
-        let snippet = SHELL_INTEGRATION;
-        ch.data_bytes(snippet.as_bytes().to_vec()).await?;
-    }
-    if let Some(cmd) = host.startup_command.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
-        ch.data_bytes(format!("{cmd}\n").into_bytes()).await?;
+        None => {
+            ch.request_shell(false).await?;
+            if host.shell_integration {
+                // Reports each command's exit status (OSC 133;D) and the working directory
+                // (OSC 7) before every prompt, for this session only.
+                ch.data_bytes(SHELL_INTEGRATION.as_bytes().to_vec()).await?;
+            }
+            if let Some(cmd) = host.startup_command.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                ch.data_bytes(format!("{cmd}\n").into_bytes()).await?;
+            }
+        }
     }
     Ok(ch)
 }
 
-/// Typed into the remote shell when shell integration is on (leading space: kept out of history).
-const SHELL_INTEGRATION: &str = r#" test -n "$BASH_VERSION" && eval "PROMPT_COMMAND='printf \"\033]7;file://%s%s\a\" \"\$HOSTNAME\" \"\$PWD\"'\"\${PROMPT_COMMAND:+;\$PROMPT_COMMAND}\""; test -n "$ZSH_VERSION" && eval "__wm_osc7() { printf '\033]7;file://%s%s\a' \"\$HOST\" \"\$PWD\"; }; precmd_functions+=(__wm_osc7)"; test -n "$FISH_VERSION" && eval "function __wm_osc7 --on-event fish_prompt; printf '\e]7;file://%s%s\a' (prompt_hostname) \$PWD; end"; true
+/// Typed into the remote shell when shell integration is on (leading space: kept out of
+/// history). One line that parses the same in sh, bash, zsh and fish: each shell only runs
+/// its own part, inside `eval "…"`, so the others never see syntax they would reject.
+/// Every part saves the last exit status first and leaves it as it was for the user's
+/// own prompt hooks.
+const SHELL_INTEGRATION: &str = r#" test -n "$BASH_VERSION" && eval "PROMPT_COMMAND='__wm_s=\$?; printf \"\033]133;D;%s\a\033]7;file://%s%s\a\" \"\$__wm_s\" \"\$HOSTNAME\" \"\$PWD\"; (exit \$__wm_s)'\"\${PROMPT_COMMAND:+;\$PROMPT_COMMAND}\""; test -n "$ZSH_VERSION" && eval "__wm_osc7() { local s=\$?; printf '\033]133;D;%s\a\033]7;file://%s%s\a' \"\$s\" \"\$HOST\" \"\$PWD\"; return \$s; }; precmd_functions=(__wm_osc7 \$precmd_functions)"; test -n "$FISH_VERSION" && eval "function __wm_osc7 --on-event fish_prompt; printf '\e]133;D;%s\a\e]7;file://%s%s\a' \$status (prompt_hostname) \$PWD; end"; true
 "#;
+
+#[derive(Clone, Copy)]
+struct Size {
+    cols: u32,
+    rows: u32,
+}
+
+/// Reconnecting can't help: the user said no, the host is gone or the vault is locked.
+fn fatal_for_reconnect(e: &Error) -> bool {
+    matches!(e, Error::Cancelled | Error::HostKey(_) | Error::Auth(_) | Error::NotFound(_) | Error::Locked | Error::Invalid(_))
+}
 
 #[allow(clippy::too_many_arguments)]
 async fn run_remote(
     core: Arc<Core>,
     id: String,
-    host: Host,
+    host_id: Id,
     first: russh::Channel<russh::client::Msg>,
-    mut cols: u32,
-    mut rows: u32,
-    output: Output,
+    mut size: Size,
+    out: Sink,
     mut rx: mpsc::UnboundedReceiver<Input>,
     last_output: Arc<Mutex<Instant>>,
+    generation: u64,
 ) {
     let mut channel = Some(first);
     let mut backoff = 1u64;
@@ -183,42 +345,68 @@ async fn run_remote(
         let ch = match channel.take() {
             Some(c) => c,
             None => {
-                // reconnect
+                if core.ssh.close_generation(&host_id) != generation {
+                    out.note("disconnected");
+                    out.end(None, "disconnected");
+                    return;
+                }
                 core.emit(Event::TerminalState { session_id: id.clone(), state: ConnState::Reconnecting });
                 let attempt = async {
-                    let conn = core.ssh.get(&core, &host.id).await?;
-                    open_shell(&conn, &host, cols, rows).await
+                    // Re-read the host: it may have been edited (or deleted) meanwhile.
+                    let host = core.host(&host_id)?;
+                    let conn = core.ssh.get(&core, &host_id).await?;
+                    open_shell(&conn, &host, size.cols, size.rows).await
                 };
                 match attempt.await {
                     Ok(c) => {
+                        if core.ssh.close_generation(&host_id) != generation {
+                            let _ = c.close().await;
+                            out.note("disconnected");
+                            out.end(None, "disconnected");
+                            return;
+                        }
                         backoff = 1;
-                        output(b"\r\n\x1b[2m[watermelon] reconnected\x1b[0m\r\n".to_vec());
+                        // Keys typed while the connection was down must not reach the new
+                        // shell (they were meant for whatever ran before).
+                        loop {
+                            match rx.try_recv() {
+                                Ok(Input::Data(_)) => {}
+                                Ok(Input::Resize(cols, rows)) => {
+                                    size = Size { cols, rows };
+                                    let _ = c.window_change(cols, rows, 0, 0).await;
+                                }
+                                Ok(Input::Close) | Err(TryRecvError::Disconnected) => {
+                                    let _ = c.close().await;
+                                    out.end(None, "closed");
+                                    return;
+                                }
+                                Err(TryRecvError::Empty) => break,
+                            }
+                        }
+                        out.note("reconnected");
                         core.emit(Event::TerminalState { session_id: id.clone(), state: ConnState::Connected });
                         c
                     }
-                    Err(Error::Cancelled) | Err(Error::HostKey(_)) | Err(Error::Auth(_)) => {
-                        finish(&core, &id, None, "could not reconnect");
+                    Err(e) if fatal_for_reconnect(&e) => {
+                        out.note(&format!("could not reconnect: {e}"));
+                        out.end(None, "could not reconnect");
                         return;
                     }
                     Err(e) => {
-                        output(format!("\r\n\x1b[2m[watermelon] {e}; retrying in {backoff}s…\x1b[0m\r\n").into_bytes());
+                        out.note(&format!("{e}; retrying in {backoff}s…"));
                         let wait = tokio::time::sleep(Duration::from_secs(backoff));
                         tokio::pin!(wait);
                         loop {
                             tokio::select! {
                                 _ = &mut wait => break,
                                 inp = rx.recv() => match inp {
-                                    Some(Input::Resize(c, r)) => { cols = c; rows = r; }
+                                    Some(Input::Resize(cols, rows)) => size = Size { cols, rows },
                                     Some(Input::Data(_)) => {}
-                                    Some(Input::Close) | None => { finish(&core, &id, None, "closed"); return; }
+                                    Some(Input::Close) | None => { out.end(None, "closed"); return; }
                                 }
                             }
                         }
                         backoff = (backoff * 2).min(30);
-                        if backoff >= 30 && !host.auto_reconnect {
-                            finish(&core, &id, None, "connection lost");
-                            return;
-                        }
                         continue;
                     }
                 }
@@ -232,7 +420,7 @@ async fn run_remote(
                 msg = read.wait() => match msg {
                     Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
                         *last_output.lock().unwrap() = Instant::now();
-                        output(data.to_vec());
+                        out.data(data.to_vec());
                     }
                     Some(ChannelMsg::ExitStatus { exit_status }) => exit = Some(exit_status),
                     Some(ChannelMsg::ExitSignal { .. }) => exit = Some(exit.unwrap_or(255)),
@@ -242,39 +430,40 @@ async fn run_remote(
                 },
                 inp = rx.recv() => match inp {
                     Some(Input::Data(d)) => { let _ = write.data_bytes(d).await; }
-                    Some(Input::Resize(c, r)) => {
-                        cols = c; rows = r;
-                        let _ = write.window_change(c, r, 0, 0).await;
+                    Some(Input::Resize(cols, rows)) => {
+                        size = Size { cols, rows };
+                        let _ = write.window_change(cols, rows, 0, 0).await;
                     }
                     Some(Input::Close) | None => { let _ = write.close().await; break true; }
                 }
             }
         };
         if closed_by_user {
-            finish(&core, &id, exit, "closed");
+            out.end(exit, "closed");
             return;
         }
         if exit.is_some() {
-            finish(&core, &id, exit, "exited");
+            out.end(exit, "exited");
             return;
         }
-        // The channel died without an exit status: the connection dropped.
-        if !host.auto_reconnect {
-            output(b"\r\n\x1b[2m[watermelon] connection lost\x1b[0m\r\n".to_vec());
-            finish(&core, &id, None, "connection lost");
+        // The channel died without an exit status: the connection dropped, or the user
+        // disconnected it.
+        if core.ssh.close_generation(&host_id) != generation {
+            out.note("disconnected");
+            out.end(None, "disconnected");
             return;
         }
-        output(b"\r\n\x1b[2m[watermelon] connection lost, reconnecting\xe2\x80\xa6\x1b[0m\r\n".to_vec());
-        core.emit(Event::ConnectionState { host_id: host.id.clone(), state: ConnState::Reconnecting, message: None });
+        let auto = core.host(&host_id).map(|h| h.auto_reconnect).unwrap_or(false);
+        if !auto {
+            out.note("connection lost");
+            out.end(None, "connection lost");
+            return;
+        }
+        out.note("connection lost, reconnecting…");
+        core.emit(Event::ConnectionState { host_id: host_id.clone(), state: ConnState::Reconnecting, message: None });
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }
-
-fn finish(core: &Core, id: &str, code: Option<u32>, reason: &str) {
-    core.terminals.remove(id);
-    core.emit(Event::TerminalExit { session_id: id.to_string(), code, reason: reason.into() });
-}
-
 // ------------------------------------------------------------------ local
 
 pub fn available_shells() -> Vec<String> {
@@ -298,6 +487,9 @@ pub fn available_shells() -> Vec<String> {
     out
 }
 
+type SharedChild = Arc<Mutex<Box<dyn Child + Send + Sync>>>;
+
+/// Must be called inside the Tokio runtime (the output task runs there).
 pub fn open_local(
     core: &Arc<Core>,
     cols: u32,
@@ -307,6 +499,7 @@ pub fn open_local(
     command: Option<String>,
     output: Output,
 ) -> Result<String> {
+    let rt = tokio::runtime::Handle::try_current().map_err(|_| Error::Other("local terminals need the async runtime".into()))?;
     let pty = native_pty_system()
         .openpty(PtySize { rows: rows.max(1) as u16, cols: cols.max(2) as u16, pixel_width: 0, pixel_height: 0 })
         .map_err(|e| Error::Other(format!("could not open a terminal: {e}")))?;
@@ -321,9 +514,10 @@ pub fn open_local(
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env_remove("NO_COLOR");
-    let mut child = pty.slave.spawn_command(cmd).map_err(|e| Error::Other(format!("could not start {shell}: {e}")))?;
+    let child = pty.slave.spawn_command(cmd).map_err(|e| Error::Other(format!("could not start {shell}: {e}")))?;
     drop(pty.slave);
     let pid = child.process_id();
+    let child: SharedChild = Arc::new(Mutex::new(child));
     let mut reader = pty.master.try_clone_reader().map_err(|e| Error::Other(e.to_string()))?;
     let mut writer = pty.master.take_writer().map_err(|e| Error::Other(e.to_string()))?;
     let master = pty.master;
@@ -331,6 +525,8 @@ pub fn open_local(
     let id = new_id();
     let (tx, mut rx) = mpsc::unbounded_channel::<Input>();
     let last_output = Arc::new(Mutex::new(Instant::now()));
+    let log = LogSlot::default();
+    let out = spawn_pump(&rt, core.clone(), id.clone(), output, log.clone());
     core.terminals.insert(Session {
         info: SessionInfo {
             id: id.clone(),
@@ -344,6 +540,7 @@ pub fn open_local(
         },
         tx,
         last_output: last_output.clone(),
+        log,
     });
 
     if let Some(c) = command.filter(|c| !c.trim().is_empty()) {
@@ -354,8 +551,7 @@ pub fn open_local(
 
     // reader thread
     {
-        let core = core.clone();
-        let id = id.clone();
+        let child = child.clone();
         std::thread::spawn(move || {
             let mut buf = vec![0u8; 64 * 1024];
             loop {
@@ -363,12 +559,11 @@ pub fn open_local(
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         *last_output.lock().unwrap() = Instant::now();
-                        output(buf[..n].to_vec());
+                        out.data(buf[..n].to_vec());
                     }
                 }
             }
-            let code = child.wait().ok().map(|s| s.exit_code());
-            finish(&core, &id, code, "exited");
+            out.end(wait_exit(&child), "exited");
         });
     }
     // input thread
@@ -384,15 +579,104 @@ pub fn open_local(
                 Input::Resize(c, r) => {
                     let _ = master.resize(PtySize { rows: r as u16, cols: c as u16, pixel_width: 0, pixel_height: 0 });
                 }
-                Input::Close => break,
+                Input::Close => {
+                    // The reader thread holds its own copy of the pty, so closing ours
+                    // would not hang the shell up: end its processes explicitly.
+                    hang_up(&child, pid, foreground_group(&*master));
+                    break;
+                }
             }
         }
-        // Dropping the master hangs up the shell (SIGHUP).
+        // Dropping the writer types "\n" + VEOF into the terminal; never let that reach a
+        // process that is still around.
+        silence_eof(&*master);
         drop(writer);
         drop(master);
     });
     Ok(id)
 }
+
+/// The exit code once the shell is gone (the output already ended, so that is imminent).
+fn wait_exit(child: &SharedChild) -> Option<u32> {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        match child.lock().unwrap().try_wait() {
+            Ok(Some(status)) => return Some(status.exit_code()),
+            Ok(None) if Instant::now() < until => {}
+            _ => return None,
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[cfg(unix)]
+fn foreground_group(master: &dyn MasterPty) -> Option<i32> {
+    master.process_group_leader()
+}
+
+#[cfg(not(unix))]
+fn foreground_group(_master: &dyn MasterPty) -> Option<i32> {
+    None
+}
+
+/// SIGHUP to the shell's process group and the terminal's foreground job, then SIGKILL
+/// after a short grace period. The child is checked (not reaped behind our back) under
+/// its lock before each signal, so a recycled pid is never signalled.
+#[cfg(unix)]
+fn hang_up(child: &SharedChild, pid: Option<u32>, foreground: Option<i32>) {
+    let Some(pid) = pid.map(|p| p as i32).filter(|p| *p > 1) else {
+        let _ = child.lock().unwrap().kill();
+        return;
+    };
+    let gone = |c: &mut Box<dyn Child + Send + Sync>| !matches!(c.try_wait(), Ok(None));
+    for (signal, grace) in [(libc::SIGHUP, Duration::from_millis(1500)), (libc::SIGKILL, Duration::from_millis(1000))] {
+        {
+            let mut c = child.lock().unwrap();
+            if gone(&mut c) {
+                return;
+            }
+            // SAFETY: plain kill(2) calls on process groups of our own, still unreaped child.
+            unsafe {
+                libc::kill(-pid, signal);
+                if let Some(g) = foreground.filter(|g| *g > 1 && *g != pid) {
+                    libc::kill(-g, signal);
+                }
+            }
+        }
+        let until = Instant::now() + grace;
+        while Instant::now() < until {
+            if gone(&mut child.lock().unwrap()) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn hang_up(child: &SharedChild, _pid: Option<u32>, _foreground: Option<i32>) {
+    let _ = child.lock().unwrap().kill();
+}
+
+/// Clears VEOF so dropping portable-pty's writer sends nothing.
+#[cfg(unix)]
+fn silence_eof(master: &dyn MasterPty) {
+    if let Some(fd) = master.as_raw_fd() {
+        // SAFETY: termios is plain data; tcgetattr/tcsetattr only read/write it and the fd
+        // is owned by `master`, alive for this call.
+        unsafe {
+            let mut t: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(fd, &mut t) == 0 {
+                t.c_cc[libc::VEOF] = 0;
+                libc::tcsetattr(fd, libc::TCSANOW, &t);
+            }
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn silence_eof(_master: &dyn MasterPty) {}
+
 
 #[cfg(test)]
 mod tests {
@@ -400,7 +684,8 @@ mod tests {
     use std::process::Command;
 
     /// Runs the hook in each shell found on this machine, then fires that shell's prompt hook,
-    /// and expects an OSC 7 report of the folder with no error output.
+    /// and expects an OSC 133;D exit status and an OSC 7 report of the folder, with no error
+    /// output.
     #[test]
     fn shell_integration_parses_and_reports_the_folder() {
         let cases = [
@@ -420,7 +705,11 @@ mod tests {
             assert!(out.status.success() && stderr.is_empty(), "{shell}: {stderr}");
             if shell != "sh" {
                 let stdout = String::from_utf8_lossy(&out.stdout);
-                assert!(stdout.contains("\x1b]7;file://"), "{shell} did not report its folder: {stdout:?}");
+                // (fish 4 sends an OSC 7 of its own, so look for ours right after the status)
+                let Some(status) = stdout.find("\x1b]133;D;") else {
+                    panic!("{shell} did not report the exit status: {stdout:?}");
+                };
+                assert!(stdout[status..].starts_with("\x1b]133;D;0\x07\x1b]7;file://"), "{shell}: the last status, then the folder: {stdout:?}");
             }
         }
         assert!(ran > 0, "no shell to test with");

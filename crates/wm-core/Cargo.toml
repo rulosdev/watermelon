@@ -2,6 +2,7 @@
 name = "wm-core"
 description = "Watermelon core: SSH, SFTP, vault and everything that is not UI"
 version.workspace = true
+authors.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -15,11 +16,12 @@ directories = "6.0.0"
 futures = "0.3.34"
 getrandom = "0.4.3"
 hmac = "0.13.0"
+libc = "0.2.191"
 log = "0.4.35"
 portable-pty = "0.9.0"
 qrcode = "0.15.0"
 russh = { version = "0.65.4", default-features = false, features = ["ring", "rsa", "flate2"] }
-russh-sftp = "4.0.0"
+russh-sftp = { version = "4.0.0", features = ["raw-string"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha1 = "0.11.0"

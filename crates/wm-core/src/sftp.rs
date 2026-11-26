@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use russh_sftp::client::SftpSession;
-use russh_sftp::protocol::{FileAttributes, OpenFlags};
+use russh_sftp::protocol::{FileAttributes, OpenFlags, SftpString};
 use serde::Serialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -73,7 +73,8 @@ pub fn entry_from(name: &str, a: &FileAttributes) -> FileEntry {
     let mode = a.permissions.unwrap_or(0) & 0o7777;
     let (shown, suspicious) = display_name(name);
     FileEntry {
-        name: if suspicious { shown } else { name.to_string() },
+        name: name.to_string(),
+        display_name: suspicious.then_some(shown),
         kind: kind.into(),
         size: a.size.unwrap_or(0),
         mtime: a.mtime.unwrap_or(0) as u64,
@@ -91,8 +92,48 @@ pub async fn home(core: &Arc<Core>, host_id: &str) -> Result<String> {
     with_sftp(core, host_id, |s| async move { s.canonicalize(".").await.map(|p| p.to_string()) }).await
 }
 
+/// Expands a leading `~` or `~/` against the remote home folder. Other paths are returned
+/// unchanged (and `~user` is left alone).
+pub async fn expand(core: &Arc<Core>, host_id: &str, path: &str) -> Result<String> {
+    match tilde_rest(path) {
+        Some(rest) => Ok(join_tilde(&home(core, host_id).await?, rest)),
+        None => Ok(path.to_string()),
+    }
+}
+
+/// Same as [`expand`] with an open session.
+pub async fn expand_with(s: &SftpSession, path: &str) -> Result<String> {
+    match tilde_rest(path) {
+        Some(rest) => Ok(join_tilde(&s.canonicalize(".").await?.to_string(), rest)),
+        None => Ok(path.to_string()),
+    }
+}
+
+async fn expand_all(core: &Arc<Core>, host_id: &str, paths: &[String]) -> Result<Vec<String>> {
+    let mut out = Vec::with_capacity(paths.len());
+    for p in paths {
+        out.push(expand(core, host_id, p).await?);
+    }
+    Ok(out)
+}
+
+/// `~` -> Some(""), `~/a/b` -> Some("a/b"), anything else -> None.
+fn tilde_rest(path: &str) -> Option<&str> {
+    let p = path.trim_start();
+    if p == "~" {
+        Some("")
+    } else {
+        p.strip_prefix("~/")
+    }
+}
+
+fn join_tilde(home: &str, rest: &str) -> String {
+    let rest = rest.trim_start_matches('/');
+    if rest.is_empty() { home.to_string() } else { join_remote(home, rest) }
+}
+
 pub async fn canonicalize(core: &Arc<Core>, host_id: &str, path: &str) -> Result<String> {
-    let p = path.to_string();
+    let p = expand(core, host_id, path).await?;
     with_sftp(core, host_id, |s| {
         let p = p.clone();
         async move { s.canonicalize(p).await.map(|p| p.to_string()) }
@@ -101,7 +142,12 @@ pub async fn canonicalize(core: &Arc<Core>, host_id: &str, path: &str) -> Result
 }
 
 pub async fn list(core: &Arc<Core>, host_id: &str, path: &str) -> Result<DirListing> {
-    let path = if path.trim().is_empty() { home(core, host_id).await? } else { canonicalize(core, host_id, path).await.unwrap_or_else(|_| path.to_string()) };
+    let path = if path.trim().is_empty() {
+        home(core, host_id).await?
+    } else {
+        let p = expand(core, host_id, path).await?;
+        canonicalize(core, host_id, &p).await.unwrap_or(p)
+    };
     let p = path.clone();
     let (_, s) = session(core, host_id).await?;
     let dir = s.read_dir(p.clone()).await.map_err(|e| match e {
@@ -138,17 +184,17 @@ pub async fn list(core: &Arc<Core>, host_id: &str, path: &str) -> Result<DirList
 }
 
 pub async fn stat(core: &Arc<Core>, host_id: &str, path: &str) -> Result<FileEntry> {
-    let p = path.to_string();
+    let p = expand(core, host_id, path).await?;
     let a = with_sftp(core, host_id, |s| {
         let p = p.clone();
         async move { s.symlink_metadata(p).await }
     })
     .await?;
-    Ok(entry_from(crate::sanitize::file_name_remote(path), &a))
+    Ok(entry_from(crate::sanitize::file_name_remote(&p), &a))
 }
 
 pub async fn mkdir(core: &Arc<Core>, host_id: &str, path: &str) -> Result<()> {
-    let p = path.to_string();
+    let p = expand(core, host_id, path).await?;
     with_sftp(core, host_id, |s| {
         let p = p.clone();
         async move { s.create_dir(p).await }
@@ -157,6 +203,7 @@ pub async fn mkdir(core: &Arc<Core>, host_id: &str, path: &str) -> Result<()> {
 }
 
 pub async fn create_file(core: &Arc<Core>, host_id: &str, path: &str) -> Result<()> {
+    let path = &expand(core, host_id, path).await?;
     let (_, s) = session(core, host_id).await?;
     if s.try_exists(path.to_string()).await.unwrap_or(false) {
         return Err(invalid("A file with that name already exists"));
@@ -167,6 +214,7 @@ pub async fn create_file(core: &Arc<Core>, host_id: &str, path: &str) -> Result<
 }
 
 pub async fn rename(core: &Arc<Core>, host_id: &str, from: &str, to: &str) -> Result<()> {
+    let (from, to) = (&expand(core, host_id, from).await?, &expand(core, host_id, to).await?);
     let (_, s) = session(core, host_id).await?;
     if s.try_exists(to.to_string()).await.unwrap_or(false) {
         return Err(invalid("Something with that name already exists"));
@@ -175,53 +223,90 @@ pub async fn rename(core: &Arc<Core>, host_id: &str, from: &str, to: &str) -> Re
 }
 
 /// Deletes files and folders recursively. Symlinks are removed, never followed.
+/// Deletes files and folders recursively. Symlinks are removed, never followed. The root
+/// and the home folder (also as `~`, `/home/me/` or through `..`) are refused, before
+/// anything is deleted.
 pub async fn delete(core: &Arc<Core>, host_id: &str, paths: &[String]) -> Result<()> {
+    let paths = expand_all(core, host_id, paths).await?;
     let (_, s) = session(core, host_id).await?;
-    for p in paths {
-        if p.trim().is_empty() || p == "/" {
+    let home = normalize_dir(&s.canonicalize(".").await.map(|p| p.to_string()).unwrap_or_default());
+    for p in &paths {
+        let mut targets = vec![normalize_dir(p)];
+        // `..`, `.` and doubled slashes: compare where it really is (a link itself is fine
+        // to delete, it is never followed)
+        if s.symlink_metadata(p.clone()).await.is_ok_and(|m| !m.file_type().is_symlink())
+            && let Ok(c) = s.canonicalize(p.clone()).await
+        {
+            targets.push(normalize_dir(&c.to_string()));
+        }
+        if targets.iter().any(|t| t.is_empty()) {
             return Err(invalid("Refusing to delete the root folder"));
         }
+        if !home.is_empty() && targets.contains(&home) {
+            return Err(invalid("Refusing to delete the home folder"));
+        }
+    }
+    for p in &paths {
         delete_tree(&s, p).await?;
     }
     Ok(())
 }
 
+/// Without trailing `/` and `/.`: "/" and "" become "".
+fn normalize_dir(p: &str) -> String {
+    let mut t = p.trim();
+    loop {
+        if let Some(x) = t.strip_suffix('/') {
+            t = x;
+        } else if let Some(x) = t.strip_suffix("/.") {
+            t = x;
+        } else if t == "." {
+            t = "";
+        } else {
+            break;
+        }
+    }
+    t.to_string()
+}
+
+/// Works on raw byte paths, so entries whose names aren't valid UTF-8 are deleted too
+/// (a lossy name would point at a file that doesn't exist and abort the whole delete).
 async fn delete_tree(s: &SftpSession, path: &str) -> Result<()> {
     let meta = s.symlink_metadata(path.to_string()).await.map_err(|e| Error::Sftp(format!("{path}: {e}")))?;
-    if meta.file_type().is_dir() {
-        // iterative post-order walk
-        let mut stack = vec![(path.to_string(), false)];
-        while let Some((dir, visited)) = stack.pop() {
-            if visited {
-                s.remove_dir(dir.clone()).await.map_err(|e| Error::Sftp(format!("{dir}: {e}")))?;
+    if !meta.file_type().is_dir() {
+        return s.remove_file(path.to_string()).await.map_err(|e| Error::Sftp(format!("{path}: {e}")));
+    }
+    // iterative post-order walk
+    let mut stack: Vec<(SftpString, bool)> = vec![(SftpString::from(path), false)];
+    while let Some((dir, visited)) = stack.pop() {
+        if visited {
+            s.remove_dir(dir.clone()).await.map_err(|e| Error::Sftp(format!("{dir}: {e}")))?;
+            continue;
+        }
+        stack.push((dir.clone(), true));
+        for e in s.read_dir(dir.clone()).await.map_err(|e| Error::Sftp(format!("{dir}: {e}")))? {
+            let name = e.file_name();
+            if name == "." || name == ".." {
                 continue;
             }
-            stack.push((dir.clone(), true));
-            for e in s.read_dir(dir.clone()).await.map_err(|e| Error::Sftp(format!("{dir}: {e}")))? {
-                let name = e.file_name().to_string();
-                if name == "." || name == ".." {
-                    continue;
-                }
-                let full = join_remote(&dir, &name);
-                if e.metadata().file_type().is_dir() {
-                    stack.push((full, false));
-                } else {
-                    s.remove_file(full.clone()).await.map_err(|e| Error::Sftp(format!("{full}: {e}")))?;
-                }
+            let full = dir.join(&name);
+            if e.metadata().file_type().is_dir() {
+                stack.push((full, false));
+            } else {
+                s.remove_file(full.clone()).await.map_err(|e| Error::Sftp(format!("{full}: {e}")))?;
             }
         }
-        Ok(())
-    } else {
-        s.remove_file(path.to_string()).await.map_err(|e| Error::Sftp(format!("{path}: {e}")))
     }
+    Ok(())
 }
 
 pub async fn chmod(core: &Arc<Core>, host_id: &str, paths: &[String], mode: u32, recursive: bool) -> Result<()> {
     if mode > 0o7777 {
         return Err(invalid("Invalid permission bits"));
     }
+    let paths = expand_all(core, host_id, paths).await?;
     let (_, s) = session(core, host_id).await?;
-    for p in paths {
+    for p in &paths {
         let mut stack = vec![p.clone()];
         while let Some(cur) = stack.pop() {
             let meta = s.symlink_metadata(cur.clone()).await?;
@@ -247,6 +332,8 @@ pub async fn chmod(core: &Arc<Core>, host_id: &str, paths: &[String], mode: u32,
 /// there) reads SSH_FXP_SYMLINK's two paths in the opposite order to the draft spec, so
 /// the arguments are sent in OpenSSH order.
 pub async fn symlink(core: &Arc<Core>, host_id: &str, target: &str, link: &str) -> Result<()> {
+    // The target is stored as typed (a relative or `~` target means something on the server).
+    let link = &expand(core, host_id, link).await?;
     let (_, s) = session(core, host_id).await?;
     if s.symlink_metadata(link.to_string()).await.is_ok() {
         return Err(invalid("Something with that name already exists"));
@@ -264,9 +351,16 @@ pub struct TextFile {
     pub binary: bool,
     pub truncated: bool,
     pub permissions: u32,
+    /// The bytes weren't valid UTF-8: `content` has replacement characters, and saving it
+    /// back would change the file (see `write_text_with`'s `force`).
+    pub lossy: bool,
 }
 
+/// The UTF-8 check for saving reads the current file; bigger files skip it.
+const UTF8_CHECK_MAX: u64 = 64 * 1024 * 1024;
+
 pub async fn read_text(core: &Arc<Core>, host_id: &str, path: &str, max_bytes: u64) -> Result<TextFile> {
+    let path = &expand(core, host_id, path).await?;
     let (_, s) = session(core, host_id).await?;
     let meta = s.metadata(path.to_string()).await.map_err(|e| Error::Sftp(format!("{path}: {e}")))?;
     if meta.file_type().is_dir() {
@@ -286,19 +380,31 @@ pub async fn read_text(core: &Arc<Core>, host_id: &str, path: &str, max_bytes: u
         buf.extend_from_slice(&chunk[..take]);
     }
     let binary = buf.iter().take(8192).any(|&b| b == 0);
+    let truncated = size > max_bytes;
     Ok(TextFile {
         path: path.into(),
         content: if binary { String::new() } else { String::from_utf8_lossy(&buf).into_owned() },
         size,
         mtime: meta.mtime.unwrap_or(0) as u64,
         binary,
-        truncated: size > max_bytes,
+        truncated,
         permissions: meta.permissions.unwrap_or(0) & 0o7777,
+        lossy: !binary && is_lossy(&buf, truncated),
     })
+}
+
+/// True when the bytes aren't valid UTF-8. A multi-byte character cut off by truncation
+/// at the very end doesn't count.
+fn is_lossy(buf: &[u8], truncated: bool) -> bool {
+    match std::str::from_utf8(buf) {
+        Ok(_) => false,
+        Err(e) => !(truncated && e.error_len().is_none()),
+    }
 }
 
 /// Reads up to `max_bytes` as base64 (image previews).
 pub async fn read_base64(core: &Arc<Core>, host_id: &str, path: &str, max_bytes: u64) -> Result<String> {
+    let path = &expand(core, host_id, path).await?;
     let (_, s) = session(core, host_id).await?;
     let meta = s.metadata(path.to_string()).await?;
     if meta.size.unwrap_or(0) > max_bytes {
@@ -312,7 +418,25 @@ pub async fn read_base64(core: &Arc<Core>, host_id: &str, path: &str, max_bytes:
 
 /// Writes a text file. `expected_mtime` guards against overwriting someone else's
 /// change. Without sudo the write is atomic (temp file + rename, permissions kept).
+/// Refuses to overwrite a file that isn't valid UTF-8 (see `write_text_with`).
 pub async fn write_text(core: &Arc<Core>, host_id: &str, path: &str, content: &str, expected_mtime: Option<u64>, sudo: bool) -> Result<u64> {
+    write_text_with(core, host_id, path, content, expected_mtime, sudo, false).await
+}
+
+/// Like [`write_text`]. `force` allows replacing a file whose current bytes aren't valid
+/// UTF-8 (the editor showed it with replacement characters, so saving changes it).
+///
+/// Saving through a symlink writes the file it points at; the link stays a link.
+pub async fn write_text_with(
+    core: &Arc<Core>,
+    host_id: &str,
+    path: &str,
+    content: &str,
+    expected_mtime: Option<u64>,
+    sudo: bool,
+    force: bool,
+) -> Result<u64> {
+    let path = &expand(core, host_id, path).await?;
     let (conn, s) = session(core, host_id).await?;
     let existing = s.metadata(path.to_string()).await.ok();
     if let (Some(exp), Some(m)) = (expected_mtime, existing.as_ref())
@@ -320,9 +444,34 @@ pub async fn write_text(core: &Arc<Core>, host_id: &str, path: &str, content: &s
     {
         return Err(Error::Conflict);
     }
+    if !force
+        && let Some(m) = existing.as_ref()
+        && m.file_type().is_file()
+        && m.size.unwrap_or(0) <= UTF8_CHECK_MAX
+        && let Ok(bytes) = s.read(path.to_string()).await
+        && std::str::from_utf8(&bytes).is_err()
+    {
+        return Err(invalid("This file isn't UTF-8; saving would change it"));
+    }
     if sudo {
-        let tmp = format!("/tmp/.wm-edit-{}", &crate::model::new_id()[..8]);
-        write_file(&s, &tmp, content.as_bytes(), Some(0o600)).await?;
+        // mktemp makes a private (0600) file with an unpredictable name.
+        let mk = conn.exec_sh("mktemp \"${TMPDIR:-/tmp}/.wm-edit.XXXXXXXXXX\"", None, Duration::from_secs(20), 4096).await?;
+        let tmp = mk.stdout_str().trim().to_string();
+        if !mk.ok() || !tmp.starts_with('/') {
+            return Err(Error::Other(format!("could not create a temporary file: {}", mk.stderr_str().trim())));
+        }
+        let written = async {
+            let mut f = s.open_with_flags(tmp.clone(), OpenFlags::WRITE | OpenFlags::TRUNCATE).await?;
+            f.write_all(content.as_bytes()).await?;
+            f.shutdown().await?;
+            Ok::<(), Error>(())
+        }
+        .await;
+        if let Err(e) = written {
+            let _ = s.remove_file(tmp).await;
+            return Err(e);
+        }
+        // `cat >` writes into the existing file (through links), keeping owner and mode.
         let cmd = format!("cat {t} > {p} && rm -f {t}", t = shell_quote(&tmp), p = shell_quote(path));
         let out = sudo_exec(core, &conn, &cmd).await;
         let _ = s.remove_file(tmp).await;
@@ -331,20 +480,21 @@ pub async fn write_text(core: &Arc<Core>, host_id: &str, path: &str, content: &s
             return Err(Error::Other(format!("sudo failed: {}", out.stderr_str().trim())));
         }
     } else {
-        let dir = parent_remote(path);
-        let name = crate::sanitize::file_name_remote(path);
+        let target = real_target(&s, path).await;
+        let dir = parent_remote(&target);
+        let name = crate::sanitize::file_name_remote(&target);
         let tmp = join_remote(&dir, &format!(".{name}.wm-{}", &crate::model::new_id()[..8]));
-        let mode = existing.as_ref().and_then(|m| m.permissions).map(|p| p & 0o7777);
+        let mode = s.metadata(target.clone()).await.ok().and_then(|m| m.permissions).map(|p| p & 0o7777);
         match write_file(&s, &tmp, content.as_bytes(), mode).await {
             Ok(()) => {
-                if !replace(&s, &tmp, path).await? {
+                if !replace(&s, &tmp, &target).await? {
                     let _ = s.remove_file(tmp).await;
                     return Err(Error::Sftp("could not replace the file".into()));
                 }
             }
             // The folder may be read-only while the file itself is writable.
             Err(_) => {
-                let mut f = s.open_with_flags(path.to_string(), OpenFlags::WRITE | OpenFlags::TRUNCATE | OpenFlags::CREATE).await?;
+                let mut f = s.open_with_flags(target.clone(), OpenFlags::WRITE | OpenFlags::TRUNCATE | OpenFlags::CREATE).await?;
                 f.write_all(content.as_bytes()).await?;
                 f.shutdown().await?;
             }
@@ -354,17 +504,43 @@ pub async fn write_text(core: &Arc<Core>, host_id: &str, path: &str, content: &s
     Ok(m.mtime.unwrap_or(0) as u64)
 }
 
+/// The file a save should replace: the path itself, or for a symlink the file it points
+/// at (so the link survives). A dangling link resolves to itself: writing in place
+/// then creates its target.
+pub async fn real_target(s: &SftpSession, path: &str) -> String {
+    match s.symlink_metadata(path.to_string()).await {
+        Ok(m) if m.file_type().is_symlink() => s.canonicalize(path.to_string()).await.map(|p| p.to_string()).unwrap_or_else(|_| path.to_string()),
+        _ => path.to_string(),
+    }
+}
+
+/// Creates a new file (it must not exist yet) and writes `data`. It is created owner-only
+/// (0600) so the content is never readable by others, then given `mode` when set.
 pub async fn write_file(s: &SftpSession, path: &str, data: &[u8], mode: Option<u32>) -> Result<()> {
-    let mut f = s.open_with_flags(path.to_string(), OpenFlags::WRITE | OpenFlags::TRUNCATE | OpenFlags::CREATE).await?;
-    f.write_all(data).await?;
-    f.shutdown().await?;
+    let attrs = FileAttributes { permissions: Some(0o600), ..FileAttributes::empty() };
+    let mut f = s.open_with_flags_and_attributes(path.to_string(), OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE, attrs).await?;
+    let res = async {
+        f.write_all(data).await?;
+        f.shutdown().await?;
+        Ok::<(), Error>(())
+    }
+    .await;
+    if let Err(e) = res {
+        let _ = s.remove_file(path.to_string()).await;
+        return Err(e);
+    }
     if let Some(m) = mode {
         let _ = s.set_metadata(path.to_string(), FileAttributes { permissions: Some(m), ..FileAttributes::empty() }).await;
     }
     Ok(())
 }
 
-/// Atomically replaces `dst` with `src` (posix-rename), falling back to remove + rename.
+/// Replaces `dst` with `src`: posix-rename when the server has it, else a plain rename,
+/// else `dst` is moved aside first and put back if the move fails.
+///
+/// `Ok(true)`: replaced. `Ok(false)`: nothing changed (`dst` intact, `src` still there,
+/// so the caller may remove `src`). `Err`: `dst` could not be restored; the message says
+/// where both copies are, and `src` must be kept.
 pub async fn replace(s: &SftpSession, src: &str, dst: &str) -> Result<bool> {
     if let Ok(true) = s.posix_rename(src.to_string(), dst.to_string()).await {
         return Ok(true);
@@ -372,8 +548,20 @@ pub async fn replace(s: &SftpSession, src: &str, dst: &str) -> Result<bool> {
     if s.rename(src.to_string(), dst.to_string()).await.is_ok() {
         return Ok(true);
     }
-    let _ = s.remove_file(dst.to_string()).await;
-    Ok(s.rename(src.to_string(), dst.to_string()).await.is_ok())
+    let backup = join_remote(&parent_remote(dst), &format!(".{}.wm-bak-{}", crate::sanitize::file_name_remote(dst), &crate::model::new_id()[..8]));
+    if s.rename(dst.to_string(), backup.clone()).await.is_err() {
+        return Ok(false);
+    }
+    if s.rename(src.to_string(), dst.to_string()).await.is_ok() {
+        let _ = s.remove_file(backup).await;
+        return Ok(true);
+    }
+    if s.rename(backup.clone(), dst.to_string()).await.is_ok() {
+        return Ok(false);
+    }
+    // Not an SFTP error on purpose: transfers retry those, and a retry would leave the
+    // backup behind. This needs a person to look.
+    Err(Error::Other(format!("could not move the new copy into place: the original is now {backup} and the new copy {src}")))
 }
 
 /// Runs a command with sudo: passwordless first, otherwise asks for the password in the
@@ -417,6 +605,7 @@ pub async fn sudo_exec(core: &Arc<Core>, conn: &Connection, cmd: &str) -> Result
 
 /// SHA-256 of a remote file, computed on the server.
 pub async fn checksum(core: &Arc<Core>, host_id: &str, path: &str) -> Result<String> {
+    let path = &expand(core, host_id, path).await?;
     let conn = core.ssh.get(core, host_id).await?;
     let q = shell_quote(path);
     let out = conn.exec_sh(&format!("sha256sum -- {q} 2>/dev/null || shasum -a 256 -- {q} 2>/dev/null || openssl dgst -sha256 -r {q}"), None, Duration::from_secs(600), 4096).await?;
@@ -426,5 +615,22 @@ pub async fn checksum(core: &Arc<Core>, host_id: &str, path: &str) -> Result<Str
         Ok(hex)
     } else {
         Err(Error::Other("the server can't compute SHA-256 (no sha256sum, shasum or openssl)".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn directory_forms_compare_equal() {
+        for (a, b) in [("/home/me/", "/home/me"), ("/home/me/.", "/home/me"), ("/home/me//", "/home/me"), ("/", ""), ("//", ""), ("/.", ""), ("", "")] {
+            assert_eq!(normalize_dir(a), b, "{a:?}");
+        }
+        assert_eq!(tilde_rest("~"), Some(""));
+        assert_eq!(tilde_rest("~/a/b"), Some("a/b"));
+        assert_eq!(tilde_rest("~user/x"), None);
+        assert_eq!(join_tilde("/home/me", ""), "/home/me");
+        assert_eq!(join_tilde("/home/me", "/x"), "/home/me/x");
     }
 }

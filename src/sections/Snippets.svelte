@@ -2,8 +2,10 @@
   // Snippet library with {{placeholders}}: edit, then run in the active terminal,
   // on selected hosts or on every host in a folder (results in a grid).
   import Icon from '../components/Icon.svelte';
-  import { api, copyText, errorMessage } from '../lib/api';
-  import { store, type Tab } from '../lib/state.svelte';
+  import { untrack } from 'svelte';
+  import { api, copyText, errorMessage, pickFile } from '../lib/api';
+  import { store, type MenuItem } from '../lib/state.svelte';
+  import { isLiveTerminal, runInTerminal } from '../lib/run';
   import type * as T from '../lib/types';
   import HostsConfirm from './parts/HostsConfirm.svelte';
   import HostsPicker from './parts/HostsPicker.svelte';
@@ -50,7 +52,7 @@
 
   // ------------------------------------------------------------ targets
 
-  const isTerm = (t: Tab | null | undefined): t is Tab => !!t && (t.kind === 'terminal' || t.kind === 'local') && !!t.sessionId && !t.exited;
+  const isTerm = isLiveTerminal;
 
   $effect(() => {
     const t = store.activeTab;
@@ -84,9 +86,28 @@
     }
   });
 
+  // the palette and other pages open this one on a snippet ({ path: id }) or a new one ({ path: 'new' })
+  $effect(() => {
+    const tab = store.tabs.find((t) => t.kind === 'section' && t.section === 'snippets');
+    const want = tab?.path;
+    if (!tab || !want) return;
+    const target = want === 'new' ? null : store.snippets.find((x) => x.id === want);
+    // the list may still be loading; try again once it arrives
+    if (want !== 'new' && !target) {
+      if (store.snippets.length) tab.path = null;
+      return;
+    }
+    tab.path = null;
+    untrack(() => {
+      if (!target) newSnippet();
+      else if (target.id !== selId) select(target);
+    });
+  });
+
   // select the first snippet when nothing is open
   $effect(() => {
-    if (!draft && !selId && snippets.length) open(snippets[0]);
+    const pending = store.tabs.find((t) => t.kind === 'section' && t.section === 'snippets')?.path;
+    if (!draft && !selId && !pending && snippets.length) open(snippets[0]);
   });
 
   // ------------------------------------------------------------ editing
@@ -98,6 +119,7 @@
 
   async function select(s: T.Snippet) {
     if (s.id === selId) return;
+    if (!dirty) return open(s);
     if (!(await confirmLeave())) return;
     open(s);
   }
@@ -118,6 +140,60 @@
     original = '';
     error = null;
     results = null;
+    setTimeout(() => document.getElementById('sn-name')?.focus(), 30);
+  }
+
+  async function duplicate() {
+    if (!draft?.id || !(await confirmLeave())) return;
+    const src = store.snippets.find((x) => x.id === draft!.id) ?? (deepCopy($state.snapshot(draft)) as T.Snippet);
+    const names = new Set(store.snippets.map((x) => x.name));
+    let name = `${src.name} copy`;
+    for (let i = 2; names.has(name); i++) name = `${src.name} copy ${i}`;
+    try {
+      const saved = await api.snippetSave({ ...deepCopy(src), id: '', name, updatedAt: 0 });
+      store.toast('success', `Duplicated as “${saved.name}”`);
+      open(saved);
+    } catch (e) {
+      store.error('Snippet not duplicated', e);
+    }
+  }
+
+  // ------------------------------------------------------------ import & export
+
+  async function exportSnippets(ids: string[] | null) {
+    const one = ids?.length === 1 ? store.snippets.find((x) => x.id === ids[0]) : null;
+    const file = one ? `${one.name.replace(/[^\w.-]+/g, '-').replace(/^-|-$/g, '') || 'snippet'}.json` : 'watermelon-snippets.json';
+    const path = await pickFile({ save: true, title: one ? `Export “${one.name}”` : 'Export snippets', defaultPath: file, filters: [{ name: 'JSON', extensions: ['json'] }] });
+    if (!path) return;
+    try {
+      const n = await api.snippetsExportFile(path, ids);
+      store.toast('success', `Exported ${plural(n, 'snippet')}`, path);
+    } catch (e) {
+      store.error('Export failed', e);
+    }
+  }
+
+  async function importSnippets() {
+    const path = await pickFile({ title: 'Import snippets', filters: [{ name: 'Snippets (JSON)', extensions: ['json'] }] });
+    if (!path) return;
+    try {
+      const n = await api.snippetsImportFile(path);
+      store.snippets = await api.snippetsList();
+      store.toast('success', n ? `Imported ${plural(n, 'snippet')}` : 'No new snippets in that file', n ? undefined : 'Snippets with the same name and command were skipped.');
+    } catch (e) {
+      store.error('Import failed', e);
+    }
+  }
+
+  function fileMenu(e: MouseEvent) {
+    const items: MenuItem[] = [
+      { label: 'Import from a JSON file…', icon: 'download', run: importSnippets },
+      { separator: true },
+      { label: 'Export all snippets…', icon: 'upload', disabled: !store.snippets.length, run: () => exportSnippets(null) },
+      ...(draft?.id ? [{ label: `Export “${draft.name}”…`, icon: 'upload', run: () => exportSnippets([draft!.id]) }] : []),
+      ...(tagFilter ? [{ label: `Export tagged “${tagFilter}”…`, icon: 'upload', run: () => exportSnippets(store.snippets.filter((x) => x.tags.includes(tagFilter!)).map((x) => x.id)) }] : []),
+    ];
+    store.openMenuBelow(e, items);
   }
 
   async function save() {
@@ -191,11 +267,8 @@
       return;
     }
     if (mode === 'terminal') {
-      const t = termTab;
-      if (!t?.sessionId) return;
-      const go = () => sendToTerminal(t, rendered);
-      if (prodTargets.length) confirmRun = { hosts: prodTargets, command: rendered, go };
-      else await go();
+      // one path for every "type into a terminal": production confirmation and newlines
+      if (termTab) await runInTerminal(termTab, rendered, { title: draft.name });
       return;
     }
     const ids = targetHosts.map((h) => h.id);
@@ -203,15 +276,6 @@
     const v = usedVars();
     if (prodTargets.length) confirmRun = { hosts: prodTargets, command: rendered, go: () => runOn(command, v, ids, true) };
     else await runOn(command, v, ids, false);
-  }
-
-  async function sendToTerminal(t: Tab, rendered: string) {
-    try {
-      await api.terminalWrite(t.sessionId!, rendered.replace(/\r?\n/g, '\r') + '\r');
-      store.activate(t.id);
-    } catch (e) {
-      store.error('Could not send to the terminal', e);
-    }
   }
 
   async function runOn(command: string, v: Record<string, string>, ids: string[], confirmed: boolean) {
@@ -262,7 +326,10 @@
   <div class="page-h">
     <h1>Snippets</h1>
     <span class="sub">{plural(store.snippets.length, 'snippet')} · run on one host or many</span>
-    <div class="acts"><button class="btn pri" onclick={newSnippet}><Icon name="plus" size={15} />New snippet</button></div>
+    <div class="acts">
+      <button class="btn" onclick={fileMenu}><Icon name="swap" size={15} />Import / Export<Icon name="chevd" size={12} /></button>
+      <button class="btn pri" onclick={newSnippet}><Icon name="plus" size={15} />New snippet</button>
+    </div>
   </div>
 
   <div class="cols">
@@ -295,7 +362,10 @@
               <Icon name="bolt" size={22} class="acc" />
               <h3>No snippets yet</h3>
               <p>Save commands you type often. Use {'{{name}}'} for values asked at run time.</p>
-              <button class="btn sm pri" onclick={newSnippet}><Icon name="plus" size={13} />New snippet</button>
+              <div class="row">
+                <button class="btn sm pri" onclick={newSnippet}><Icon name="plus" size={13} />New snippet</button>
+                <button class="btn sm" onclick={importSnippets}><Icon name="download" size={13} />Import…</button>
+              </div>
             {/if}
           </div>
         {/each}
@@ -308,7 +378,10 @@
           <div class="hd">
             {draft.id ? 'Edit snippet' : 'New snippet'}{#if dirty && draft.id}<span class="chip off">unsaved</span>{/if}
             <span class="grow"></span>
-            {#if draft.id}<button class="btn sm ghost danger" onclick={() => (confirmDelete = true)}><Icon name="trash" size={13} />Delete</button>{/if}
+            {#if draft.id}
+              <button class="btn sm ghost" onclick={duplicate} title="Save a copy and edit it"><Icon name="copy" size={13} />Duplicate</button>
+              <button class="btn sm ghost danger" onclick={() => (confirmDelete = true)}><Icon name="trash" size={13} />Delete</button>
+            {/if}
             <button class="btn sm" onclick={save} disabled={saving || (!dirty && !!draft.id)}>{#if saving}<span class="spinner"></span>{:else}<Icon name="check" size={13} />{/if}Save</button>
           </div>
           <div class="bd">
@@ -456,7 +529,7 @@
   {@const cr = confirmRun}
   <HostsConfirm
     title="Run on production?"
-    confirmLabel={mode === 'terminal' ? 'Send it' : 'Run it'}
+    confirmLabel="Run it"
     width={540}
     onconfirm={async () => {
       const go = cr.go;

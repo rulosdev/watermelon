@@ -86,6 +86,11 @@ export const api = {
   snippetsList: () => call<T.Snippet[]>('snippets_list'),
   snippetSave: (snippet: T.Snippet) => call<T.Snippet>('snippet_save', { snippet }),
   snippetDelete: (id: string) => call<void>('snippet_delete', { id }),
+  /** Writes snippets (all when ids is null) to a JSON file; returns how many were written. */
+  snippetsExportFile: (path: string, ids: string[] | null = null) => call<number>('snippets_export_file', { path, ids }),
+  /** Adds snippets from a JSON file (an array of {name, command, description?, tags?}, or {snippets: [...]});
+   *  skips ones with the same name and command; returns how many were added. */
+  snippetsImportFile: (path: string) => call<number>('snippets_import_file', { path }),
   snippetRun: (command: string, vars: Record<string, string>, hostIds: string[], confirmed: boolean) =>
     call<T.RunResult[]>('snippet_run', { command, vars, hostIds, confirmed }),
   workspacesList: () => call<T.Workspace[]>('workspaces_list'),
@@ -95,6 +100,16 @@ export const api = {
   knownHostDelete: (host: string, port: number) => call<void>('known_host_delete', { host, port }),
   historyGet: (hostId: string) => call<string[]>('history_get', { hostId }),
   historyAdd: (hostId: string, line: string) => call<void>('history_add', { hostId, line }),
+  historyRemove: (hostId: string, line: string) => call<void>('history_remove', { hostId, line }),
+  historyClear: (hostId: string) => call<void>('history_clear', { hostId }),
+  /** Many hosts in one vault write. */
+  hostsSaveMany: (hosts: T.Host[]) => call<T.Host[]>('hosts_save_many', { hosts }),
+  /** Deletes hosts; returns a token that hostsRestore accepts for 2 minutes (undo). */
+  hostsDeleteMany: (ids: string[]) => call<string>('hosts_delete_many', { ids }),
+  hostsRestore: (token: string) => call<number>('hosts_restore', { token }),
+  /** Tees a terminal's output to a file; `plain` strips colors and control codes. */
+  terminalLogStart: (id: string, path: string, plain: boolean) => call<void>('terminal_log_start', { id, path, plain }),
+  terminalLogStop: (id: string) => call<void>('terminal_log_stop', { id }),
 
   // keys
   keysList: () => call<T.KeyInfo[]>('keys_list'),
@@ -155,8 +170,9 @@ export const api = {
   sftpSymlink: (hostId: string, target: string, link: string) => call<void>('sftp_symlink', { hostId, target, link }),
   sftpReadText: (hostId: string, path: string, maxBytes?: number) => call<T.TextFile>('sftp_read_text', { hostId, path, maxBytes: maxBytes ?? null }),
   sftpReadBase64: (hostId: string, path: string) => call<string>('sftp_read_base64', { hostId, path }),
-  sftpWriteText: (hostId: string, path: string, content: string, expectedMtime: number | null, sudo: boolean) =>
-    call<number>('sftp_write_text', { hostId, path, content, expectedMtime, sudo }),
+  /** `force` saves over a file that wasn't valid UTF-8 when it was read (it would change it). */
+  sftpWriteText: (hostId: string, path: string, content: string, expectedMtime: number | null, sudo: boolean, force = false) =>
+    call<number>('sftp_write_text', { hostId, path, content, expectedMtime, sudo, force }),
   sftpChecksum: (hostId: string, path: string) => call<string>('sftp_checksum', { hostId, path }),
   sftpCompress: (hostId: string, paths: string[], archive: string) => call<string>('sftp_compress', { hostId, paths, archive }),
   sftpExtract: (hostId: string, path: string) => call<void>('sftp_extract', { hostId, path }),
@@ -171,6 +187,8 @@ export const api = {
   localTrash: (paths: string[], permanent = false) => call<boolean>('local_trash', { paths, permanent }),
   localCreateFile: (path: string) => call<void>('local_create_file', { path }),
   localCopy: (sources: string[], destDir: string) => call<number>('local_copy', { sources, destDir }),
+  /** Writes a text file chosen by the user in a save dialog (UTF-8, owner-only). */
+  localWriteText: (path: string, content: string) => call<void>('local_write_text', { path, content }),
   devSmoke: (line: string | null = null) => call<Record<string, string> | null>('dev_smoke', { line }),
 
   // transfers

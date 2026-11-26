@@ -33,6 +33,14 @@
 
   onMount(() => {
     api.profilesList().then((p) => (profiles = p)).catch(() => {});
+    // The app stays mounted underneath (inert, hidden), but window-level shortcuts there
+    // (Ctrl+S in an editor, Escape in a dialog) would still fire: stop keys aimed at it.
+    const block = (e: KeyboardEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      if (!t || t === document.body || t.closest('.layer')) e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', block, true);
+    return () => window.removeEventListener('keydown', block, true);
   });
 
   $effect(() => {
@@ -101,8 +109,9 @@
     error = null;
     try {
       const archived = await api.vaultStartOver();
-      store.toast('info', 'Your old vault is kept', `It is now the profile “${archived.name}”. Open it from the profile menu if you remember its password.`);
+      store.resetWorkspace();
       await store.refreshApp(); // no vault now: the setup screen takes over
+      store.toastNow('info', 'Your old vault is kept', `It is now the profile “${archived.name}”. Open it from the profile menu if you remember its password.`);
     } catch (err) {
       fail(errorMessage(err));
     } finally {
@@ -122,7 +131,8 @@
   }
 </script>
 
-<div class="lock">
+<!-- keys typed here are for the lock screen only -->
+<div class="lock" role="presentation" onkeydown={(e) => { if (e.key !== 'Escape' || !store.menu) e.stopPropagation(); }}>
   <button class="prof" onclick={profileMenu} title="Switch profile">
     <span class="av">{(current?.name ?? 'D').slice(0, 1).toUpperCase()}</span>
     <span class="ellipsis">{current?.name ?? 'Default'}</span>

@@ -10,12 +10,14 @@
   import HostsConfirm from './HostsConfirm.svelte';
   import HostsPicker from './HostsPicker.svelte';
   import HostsTagInput from './HostsTagInput.svelte';
+  import { deleteHosts } from './HostsActions';
   import {
     ENV_BADGE,
     ENV_LABEL,
     HOST_COLORS,
     TUNNEL_LETTER,
     deepCopy,
+    effectiveUser,
     folderTree,
     inherited,
     isValidPort,
@@ -70,7 +72,7 @@
   const nested = $derived(picking || confirmDelete || !!confirmDiscard);
   const env = $derived(store.envOf(h));
   const folders = $derived(folderTree(store.library));
-  const inhUser = $derived(inherited(store.library, h.folderId, 'user'));
+  const inhUser = $derived(effectiveUser(store.library, { ...h, user: '' }));
   const inhPort = $derived(inherited(store.library, h.folderId, 'port'));
   const inhEnv = $derived(inherited(store.library, h.folderId, 'environment'));
   const inhIdentity = $derived(inherited(store.library, h.folderId, 'identityId'));
@@ -82,6 +84,28 @@
   const tunnels = $derived(h.id ? store.tunnels.filter((t) => t.hostId === h.id) : []);
   const allTags = $derived([...new Set(store.library.hosts.flatMap((x) => x.tags))].sort());
   const pasteSetting = $derived(store.settings?.security.pasteWarning ?? 'always');
+
+  // ------------------------------------------------------------ live validation
+
+  const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+  const portError = $derived(isValidPort(h.port) ? null : 'Use a port from 1 to 65535.');
+  const keepaliveError = $derived(Number.isInteger(h.keepaliveSecs) && h.keepaliveSecs >= 0 && h.keepaliveSecs <= 3600 ? null : 'Use 0 to 3600 seconds.');
+  /** Per variable row: why its name is rejected, or null. */
+  const envErrors = $derived(
+    h.envVars.map((v, i) => {
+      const n = v.name.trim();
+      if (!n) return v.value ? 'Give the variable a name.' : null;
+      if (!ENV_NAME.test(n)) return 'Letters, digits and _ only, not starting with a digit.';
+      if (h.envVars.findIndex((x) => x.name.trim() === n) !== i) return `${n} is set twice.`;
+      return null;
+    }),
+  );
+
+  // a fresh edit hides the last save error; the field messages above stay live
+  $effect(() => {
+    void JSON.stringify(h);
+    untrack(() => (error = null));
+  });
 
   // ------------------------------------------------------------ address helpers
 
@@ -109,18 +133,18 @@
       tab = 'general';
       return addrError;
     }
-    if (!isValidPort(h.port)) {
+    if (portError) {
       tab = 'general';
       return 'The port must be a number between 1 and 65535.';
     }
-    if (!Number.isInteger(h.keepaliveSecs) || h.keepaliveSecs < 0 || h.keepaliveSecs > 3600) {
+    if (keepaliveError) {
       tab = 'advanced';
       return 'Keepalive must be between 0 and 3600 seconds.';
     }
-    const badVar = h.envVars.find((v) => v.name.trim() && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(v.name.trim()));
-    if (badVar) {
+    const bad = envErrors.findIndex((x) => x);
+    if (bad >= 0) {
       tab = 'terminal';
-      return `“${badVar.name}” isn't a valid environment variable name.`;
+      return `Environment variable ${h.envVars[bad].name.trim() ? `“${h.envVars[bad].name.trim()}”` : `${bad + 1}`}: ${envErrors[bad]}`;
     }
     return null;
   }
@@ -145,7 +169,10 @@
     if (error || saving) return;
     saving = true;
     try {
-      const saved = await api.hostSave(cleaned());
+      // bookmarks change from the Files pane while this editor is open: keep the latest
+      const c = cleaned();
+      const live = c.id ? store.hostById(c.id) : undefined;
+      const saved = await api.hostSave(live ? { ...c, bookmarks: live.bookmarks ?? c.bookmarks } : c);
       store.toast('success', isNew ? `Added ${saved.label}` : `Saved ${saved.label}`);
       onclose();
     } catch (e) {
@@ -171,13 +198,9 @@
   }
 
   async function remove() {
-    try {
-      await api.hostDelete(h.id);
-      store.toast('success', `Deleted ${host.label}`);
+    if (await deleteHosts([h.id])) {
       confirmDelete = false;
       onclose();
-    } catch (e) {
-      store.error('Host not deleted', e);
     }
   }
 
@@ -228,9 +251,7 @@
   }
 </script>
 
-<svelte:window onkeydown={keydown} />
-
-<Modal title={isNew ? 'New host' : 'Edit host'} icon="server" width={820} onclose={nested ? null : () => requestClose()}>
+<Modal title={isNew ? 'New host' : 'Edit host'} icon="server" width={820} onkey={keydown} onclose={nested ? null : () => requestClose()}>
   {#snippet header()}
     {#if !isNew}<span class="mut hl ellipsis">{host.label}</span>{/if}
     {#if dirty}<span class="chip off">unsaved</span>{/if}
@@ -269,14 +290,19 @@
             </div>
             <div class="field">
               <label for="he-port">Port</label>
-              <input id="he-port" class="input mono" type="number" min="1" max="65535" bind:value={h.port} />
-              {#if inhPort && h.port === 22 && inhPort.value !== 22}<span class="hint">Folder default: {inhPort.value}</span>{/if}
+              <input id="he-port" class="input mono" type="number" min="1" max="65535" bind:value={h.port} aria-invalid={!!portError} />
+              {#if portError}<span class="err">{portError}</span>{/if}
             </div>
           </div>
+          {#if inhPort && inhPort.value !== 22}
+            <span class="hint porthint" class:on={h.port === 22}>
+              {#if h.port === 22}Connects on port <b>{inhPort.value}</b> from “{inhPort.from.name}”. Leave 22 to use the folder's port.{:else}Leave 22 to use the folder's port ({inhPort.value}).{/if}
+            </span>
+          {/if}
           <div class="grid2">
             <div class="field">
               <label for="he-user">User</label>
-              <input id="he-user" class="input mono" bind:value={h.user} placeholder={inhUser ? `${inhUser.value} (from ${inhUser.from.name})` : 'your local user'} />
+              <input id="he-user" class="input mono" bind:value={h.user} placeholder={inhUser.user ? `${inhUser.user} (from ${inhUser.from === 'identity' ? 'identity ' : ''}${inhUser.source})` : 'your local user'} />
             </div>
             <div class="field">
               <label for="he-folder">Folder</label>
@@ -493,10 +519,11 @@
           <div class="bd envs">
             {#each h.envVars as v, i (i)}
               <div class="envrow">
-                <input class="input mono" bind:value={v.name} placeholder="NAME" aria-label="Variable name" />
+                <input class="input mono" bind:value={v.name} placeholder="NAME" aria-label="Variable name" aria-invalid={!!envErrors[i]} />
                 <span class="mut">=</span>
                 <input class="input mono" bind:value={v.value} placeholder="value" aria-label="Variable value" />
                 <button class="iconbtn" onclick={() => (h.envVars = h.envVars.filter((_, j) => j !== i))} aria-label="Remove variable"><Icon name="x" size={14} /></button>
+                {#if envErrors[i]}<span class="err enverr">{envErrors[i]}</span>{/if}
               </div>
             {/each}
             <span class="hint">Sent when the session opens. The server only accepts names listed in its AcceptEnv setting.</span>
@@ -514,7 +541,7 @@
         </div>
       {:else}
         <div class="card">
-          <div class="hd">Tunnels through this host<span class="grow"></span><button class="btn sm" onclick={() => requestClose(() => store.openSection('tunnels'))}><Icon name="external" size={13} />Open Tunnels</button></div>
+          <div class="hd">Tunnels through this host<span class="grow"></span><button class="btn sm ghost" onclick={() => requestClose(() => store.openSection('tunnels'))}><Icon name="external" size={13} />Open Tunnels</button><button class="btn sm" onclick={() => requestClose(() => store.openSection('tunnels', { path: `new:${h.id}` }))}><Icon name="plus" size={13} />New tunnel</button></div>
           {#if tunnels.length}
             <div class="list">
               {#each tunnels as t (t.id)}
@@ -530,7 +557,7 @@
               {/each}
             </div>
           {:else}
-            <div class="bd"><p class="mut">No tunnels go through this host yet. Create one in the Tunnels section.</p></div>
+            <div class="bd"><p class="mut">No tunnels go through this host yet. “New tunnel” opens the Tunnels page with this host picked, with presets for PostgreSQL, Redis, SOCKS and more.</p></div>
           {/if}
         </div>
       {/if}
@@ -542,7 +569,10 @@
         </div>
         <div class="opt">
           <div class="t"><b>Keepalive</b><small>Seconds between keepalive messages; 0 turns them off</small></div>
-          <input class="input mono num" type="number" min="0" max="3600" bind:value={h.keepaliveSecs} aria-label="Keepalive seconds" />
+          <div class="numcol">
+            <input class="input mono num" type="number" min="0" max="3600" bind:value={h.keepaliveSecs} aria-label="Keepalive seconds" aria-invalid={!!keepaliveError} />
+            {#if keepaliveError}<span class="err">{keepaliveError}</span>{/if}
+          </div>
         </div>
         <div class="opt">
           <div class="t"><b>Compression</b><small>Off by default: on shared connections it can leak what you type through packet sizes</small></div>
@@ -632,7 +662,7 @@
     onconfirm={remove}
     oncancel={() => (confirmDelete = false)}
   >
-    <p>The host is removed with its saved tunnels, saved password and command history. Hosts that jump through it lose that hop.</p>
+    <p>The host is removed with its saved tunnels, saved password and command history. Hosts that jump through it lose that hop. You can undo right after.</p>
   </HostsConfirm>
 {/if}
 
@@ -670,6 +700,10 @@
   .opt .input.path { width: 200px; }
   .envs { gap: 8px; }
   .envrow { display: grid; grid-template-columns: minmax(0, 0.8fr) auto minmax(0, 1.2fr) auto; gap: 8px; align-items: center; }
+  .enverr { grid-column: 1 / -1; margin-top: -4px; }
+  .numcol { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+  .porthint { margin-top: -6px; }
+  .porthint.on b { color: var(--fg); }
   .ty { width: 26px; height: 26px; border-radius: var(--rad-s); display: grid; place-items: center; font: 700 12px var(--mono); background: var(--soft); color: var(--accent); flex: none; }
   .test { display: flex; flex-direction: column; gap: 8px; }
   .test .kv { grid-template-columns: 100px 1fr; padding: 0 4px; }

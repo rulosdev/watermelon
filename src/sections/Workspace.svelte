@@ -1,67 +1,207 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Terminal from '../components/Terminal.svelte';
   import FilePane from '../components/FilePane.svelte';
   import Icon from '../components/Icon.svelte';
   import { store, type Tab } from '../lib/state.svelte';
+  import { binding, pretty } from '../lib/keys';
   import { slideIn, slideOut } from '../lib/motion';
 
   let { tab, active }: { tab: Tab; active: boolean } = $props();
 
+  type TermApi = ReturnType<typeof Terminal>;
+
+  const RATIO_KEY = 'wm.splitRatio';
+
   let cwd = $state<string | null>(null);
+  let splitCwd = $state<string | null>(null);
   let paneWidth = $state(Number(localStorage.getItem('wm.companionWidth')) || 420);
-  let dragging = $state(false);
+  let ratio = $state(clampRatio(Number(localStorage.getItem(RATIO_KEY)) || 0.5));
+  let dragging = $state<'files' | 'split' | null>(null);
+  let focused = $state<'main' | 'split'>('main');
+  let splitTab = $state<Tab | null>(null);
+  let mainTerm = $state<TermApi>();
+  let splitTerm = $state<TermApi>();
   let box: HTMLDivElement;
+  let terms: HTMLDivElement;
+  let splitSeq = 0;
+  /** A split restored with the tab keeps the focus on the first terminal. */
+  let userSplit = untrack(() => !tab.split);
+  let hadCompanion = untrack(() => !!tab.companion);
 
   const host = $derived(store.hostById(tab.hostId));
   const production = $derived(store.envOf(host) === 'production');
+  const splitKey = $derived(pretty(binding(store.settings, 'splitTerminal')));
+  const filesKey = $derived(pretty(binding(store.settings, 'toggleFiles')));
+  /** The file pane follows the terminal you are typing in. */
+  const follow = $derived(splitTab && focused === 'split' ? splitCwd : cwd);
 
-  function startDrag(e: PointerEvent) {
-    dragging = true;
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  function clampRatio(v: number, width = 1000): number {
+    const min = Math.min(0.45, 240 / Math.max(width, 1));
+    return Math.min(1 - min, Math.max(min, Number.isFinite(v) && v > 0 ? v : 0.5));
   }
+
+  // The second terminal has its own session: on the same host, or a new local shell in
+  // the folder the first one is in.
+  $effect(() => {
+    const on = !!tab.split && !tab.deferred;
+    untrack(() => {
+      if (on && !splitTab) {
+        splitTab = {
+          id: `${tab.id}-split-${++splitSeq}`,
+          kind: tab.kind,
+          title: tab.title,
+          hostId: tab.hostId ?? null,
+          path: tab.kind === 'local' ? (tab.cwd ?? tab.path ?? null) : null,
+          shell: tab.shell ?? null,
+        };
+        if (userSplit) focused = 'split';
+        userSplit = true;
+      } else if (!on && splitTab) {
+        splitTab = null;
+        splitCwd = null;
+        focused = 'main';
+        userSplit = true;
+      }
+    });
+  });
+
+  function closeSplit() {
+    store.updateTab(tab.id, { split: false });
+  }
+
+  function focusTerminal() {
+    (splitTab && focused === 'split' ? splitTerm : mainTerm)?.focus();
+  }
+
+  // Hiding the file pane (its X, or the shortcut while typing in it) hands the keyboard
+  // back to the terminal instead of leaving it nowhere.
+  $effect(() => {
+    const open = !!tab.companion;
+    if (open === hadCompanion) return;
+    hadCompanion = open;
+    if (open || !untrack(() => active)) return;
+    setTimeout(() => {
+      const a = document.activeElement;
+      if (!a || a === document.body || !a.isConnected || (box?.contains(a) && a.closest('.fpane'))) focusTerminal();
+    }, 0);
+  });
+
+  function startDrag(kind: 'files' | 'split', e: PointerEvent) {
+    e.preventDefault();
+    dragging = kind;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+
   function onDrag(e: PointerEvent) {
-    if (!dragging) return;
-    const r = box.getBoundingClientRect();
-    paneWidth = Math.min(Math.max(260, r.right - e.clientX), r.width - 300);
+    if (dragging === 'files') {
+      const r = box.getBoundingClientRect();
+      paneWidth = Math.min(Math.max(260, r.right - e.clientX), r.width - 300);
+    } else if (dragging === 'split' && terms) {
+      const r = terms.getBoundingClientRect();
+      ratio = clampRatio((e.clientX - r.left) / r.width, r.width);
+    }
   }
+
   function endDrag() {
     if (!dragging) return;
-    dragging = false;
-    localStorage.setItem('wm.companionWidth', String(Math.round(paneWidth)));
+    try {
+      if (dragging === 'files') localStorage.setItem('wm.companionWidth', String(Math.round(paneWidth)));
+      else localStorage.setItem(RATIO_KEY, ratio.toFixed(3));
+    } catch {
+      /* storage full */
+    }
+    dragging = null;
+  }
+
+  function resetRatio() {
+    ratio = 0.5;
+    try {
+      localStorage.setItem(RATIO_KEY, '0.5');
+    } catch {
+      /* storage full */
+    }
   }
 </script>
 
-<div class="ws" bind:this={box} onpointermove={onDrag} onpointerup={endDrag} role="presentation">
-  <div class="tpane" class:prod={production}>
-    {#if production}<span class="envtag">PRODUCTION</span>{/if}
-    {#if tab.deferred}
-      <div class="deferred">
-        <Icon name="term" size={28} />
-        <b>{tab.title}</b>
-        <span class="mut">Restored from your last session.</span>
-        <button class="btn pri" onclick={() => (tab.deferred = false)}><Icon name="bolt" size={14} />{tab.kind === 'local' ? 'Start shell' : 'Connect'}</button>
+{#snippet filesButton()}
+  <button class="filesbtn" title="Files beside the terminal ({filesKey})" onclick={() => (tab.companion = true)}>
+    <Icon name="folder" size={14} />
+  </button>
+{/snippet}
+
+<div class="ws" class:resizing={!!dragging} bind:this={box} onpointermove={onDrag} onpointerup={endDrag} onpointercancel={endDrag} role="presentation">
+  <div class="terms" class:split={!!splitTab} bind:this={terms}>
+    <div
+      class="tpane"
+      class:prod={production}
+      class:dim={!!splitTab && focused !== 'main'}
+      style={splitTab ? `flex: 0 0 ${(ratio * 100).toFixed(2)}%` : undefined}
+      onpointerdown={() => (focused = 'main')}
+      onfocusin={() => (focused = 'main')}
+      role="presentation"
+    >
+      {#if production}<span class="envtag">PRODUCTION</span>{/if}
+      {#if tab.deferred}
+        <div class="deferred">
+          <Icon name="term" size={28} />
+          <b>{tab.title}</b>
+          <span class="mut">Restored from your last session.</span>
+          <button class="btn pri" onclick={() => (tab.deferred = false)}><Icon name="bolt" size={14} />{tab.kind === 'local' ? 'Start shell' : 'Connect'}</button>
+        </div>
+      {:else}
+        <Terminal
+          bind:this={mainTerm}
+          {tab}
+          active={active && (!splitTab || focused === 'main')}
+          {production}
+          oncwd={(p) => {
+            cwd = p;
+            store.updateTab(tab.id, { cwd: p });
+          }}
+        />
+      {/if}
+      {#if !tab.companion && !splitTab}{@render filesButton()}{/if}
+    </div>
+    {#if splitTab}
+      <div class="divider" class:on={dragging === 'split'} onpointerdown={(e) => startDrag('split', e)} ondblclick={resetRatio} role="separator" aria-orientation="vertical" aria-label="Resize the split" title="Drag to resize, double-click to make both halves equal"></div>
+      <div
+        class="tpane second"
+        class:prod={production}
+        class:dim={focused !== 'split'}
+        onpointerdown={() => (focused = 'split')}
+        onfocusin={() => (focused = 'split')}
+        role="presentation"
+        in:slideIn={{ x: 12 }}
+      >
+        <Terminal
+          bind:this={splitTerm}
+          tab={splitTab}
+          owner={tab}
+          active={active && focused === 'split'}
+          {production}
+          oncwd={(p) => (splitCwd = p)}
+          onclosepane={closeSplit}
+        />
+        <div class="corner">
+          {#if !tab.companion}{@render filesButton()}{/if}
+          <button class="filesbtn" title="Close the split ({splitKey})" aria-label="Close the split" onclick={closeSplit}><Icon name="x" size={13} /></button>
+        </div>
       </div>
-    {:else}
-      <Terminal {tab} {active} {production} oncwd={(p) => { cwd = p; store.updateTab(tab.id, { cwd: p }); }} />
-    {/if}
-    {#if !tab.companion}
-      <button class="filesbtn" title="Files beside the terminal (Ctrl+Shift+F)" onclick={() => (tab.companion = true)}>
-        <Icon name="folder" size={14} />
-      </button>
     {/if}
   </div>
   {#if tab.companion}
-    <div class="divider" class:on={dragging} onpointerdown={startDrag} role="separator" aria-orientation="vertical"></div>
+    <div class="divider" class:on={dragging === 'files'} onpointerdown={(e) => startDrag('files', e)} role="separator" aria-orientation="vertical" aria-label="Resize the file pane"></div>
     <div class="fpane" style="width:{paneWidth}px" in:slideIn out:slideOut>
       <div class="fhead">
         <Icon name="folder" size={14} />
         <span class="grow ellipsis">{tab.kind === 'local' ? 'This computer' : host?.label}</span>
-        {#if cwd}<span class="chip" title="The file pane follows the shell's folder"><Icon name="sync" size={11} />Follows terminal</span>{/if}
-        <button class="iconbtn" title="Open in a full SFTP tab" onclick={() => tab.hostId && store.openSftp(tab.hostId, cwd)} disabled={!tab.hostId}><Icon name="external" size={14} /></button>
-        <button class="iconbtn" title="Hide" onclick={() => (tab.companion = false)}><Icon name="x" size={14} /></button>
+        {#if follow}<span class="chip" title="The file pane follows the shell's folder"><Icon name="sync" size={11} />Follows terminal</span>{/if}
+        <button class="iconbtn" title="Open in a full SFTP tab" onclick={() => tab.hostId && store.openSftp(tab.hostId, follow)} disabled={!tab.hostId}><Icon name="external" size={14} /></button>
+        <button class="iconbtn" title="Hide ({filesKey})" onclick={() => (tab.companion = false)}><Icon name="x" size={14} /></button>
       </div>
       <div class="fbody">
-        <FilePane hostId={tab.kind === 'local' ? null : (tab.hostId ?? null)} follow={cwd} compact active={active} />
+        <FilePane hostId={tab.kind === 'local' ? null : (tab.hostId ?? null)} {follow} compact {active} />
       </div>
     </div>
   {/if}
@@ -69,13 +209,22 @@
 
 <style>
   .ws { position: absolute; inset: 0; display: flex; min-width: 0; }
+  .ws.resizing { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+  .ws.resizing :global(.xterm) { pointer-events: none; }
+  .terms { position: relative; flex: 1; min-width: 0; display: flex; }
   .tpane { position: relative; flex: 1; min-width: 0; }
   .tpane.prod { box-shadow: inset 0 2px 0 var(--accent); }
+  /* the terminal you are not typing in steps back a little */
+  .tpane :global(.xterm) { transition: opacity var(--t-base) var(--ease-out); }
+  .tpane.dim :global(.xterm) { opacity: 0.8; }
   .envtag { position: absolute; top: 8px; right: 40px; z-index: 3; font: 700 10px/1 var(--ui); letter-spacing: 0.1em; color: var(--accent); background: var(--soft); padding: 4px 7px; border-radius: 4px; pointer-events: none; }
-  .filesbtn { position: absolute; top: 6px; right: 10px; z-index: 3; width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--muted); display: grid; place-items: center; cursor: pointer; opacity: 0.75; }
+  .terms.split .envtag { right: 12px; }
+  .filesbtn { position: absolute; top: 6px; right: 10px; z-index: 3; width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--muted); display: grid; place-items: center; cursor: pointer; opacity: 0.75; transition: opacity var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out); }
   .filesbtn:hover { color: var(--fg); opacity: 1; }
-  .divider { width: 5px; margin: 0 -2px; cursor: col-resize; z-index: 4; position: relative; }
-  .divider::after { content: ''; position: absolute; left: 2px; top: 0; bottom: 0; width: 1px; background: var(--line); }
+  .corner { position: absolute; top: 6px; right: 10px; z-index: 3; display: flex; gap: 4px; }
+  .corner .filesbtn { position: static; }
+  .divider { width: 5px; margin: 0 -2px; cursor: col-resize; z-index: 4; position: relative; flex: none; touch-action: none; }
+  .divider::after { content: ''; position: absolute; left: 2px; top: 0; bottom: 0; width: 1px; background: var(--line); transition: background-color var(--t-fast) var(--ease-out); }
   .divider:hover::after, .divider.on::after { background: var(--accent); width: 2px; left: 1.5px; }
   .deferred { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: var(--tbg); color: var(--muted); }
   .deferred b { color: var(--fg); font-size: 15px; }

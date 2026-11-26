@@ -127,6 +127,16 @@ const COMMANDS: &[&str] = &[
     "backup_export",
     "backup_import",
     "onboarding_done",
+    "hosts_save_many",
+    "hosts_delete_many",
+    "hosts_restore",
+    "history_clear",
+    "history_remove",
+    "terminal_log_start",
+    "terminal_log_stop",
+    "local_write_text",
+    "snippets_export_file",
+    "snippets_import_file",
 ];
 
 fn main() {

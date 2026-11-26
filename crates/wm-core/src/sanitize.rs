@@ -56,9 +56,23 @@ pub fn sanitize_paste(text: &str) -> String {
         .collect()
 }
 
-/// Single-quotes a string for POSIX shells.
+/// Quotes a string as one word for POSIX sh *and* fish (the login shell runs the outer
+/// layer of every remote command): single quotes, with `'` and `\` written as `"'"` and
+/// `"\\"` between them. fish treats `\'` and `\\` inside single quotes as escapes and sh
+/// doesn't, so a backslash never appears inside the single quotes. Layers nest: quoting
+/// an already quoted command again stays exact in both shells.
 pub fn shell_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('\'');
+    for c in s.chars() {
+        match c {
+            '\'' => out.push_str("'\"'\"'"),
+            '\\' => out.push_str("'\"\\\\\"'"),
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
+    out
 }
 
 /// `ls -l` style permission string.
@@ -117,6 +131,52 @@ pub fn file_name_remote(path: &str) -> &str {
 mod tests {
     use super::*;
 
+    /// Runs `script` with `shell -c` and returns stdout (None when the shell isn't installed).
+    fn run(shell: &str, script: &str) -> Option<Vec<u8>> {
+        let out = std::process::Command::new(shell).arg("-c").arg(script).output().ok()?;
+        assert!(out.status.success(), "{shell} -c {script:?}: {}", String::from_utf8_lossy(&out.stderr));
+        Some(out.stdout)
+    }
+
+    #[test]
+    fn quoting_is_exact_in_sh_and_fish_at_every_layer() {
+        let names = [
+            "plain",
+            "it's",
+            r"back\slash",
+            "trailing\\",
+            r"\'",
+            "a;touch X;#",
+            "$HOME `id` $(id) \"dq\" !bang",
+            "two  spaces\tand tab",
+            "new\nline\n",
+            "'",
+            "\\\\",
+            "",
+            "naïve ✓ {x} [y] (z) *?",
+            "-n",
+        ];
+        let mut shells = 0;
+        for outer in ["sh", "fish"] {
+            if std::process::Command::new(outer).arg("-c").arg("true").output().is_err() {
+                continue;
+            }
+            shells += 1;
+            for name in names {
+                // one layer, as a login shell parses it
+                let one = format!("printf %s {}", shell_quote(name));
+                assert_eq!(run(outer, &one).unwrap(), name.as_bytes(), "{outer}, one layer: {name:?}");
+                // exec_sh: the login shell runs `sh -c <script>`
+                let two = format!("sh -c {}", shell_quote(&one));
+                assert_eq!(run(outer, &two).unwrap(), name.as_bytes(), "{outer}, exec_sh: {name:?}");
+                // sudo_exec: `sh -c 'sudo … sh -c <cmd>'` (without sudo here)
+                let three = format!("sh -c {}", shell_quote(&format!("env sh -c {}", shell_quote(&one))));
+                assert_eq!(run(outer, &three).unwrap(), name.as_bytes(), "{outer}, sudo layer: {name:?}");
+            }
+        }
+        assert!(shells > 0);
+    }
+
     #[test]
     fn unsafe_names() {
         for bad in ["", ".", "..", "../x", "a/b", "a\\b", "C:", "x:stream", "nul", "CON.txt", "lpt1", "a\u{1}b"] {
@@ -143,7 +203,9 @@ mod tests {
 
     #[test]
     fn quoting_and_paths() {
-        assert_eq!(shell_quote("it's"), r"'it'\''s'");
+        assert_eq!(shell_quote("it's"), r#"'it'"'"'s'"#);
+        assert_eq!(shell_quote(r"a\b"), r#"'a'"\\"'b'"#);
+        assert_eq!(shell_quote(""), "''");
         assert_eq!(perm_string(0o755, "dir"), "drwxr-xr-x");
         assert_eq!(perm_string(0o4755, "file"), "-rwsr-xr-x");
         assert_eq!(perm_string(0o1777, "dir"), "drwxrwxrwt");

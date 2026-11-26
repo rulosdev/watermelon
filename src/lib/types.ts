@@ -23,6 +23,8 @@ export interface Host {
   environment: Environment;
   color: string | null;
   tags: string[];
+  /** Remote folders saved for quick access in Files. */
+  bookmarks?: string[];
   notes: string;
   auth: HostAuth;
   jumpChain: Id[];
@@ -266,7 +268,10 @@ export interface ProfileInfo {
 }
 
 export interface FileEntry {
+  /** Raw name as the server has it; use it for every operation. */
   name: string;
+  /** Escaped form for display, set only when the raw name has control or bidi characters. */
+  displayName?: string | null;
   kind: 'file' | 'dir' | 'symlink' | 'other';
   size: number;
   mtime: number;
@@ -289,6 +294,8 @@ export interface TextFile {
   binary: boolean;
   truncated: boolean;
   permissions: number;
+  /** The bytes weren't valid UTF-8; saving would change the file. */
+  lossy?: boolean;
 }
 
 export interface ConnectionDetails {
@@ -373,7 +380,9 @@ export interface HostKeyPrompt {
   algorithm: string;
   fingerprint: string;
   randomart: string;
-  kind: 'new' | 'changed';
+  /** 'newType': a known server offered a key type that isn't saved yet (its saved keys are in `known`). */
+  kind: 'new' | 'newType' | 'changed';
+  known?: { algorithm: string; fingerprint: string }[];
   savedAlgorithm: string | null;
   savedFingerprint: string | null;
   savedAt: number | null;
@@ -415,6 +424,7 @@ export type WmEvent =
   | ({ type: 'transfer' } & TransferInfo)
   | ({ type: 'tunnel' } & TunnelStatus)
   | { type: 'terminalExit'; sessionId: string; code: number | null; reason: string }
+  | { type: 'terminalLog'; sessionId: string; path: string | null }
   | { type: 'terminalState'; sessionId: string; state: ConnState }
   | { type: 'agentSessions'; sessions: AgentSession[] }
   | { type: 'vaultLocked' }
@@ -461,7 +471,15 @@ export interface ServerStats {
 }
 
 export interface SyncStatus { settings: SyncSettings; devices: DeviceInfo[]; thisDevice: string; hasKey: boolean }
-export interface MergeReport { added: number; updated: number; deleted: number; devices: DeviceInfo[] }
+export interface MergeReport {
+  added: number;
+  updated: number;
+  deleted: number;
+  devices: DeviceInfo[];
+  /** Snapshots this device couldn't read (e.g. written with an older key) and skipped. */
+  unreadable?: number;
+  warning?: string | null;
+}
 export interface Pairing { code: string; confirmation: string; qrSvg: string }
 
 export interface SourceScan { source: string; path: string | null; found: boolean; count: number; detail: string }

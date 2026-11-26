@@ -59,9 +59,10 @@
       const parts = combo.split('+');
       const key = parts[parts.length - 1];
       if (!key || MODS.has(key)) return; // wait for a real key
-      const hasMod = parts.length > 1;
-      if (!hasMod && !/^F\d{1,2}$/.test(key)) {
-        hint = 'Use at least one of Ctrl, Alt or Shift, so typing in terminals keeps working.';
+      // Shift alone only types a capital letter or symbol; F1–F12 are fine by themselves
+      const strong = parts.includes('Ctrl') || parts.includes('Alt');
+      if (!strong && !/^F([1-9]|1[0-2])$/.test(key)) {
+        hint = 'Include Ctrl or Alt (Shift alone would type a capital letter). F1–F12 work on their own.';
         return;
       }
       recording = null;

@@ -30,6 +30,16 @@
   const keys = $derived([...store.keys].sort((a, b) => a.name.localeCompare(b.name)));
   const key = $derived(keys.find((k) => k.id === selId) ?? keys[0] ?? null);
 
+  // the palette opens this page with { path: 'generate' }
+  $effect(() => {
+    const tab = store.tabs.find((t) => t.kind === 'section' && t.section === 'keys');
+    if (tab?.path === 'generate') {
+      tab.path = null;
+      view = 'keys';
+      generating = true;
+    }
+  });
+
   const VIEWS: { id: View; label: string }[] = [
     { id: 'keys', label: 'Keys' },
     { id: 'identities', label: 'Identities' },

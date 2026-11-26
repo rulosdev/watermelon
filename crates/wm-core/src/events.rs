@@ -89,6 +89,8 @@ pub enum Event {
     Tunnel(TunnelStatus),
     TerminalExit { session_id: String, code: Option<u32>, reason: String },
     TerminalState { session_id: String, state: ConnState },
+    /// Session logging started (`path` set) or stopped (`path` empty).
+    TerminalLog { session_id: String, path: Option<String> },
     AgentSessions { sessions: Vec<AgentSession> },
     VaultLocked,
     LibraryChanged,

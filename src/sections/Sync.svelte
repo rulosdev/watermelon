@@ -108,6 +108,7 @@
       const r = await api.syncNow();
       const changed = r.added + r.updated + r.deleted;
       store.toast('success', changed ? 'Synced' : 'Already up to date', changed ? `${r.added} added · ${r.updated} updated · ${r.deleted} removed` : undefined);
+      if (r.warning) store.toast('warning', 'Some devices were skipped', r.warning);
       await load();
       await refreshSettings();
     });

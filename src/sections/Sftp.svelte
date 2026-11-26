@@ -7,6 +7,7 @@
   import { store, fmtBytes, fmtRate, fmtDuration, fmtAgo, type Tab } from '../lib/state.svelte';
   import type { Host } from '../lib/types';
   import { baseName, parentPath, shownName } from './parts/SftpFiles';
+  import { QUERY_HINT, effectiveUser, hostAddress, hostScore, matchesQuery, parseHostQuery } from './parts/HostsUtil';
 
   let { tab }: { tab: Tab } = $props();
 
@@ -23,7 +24,9 @@
   let focused = $state<'left' | 'right'>('right');
   let leftPane = $state<PaneApi>();
   let rightPane = $state<PaneApi>();
+  /** The toolbar filter: it applies to both panes, and empties when a pane changes its own. */
   let filter = $state('');
+  const paneFilter = { left: '', right: '' };
 
   let picking = $state<'left' | 'right' | null>(null);
   let pickQuery = $state('');
@@ -37,13 +40,24 @@
   const leftLabel = $derived(leftHost ? (store.hostById(leftHost)?.label ?? 'Server') : 'Local');
   const leftRemote = $derived(leftHost !== null);
 
+  // the same search as everywhere else: free text plus tag:, user:, env:, folder:, port:, is:
   const hostsSorted = $derived.by(() => {
-    const q = pickQuery.trim().toLowerCase();
+    const lib = store.library;
+    const pq = parseHostQuery(pickQuery);
     const connected = (h: Host) => store.conn[h.id]?.state === 'connected';
-    return store.library.hosts
-      .filter((h) => !h.archived)
-      .filter((h) => !q || h.label.toLowerCase().includes(q) || h.address.toLowerCase().includes(q) || h.tags.some((t) => t.toLowerCase().includes(q)))
-      .sort((a, b) => Number(connected(b)) - Number(connected(a)) || Number(b.favorite) - Number(a.favorite) || (b.lastUsed ?? 0) - (a.lastUsed ?? 0) || a.label.localeCompare(b.label));
+    const ranked = pq.text.length > 0; // rank by how well the free text matches
+    return lib.hosts
+      .filter((h) => !h.archived && matchesQuery(lib, h, pq, { connected }))
+      .map((h) => ({ h, s: ranked ? hostScore(lib, h, pq) : 0 }))
+      .sort(
+        (x, y) =>
+          y.s - x.s ||
+          Number(connected(y.h)) - Number(connected(x.h)) ||
+          Number(y.h.favorite) - Number(x.h.favorite) ||
+          (y.h.lastUsed ?? 0) - (x.h.lastUsed ?? 0) ||
+          x.h.label.localeCompare(y.h.label),
+      )
+      .map((x) => x.h);
   });
 
   // transfers that touch the hosts shown here
@@ -135,6 +149,12 @@
     rightPane?.setFilter(v);
   }
 
+  function onPaneFilter(side: 'left' | 'right', f: string) {
+    paneFilter[side] = f;
+    if (paneFilter.left === filter && paneFilter.right === filter) return;
+    filter = paneFilter.left === paneFilter.right ? paneFilter.left : '';
+  }
+
   function openSearch() {
     if (!rightHost) return;
     search = { pattern: '', dir: rightPath || '/', busy: false, results: null, error: null };
@@ -163,7 +183,8 @@
   }
 
   function hostLine(h: Host): string {
-    return `${h.user ? h.user + '@' : ''}${h.address}${h.port !== 22 ? ':' + h.port : ''}`;
+    const u = effectiveUser(store.library, h).user;
+    return `${u ? u + '@' : ''}${hostAddress(h, store.library)}`;
   }
 
   function autofocus(node: HTMLInputElement) {
@@ -175,7 +196,7 @@
   <div class="pick">
     <div class="psearch">
       <Icon name="search" size={14} />
-      <input class="pinput" placeholder="Search hosts" bind:value={pickQuery} use:autofocus aria-label="Search hosts" spellcheck="false" />
+      <input class="pinput" placeholder="Search hosts (tag:, user:, env:, folder:, is:fav…)" title={QUERY_HINT} bind:value={pickQuery} use:autofocus aria-label="Search hosts. {QUERY_HINT}" spellcheck="false" />
     </div>
     <div class="list plist scroll">
       {#if includeLocal}
@@ -202,7 +223,14 @@
   </div>
 {/snippet}
 
-{#if !rightHost}
+{#if tab.kind === 'sftp' && tab.deferred}
+  <div class="deferred">
+    <Icon name="folder" size={28} />
+    <b>{tab.title}</b>
+    <span class="mut">Restored from your last session{tab.path ? ` · ${shownName(tab.path)}` : ''}.</span>
+    <button class="btn pri" onclick={() => store.updateTab(tab.id, { deferred: false })}><Icon name="bolt" size={14} />Open</button>
+  </div>
+{:else if !rightHost}
   <div class="page">
     <div class="page-h">
       <h1>Files</h1>
@@ -244,6 +272,7 @@
           peer={rightPath ? { hostId: rightHost, path: rightPath } : null}
           onpath={(p) => (leftPath = p)}
           onselect={(s) => (leftSel = s)}
+          onfilter={(f) => onPaneFilter('left', f)}
           onlabel={() => (picking = 'left')}
         />
       </div>
@@ -267,6 +296,7 @@
             self().path = p;
           }}
           onselect={(s) => (rightSel = s)}
+          onfilter={(f) => onPaneFilter('right', f)}
           onlabel={() => (picking = 'right')}
         />
       </div>
@@ -344,6 +374,8 @@
 
 <style>
   .sftp { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .deferred { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--muted); padding: 24px; text-align: center; }
+  .deferred b { color: var(--fg); font-size: 15px; }
   .tool { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex: none; min-width: 0; overflow: hidden; }
   .tool .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; flex: none; }
   .fbox { display: flex; align-items: center; gap: 7px; height: 30px; width: 200px; flex: 0 1 200px; min-width: 110px; padding: 0 6px 0 10px; border-radius: var(--rad-s); background: var(--inp); border: 1px solid var(--line); color: var(--muted); }

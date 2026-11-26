@@ -7,11 +7,12 @@
   import { api, isTauri, pickFiles, revealPath } from '../lib/api';
   import { store, fmtBytes, fmtRate, fmtDuration, fmtAgo } from '../lib/state.svelte';
   import type { TransferInfo, TransferRequest } from '../lib/types';
-  import { baseName, shownName } from './parts/SftpFiles';
+  import { baseName, joinPath, shownName } from './parts/SftpFiles';
   import { fadeOut, flip, riseIn } from '../lib/motion';
 
   const SAMPLES = 120;
-  const MAX_ATTEMPTS = 5;
+  /** The backend tries a file 5 times: the first attempt and up to 4 retries. */
+  const MAX_RETRIES = 4;
   const LIMITS = [0, 512, 1024, 2048, 5120, 10240, 25600, 51200, 102400];
 
   let speed = $state.raw<number[]>([0, 0]);
@@ -125,6 +126,30 @@
     return t.direction === 'upload' ? 'upload' : t.direction === 'download' ? 'download' : 'swap';
   }
 
+  /** "retry n/4", as the backend counts it (it writes the count into the error). */
+  function retryLabel(t: TransferInfo): string {
+    const m = /retry (\d+)\/(\d+)/.exec(t.error ?? '');
+    if (m) return `retry ${m[1]}/${m[2]}`;
+    return `retry ${Math.min(Math.max(t.attempts, 1), MAX_RETRIES)}/${MAX_RETRIES}`;
+  }
+
+  /** The error without the retry counter the badge already shows. */
+  function errorText(t: TransferInfo): string | undefined {
+    return t.error ? t.error.replace(/\s*[—-]\s*retry \d+\/\d+\s*$/, '') : undefined;
+  }
+
+  /** Where a finished transfer can be looked at: the server folder, or the local file. */
+  function destination(t: TransferInfo): { label: string; icon: string; run: () => void } | null {
+    if (t.state !== 'done') return null;
+    if (t.direction === 'upload') return { label: `Open ${t.dest} on ${t.hostLabel}`, icon: 'folderOpen', run: () => store.openSftp(t.hostId, t.dest) };
+    if (t.direction === 'remote' && t.destHostId) return { label: `Open ${t.dest} on ${t.destHostLabel ?? 'the server'}`, icon: 'folderOpen', run: () => store.openSftp(t.destHostId!, t.dest) };
+    if (t.direction === 'download' && isTauri) {
+      const p = joinPath(t.dest, t.name);
+      return { label: 'Show in folder', icon: 'folderOpen', run: () => revealPath(p).catch((e) => store.error('Could not open the folder', e)) };
+    }
+    return null;
+  }
+
   function took(t: TransferInfo): string {
     if (!t.startedAt || !t.finishedAt) return '';
     return fmtDuration(Math.max(0.1, (t.finishedAt - t.startedAt) / 1000)).replace(/^0 s$/, '< 1 s');
@@ -162,7 +187,14 @@
 
   async function pauseAll() {
     await act(() => api.transfersPauseAll(), 'Could not pause');
-    store.toast('info', 'Transfers paused', 'Resume them one by one from the queue.');
+    store.toast('info', 'Transfers paused', 'Resume them from the queue, or all at once with Resume all.');
+  }
+
+  async function resumeAll() {
+    const paused = store.transfers.filter((t) => t.state === 'paused');
+    const results = await Promise.allSettled(paused.map((t) => api.transferResume(t.id)));
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    if (failed) store.toast('error', `${failed} transfer${failed === 1 ? '' : 's'} could not resume`);
   }
 
   async function clearFinished() {
@@ -247,6 +279,7 @@
         </select>
       </label>
       <button class="btn" onclick={pauseAll} disabled={!counts.running && !counts.queued}><Icon name="pause" size={14} />Pause all</button>
+      <button class="btn" onclick={resumeAll} disabled={!counts.paused}><Icon name="play" size={14} />Resume all{counts.paused ? ` (${counts.paused})` : ''}</button>
       <button class="btn" onclick={clearFinished} disabled={!history.length}><Icon name="trash" size={14} />Clear finished</button>
       <button class="btn pri" onclick={newTransfer}><Icon name="plus" size={14} />New transfer</button>
     </div>
@@ -306,9 +339,10 @@
             {#if t.checksumOk === true}<span class="chip ok" title="SHA-256 matched on both sides">checksum ok</span>{/if}
             {#if t.checksumOk === false}<span class="chip">checksum mismatch</span>{/if}
             {#if t.state === 'done'}
+              {@const d = destination(t)}
               <span class="mut nowrap took">{took(t)}</span>
-              {#if isTauri && t.direction === 'download'}
-                <button class="iconbtn" title="Show in folder" onclick={() => revealPath(t.dest).catch((e) => store.error('Could not open the folder', e))}><Icon name="folderOpen" size={14} /></button>
+              {#if d}
+                <button class="iconbtn" title={d.label} aria-label={d.label} onclick={d.run}><Icon name={d.icon} size={14} /></button>
               {/if}
             {:else}
               <button class="btn sm" onclick={() => retry(t)}><Icon name="refresh" size={13} />Retry</button>
@@ -340,8 +374,9 @@
             <div class="pb" class:warn={retrying || t.state === 'paused'}><i style="width:{pct(t).toFixed(1)}%"></i></div>
             <span class="pp">{pct(t).toFixed(0)}%</span>
           </div>
-          <span class="nowrap" title={t.error ?? undefined}>
-            {#if retrying}<span class="warnc">retry {Math.min(t.attempts, MAX_ATTEMPTS)}/{MAX_ATTEMPTS}</span>{:else if t.state === 'paused'}paused{:else if t.state === 'queued'}queued{:else}{fmtRate(t.speedBps)}{/if}
+          <span class="st" title={errorText(t)}>
+            {#if retrying}<span class="warnc">{retryLabel(t)}</span>{:else if t.state === 'paused'}<span>paused</span>{:else if t.state === 'queued'}<span>queued</span>{:else if !t.speedBps}<span>starting…</span>{/if}
+            {#if t.speedBps > 0}<span class="spd" class:sub={retrying || t.state !== 'running'}>{fmtRate(t.speedBps)}</span>{/if}
           </span>
           <span class="nowrap">{t.state === 'running' && t.etaSecs != null ? fmtDuration(t.etaSecs) : '—'}</span>
           <span class="qa">
@@ -453,6 +488,9 @@
   .q .pp { font-size: 11px; width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
   .q.paused { opacity: 0.8; }
   .q .qa { display: flex; justify-content: flex-end; }
+  .q .st { display: flex; flex-direction: column; line-height: 1.25; white-space: nowrap; min-width: 0; }
+  .q .st .spd { font-variant-numeric: tabular-nums; }
+  .q .st .spd.sub { font-size: 11px; opacity: 0.8; }
   .warnc { color: var(--warn) !important; }
   .files { max-height: 180px; }
   .files .lr { padding: 6px 8px 6px 12px; }

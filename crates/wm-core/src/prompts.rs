@@ -27,11 +27,21 @@ pub struct HostKeyPrompt {
     pub algorithm: String,
     pub fingerprint: String,
     pub randomart: String,
-    /// "new" or "changed"
+    /// "new" (nothing known about this host), "newType" (the host is known, but only with
+    /// other key types: see `known`) or "changed".
     pub kind: String,
     pub saved_algorithm: Option<String>,
     pub saved_fingerprint: Option<String>,
     pub saved_at: Option<i64>,
+    /// The keys already trusted for this host and port (for "newType").
+    pub known: Vec<KnownKey>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownKey {
+    pub algorithm: String,
+    pub fingerprint: String,
 }
 
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,17 +116,31 @@ pub struct Prompts {
     pending: Mutex<HashMap<String, Pending>>,
 }
 
+/// Removes a pending prompt and tells the UI it is gone, however the wait ends: answered,
+/// timed out, or the waiting future dropped (an authentication timeout, a closed
+/// connection).
+struct PendingGuard<'a> {
+    prompts: &'a Prompts,
+    sink: &'a dyn EventSink,
+    id: String,
+}
+
+impl Drop for PendingGuard<'_> {
+    fn drop(&mut self) {
+        self.prompts.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.id);
+        self.sink.emit(Event::PromptClosed { prompt_id: std::mem::take(&mut self.id) });
+    }
+}
+
 impl Prompts {
     pub async fn ask_host_key(&self, sink: &dyn EventSink, mut prompt: HostKeyPrompt) -> HostKeyDecision {
         let (tx, rx) = oneshot::channel();
         prompt.prompt_id = new_id();
         let id = prompt.prompt_id.clone();
         self.pending.lock().unwrap().insert(id.clone(), Pending::HostKey(tx));
+        let _guard = PendingGuard { prompts: self, sink, id };
         sink.emit(Event::HostKeyPrompt(prompt));
-        let decision = tokio::time::timeout(PROMPT_TIMEOUT, rx).await.ok().and_then(|r| r.ok()).unwrap_or(HostKeyDecision::Reject);
-        self.pending.lock().unwrap().remove(&id);
-        sink.emit(Event::PromptClosed { prompt_id: id });
-        decision
+        tokio::time::timeout(PROMPT_TIMEOUT, rx).await.ok().and_then(|r| r.ok()).unwrap_or(HostKeyDecision::Reject)
     }
 
     pub async fn ask_auth(&self, sink: &dyn EventSink, mut prompt: AuthPrompt) -> Option<AuthAnswer> {
@@ -124,11 +148,9 @@ impl Prompts {
         prompt.prompt_id = new_id();
         let id = prompt.prompt_id.clone();
         self.pending.lock().unwrap().insert(id.clone(), Pending::Auth(tx, Box::new(prompt.clone())));
+        let _guard = PendingGuard { prompts: self, sink, id };
         sink.emit(Event::AuthPrompt(prompt));
-        let answer = tokio::time::timeout(PROMPT_TIMEOUT, rx).await.ok().and_then(|r| r.ok()).flatten();
-        self.pending.lock().unwrap().remove(&id);
-        sink.emit(Event::PromptClosed { prompt_id: id });
-        answer
+        tokio::time::timeout(PROMPT_TIMEOUT, rx).await.ok().and_then(|r| r.ok()).flatten()
     }
 
     pub async fn ask_choice(&self, sink: &dyn EventSink, mut prompt: ChoicePrompt) -> String {
@@ -137,11 +159,9 @@ impl Prompts {
         let id = prompt.prompt_id.clone();
         let default = prompt.default_choice.clone();
         self.pending.lock().unwrap().insert(id.clone(), Pending::Choice(tx));
+        let _guard = PendingGuard { prompts: self, sink, id };
         sink.emit(Event::ChoicePrompt(prompt));
-        let choice = tokio::time::timeout(PROMPT_TIMEOUT, rx).await.ok().and_then(|r| r.ok()).unwrap_or(default);
-        self.pending.lock().unwrap().remove(&id);
-        sink.emit(Event::PromptClosed { prompt_id: id });
-        choice
+        tokio::time::timeout(PROMPT_TIMEOUT, rx).await.ok().and_then(|r| r.ok()).unwrap_or(default)
     }
 
     pub fn respond_choice(&self, prompt_id: &str, choice: &str) -> Result<()> {
@@ -193,10 +213,11 @@ impl Prompts {
         }
     }
 
-    /// Answers every open prompt with "no" (used when the vault locks).
-    pub fn cancel_all(&self) {
-        let drained: Vec<Pending> = self.pending.lock().unwrap().drain().map(|(_, p)| p).collect();
-        for p in drained {
+    /// Answers every open prompt with "no" (used when the vault locks) and closes them in
+    /// the UI.
+    pub fn cancel_all(&self, sink: &dyn EventSink) {
+        let drained: Vec<(String, Pending)> = self.pending.lock().unwrap().drain().collect();
+        for (id, p) in drained {
             match p {
                 Pending::HostKey(tx) => {
                     let _ = tx.send(HostKeyDecision::Reject);
@@ -208,6 +229,7 @@ impl Prompts {
                     let _ = tx.send(String::new());
                 }
             }
+            sink.emit(Event::PromptClosed { prompt_id: id });
         }
     }
 }
@@ -225,4 +247,44 @@ pub async fn confirm(core: &crate::core::Core, title: &str, message: &str, actio
         default_choice: "no".into(),
     };
     core.prompts.ask_choice(core.sink.as_ref(), prompt).await == "yes"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::events::VecSink;
+
+    fn closed(sink: &VecSink) -> usize {
+        sink.0.lock().unwrap().iter().filter(|e| matches!(e, Event::PromptClosed { .. })).count()
+    }
+
+    #[tokio::test]
+    async fn abandoned_prompts_are_closed() {
+        let prompts = Prompts::default();
+        let sink = VecSink::default();
+        let prompt = AuthPrompt {
+            prompt_id: String::new(),
+            kind: "password".into(),
+            title: "t".into(),
+            host: None,
+            user: None,
+            key_name: None,
+            instructions: String::new(),
+            fields: vec![],
+            can_remember: false,
+            error: None,
+        };
+        // The waiting side gives up (an authentication timeout drops the future).
+        let r = tokio::time::timeout(Duration::from_millis(20), prompts.ask_auth(&sink, prompt.clone())).await;
+        assert!(r.is_err());
+        assert!(prompts.pending.lock().unwrap().is_empty());
+        assert_eq!(closed(&sink), 1);
+        // Locking answers and closes the open ones.
+        let ask = prompts.ask_auth(&sink, prompt);
+        tokio::pin!(ask);
+        assert!(tokio::time::timeout(Duration::from_millis(20), &mut ask).await.is_err());
+        prompts.cancel_all(&sink);
+        assert!(ask.await.is_none());
+        assert!(closed(&sink) >= 2);
+    }
 }

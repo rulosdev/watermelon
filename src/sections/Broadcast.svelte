@@ -9,6 +9,8 @@
   // the grid is built once from the members the tab was opened with
   const initial = untrack(() => ({ id: tab.id, members: tab.members ?? [] }));
 
+  type TermApi = ReturnType<typeof Terminal>;
+
   // one pseudo-tab per pane so each terminal keeps its own session
   let panes = $state<Tab[]>(
     initial.members.map((m, i) => {
@@ -20,8 +22,12 @@
   );
   let on = $state<Record<string, boolean>>(Object.fromEntries(initial.members.map((_, i) => [`${initial.id}-p${i}`, true])));
   let enabled = $state(true);
+  /** The pane you are typing in: only it takes the keyboard when the grid is shown. */
+  let focused = $state<string | null>(untrack(() => panes[0]?.id ?? null));
+  const refs: Record<string, TermApi | undefined> = {};
 
-  const targets = $derived(panes.filter((p) => on[p.id] && p.sessionId && !p.exited));
+  const ended = (p: Tab) => !!p.exited || (!!p.sessionId && !!store.exitedSessions[p.sessionId]);
+  const targets = $derived(panes.filter((p) => on[p.id] && p.sessionId && !ended(p)));
   const prodCount = $derived(targets.filter((p) => store.envOf(store.hostById(p.hostId)) === 'production').length);
   const cols = $derived(panes.length <= 1 ? 1 : panes.length <= 4 ? 2 : 3);
 
@@ -31,24 +37,43 @@
     return true;
   }
 
-  function addPane() {
-    store.openMenu(new MouseEvent('click', { clientX: 300, clientY: 120 }), [
+  /** Pastes go to every pane through the sanitizing paste path, each with its own
+   *  bracketed-paste mode, never as raw keystrokes. */
+  function fanoutPaste(source: Tab, text: string): boolean {
+    if (!enabled || !on[source.id]) return false;
+    for (const p of targets) refs[p.id]?.pasteDirect(text);
+    return true;
+  }
+
+  function newPaneId(): string {
+    return `${tab.id}-p${panes.length}-${Date.now()}`;
+  }
+
+  function addPane(e: MouseEvent) {
+    const add = (p: Tab) => {
+      panes = [...panes, p];
+      on[p.id] = true;
+      focused = p.id;
+    };
+    store.openMenuBelow(e, [
       { header: 'Add a pane' },
-      { label: 'Local terminal', icon: 'term', run: () => (panes = [...panes, { id: `${tab.id}-p${panes.length}-${Date.now()}`, kind: 'local', title: 'Local' }]) },
-      ...store.library.hosts.slice(0, 30).map((h) => ({
-        label: h.label,
-        icon: 'server',
-        run: () => {
-          const id = `${tab.id}-p${panes.length}-${Date.now()}`;
-          panes = [...panes, { id, kind: 'terminal', hostId: h.id, title: h.label }];
-          on[id] = true;
-        },
-      })),
+      { label: 'Local terminal', icon: 'term', run: () => add({ id: newPaneId(), kind: 'local', title: 'Local' }) },
+      ...store.library.hosts
+        .filter((h) => !h.archived)
+        .slice(0, 30)
+        .map((h) => ({ label: h.label, icon: 'server', run: () => add({ id: newPaneId(), kind: 'terminal', hostId: h.id, title: h.label }) })),
     ]);
   }
 
   function remove(p: Tab) {
+    const i = panes.findIndex((x) => x.id === p.id);
     panes = panes.filter((x) => x.id !== p.id);
+    delete on[p.id];
+    if (focused === p.id) {
+      focused = panes[Math.min(i, panes.length - 1)]?.id ?? null;
+      const next = focused;
+      if (next) setTimeout(() => refs[next]?.focus(), 0);
+    }
   }
 </script>
 
@@ -76,15 +101,37 @@
     {#each panes as p, i (p.id)}
       {@const h = store.hostById(p.hostId)}
       {@const prod = store.envOf(h) === 'production'}
-      <div class="pane" class:bcast={enabled && on[p.id]} style="--i: {i}">
+      {@const dead = ended(p)}
+      <div
+        class="pane"
+        class:bcast={enabled && on[p.id] && !dead}
+        class:focus={focused === p.id}
+        class:dead
+        style="--i: {i}"
+        onpointerdown={() => (focused = p.id)}
+        onfocusin={() => (focused = p.id)}
+        role="presentation"
+      >
         <div class="ph">
           {#if prod}<span class="badge production">prod</span>{/if}
           <span class="ellipsis">{p.title}</span>
+          {#if dead}<span class="chip off">ended</span>{/if}
           <span class="grow"></span>
-          <button class="iconbtn" class:on={on[p.id]} title={on[p.id] ? 'Included in broadcast' : 'Not broadcasting'} onclick={() => (on[p.id] = !on[p.id])}><Icon name="cast" size={13} /></button>
+          <button class="iconbtn" class:on={on[p.id]} title={on[p.id] ? 'Included in broadcast' : 'Not broadcasting'} aria-pressed={!!on[p.id]} onclick={() => (on[p.id] = !on[p.id])}><Icon name="cast" size={13} /></button>
           <button class="iconbtn" title="Remove pane" onclick={() => remove(p)}><Icon name="x" size={13} /></button>
         </div>
-        <div class="pt"><Terminal tab={p} {active} production={prod} oninput={(d) => fanout(p, d)} /></div>
+        <div class="pt">
+          <Terminal
+            bind:this={refs[p.id]}
+            tab={p}
+            owner={tab}
+            active={active && focused === p.id}
+            production={prod || (enabled && !!on[p.id] && prodCount > 0)}
+            oninput={(d) => fanout(p, d)}
+            onpaste={(t) => fanoutPaste(p, t)}
+            onclosepane={() => remove(p)}
+          />
+        </div>
       </div>
     {/each}
   </div>
@@ -103,6 +150,9 @@
   /* panes arrive one after another when the grid opens (not on later tab switches) */
   :global(.view.fresh) .pane { animation: wm-pop var(--t-slow) var(--ease-out) backwards; animation-delay: calc(var(--stagger) * var(--i)); }
   .pane.bcast { border-color: color-mix(in srgb, var(--accent) 75%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
-  .ph { height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px; font-size: 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .pane.focus .ph { background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
+  .pane.focus .ph > .ellipsis { font-weight: 650; }
+  .pane.dead .ph > .ellipsis { color: var(--muted); }
+  .ph { height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px; font-size: 12px; border-bottom: 1px solid var(--line); background: var(--panel); transition: background-color var(--t-base) var(--ease-out); }
   .pt { position: relative; flex: 1; min-height: 0; }
 </style>

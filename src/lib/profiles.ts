@@ -1,9 +1,15 @@
 // Profile actions shared by the lock screen and Settings. Switching restarts Watermelon
 // into the other profile (see profile_switch), so each one confirms what will close.
 
-import { api } from './api';
+import { api, errorMessage } from './api';
 import { store } from './state.svelte';
 import type { ProfileInfo } from './types';
+
+/** These run from the lock screen too, where ordinary toasts wait for the unlock. */
+function fail(title: string, e: unknown): void {
+  if (store.unlocked) store.error(title, e);
+  else store.toastNow('error', title, errorMessage(e));
+}
 
 /** What a restart would interrupt, for the confirmation text. */
 function openWork(): string {
@@ -25,7 +31,7 @@ export async function switchProfile(p: ProfileInfo): Promise<void> {
   try {
     await api.profileSwitch(p.id);
   } catch (e) {
-    store.error('Could not switch profiles', e);
+    fail('Could not switch profiles', e);
   }
 }
 
@@ -45,7 +51,7 @@ export async function newProfile(): Promise<ProfileInfo | null> {
     }
     return p;
   } catch (e) {
-    store.error('Could not create the profile', e);
+    fail('Could not create the profile', e);
     return null;
   }
 }
@@ -56,7 +62,7 @@ export async function renameProfile(p: ProfileInfo): Promise<ProfileInfo | null>
   try {
     return await api.profileRename(p.id, name.trim());
   } catch (e) {
-    store.error('Could not rename the profile', e);
+    fail('Could not rename the profile', e);
     return null;
   }
 }
@@ -72,10 +78,10 @@ export async function removeProfile(p: ProfileInfo): Promise<boolean> {
   if (name === null) return false;
   try {
     await api.profileRemove(p.id);
-    store.toast('success', `“${p.name}” is in the trash`);
+    store.toastNow('success', `“${p.name}” is in the trash`);
     return true;
   } catch (e) {
-    store.error('Could not remove the profile', e);
+    fail('Could not remove the profile', e);
     return false;
   }
 }

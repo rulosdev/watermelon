@@ -194,3 +194,29 @@ export function kindLabel(e: FileEntry): string {
 export function shellQuote(p: string): string {
   return /^[\w@%+=:,./~-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`;
 }
+
+/** What a file list shows for an entry: the server's escaped form when it sent one. */
+export function entryName(e: FileEntry): string {
+  return e.displayName || shownName(e.name);
+}
+
+// ------------------------------------------------------------------ change notices
+
+type DirListener = (hostId: string | null, dir: string, from: number) => void;
+const dirListeners = new Set<DirListener>();
+
+/** Tells the other file panes that `dir` (on that host, or this computer for null) changed,
+ *  so a pane showing it refreshes. `from` is the pane that made the change. */
+export function dirChanged(hostId: string | null, dir: string, from = 0): void {
+  for (const l of dirListeners) l(hostId, dir, from);
+}
+
+export function onDirChanged(fn: DirListener): () => void {
+  dirListeners.add(fn);
+  return () => dirListeners.delete(fn);
+}
+
+export function sameDir(a: string, b: string): boolean {
+  const t = (p: string) => (p.length > 1 ? p.replace(/[\\/]+$/, '') : p);
+  return !!a && !!b && t(a) === t(b);
+}

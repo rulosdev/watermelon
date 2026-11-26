@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -19,7 +20,7 @@ use crate::core::{Core, ResolvedHost};
 use crate::error::{Error, Result};
 use crate::events::{ConnState, Event};
 use crate::model::{ConnectionDetails, Host, Id, KnownHost, now_ms};
-use crate::prompts::{AuthAnswer, AuthPrompt, HostKeyDecision, HostKeyPrompt, PromptField};
+use crate::prompts::{AuthAnswer, AuthPrompt, HostKeyDecision, HostKeyPrompt, KnownKey, PromptField};
 use crate::{keys, sshconfig};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -77,14 +78,17 @@ impl Connection {
     }
 
     /// Runs a command on its own channel. Output is capped at `max_output` bytes per stream.
+    /// Without `stdin` the command sees end-of-file at once. On timeout the channel is closed.
     pub async fn exec(&self, command: &str, stdin: Option<&[u8]>, timeout: Duration, max_output: usize) -> Result<ExecOutput> {
-        let fut = async {
-            let mut ch = self.handle.channel_open_session().await?;
+        let deadline = tokio::time::Instant::now() + timeout;
+        let timed_out = || Error::Timeout(format!("“{}”", short(command)));
+        let mut ch = tokio::time::timeout_at(deadline, self.handle.channel_open_session()).await.map_err(|_| timed_out())??;
+        let run = async {
             ch.exec(true, command.as_bytes().to_vec()).await?;
             if let Some(input) = stdin {
                 ch.data_bytes(input.to_vec()).await?;
-                ch.eof().await?;
             }
+            ch.eof().await?;
             let mut out = ExecOutput::default();
             while let Some(msg) = ch.wait().await {
                 match msg {
@@ -107,7 +111,15 @@ impl Connection {
             out.stderr.truncate(max_output);
             Ok::<_, Error>(out)
         };
-        tokio::time::timeout(timeout, fut).await.map_err(|_| Error::Timeout(format!("“{}”", short(command))))?
+        let res = tokio::time::timeout_at(deadline, run).await;
+        match res {
+            Ok(r) => r,
+            Err(_) => {
+                // A plain russh channel stays open when dropped: close it on the server.
+                let _ = tokio::time::timeout(Duration::from_secs(2), ch.close()).await;
+                Err(timed_out())
+            }
+        }
     }
 
     /// Runs a POSIX sh command whatever the user's login shell is (fish, tcsh…).
@@ -158,12 +170,26 @@ pub struct Client {
     remote_forwards: Arc<Mutex<HashMap<u32, RemoteTarget>>>,
     agent_forwarding: bool,
     label: String,
+    /// Set when the key exchange reached the host key check (the user may be prompted).
+    reached_host_key: Arc<AtomicBool>,
+    /// An agent-use question is on screen for this connection.
+    agent_prompt_open: Arc<AtomicBool>,
+}
+
+/// Clears a flag when dropped (the agent prompt is answered, or its task ends otherwise).
+struct ClearOnDrop(Arc<AtomicBool>);
+
+impl Drop for ClearOnDrop {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 impl client::Handler for Client {
     type Error = Error;
 
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> std::result::Result<bool, Self::Error> {
+        self.reached_host_key.store(true, Ordering::Relaxed);
         let Some(core) = self.core.upgrade() else { return Ok(false) };
         let pk = match key {
             PublicKeyOrCertificate::PublicKey { key, .. } => key.clone(),
@@ -230,20 +256,32 @@ impl client::Handler for Client {
         }
         let Some(core) = self.core.upgrade() else { return Ok(()) };
         let Ok(sock) = std::env::var("SSH_AUTH_SOCK") else { return Ok(()) };
-        // Every use is confirmed: a forwarded agent lets the server sign with your keys.
-        let label = self.label.clone();
-        let allowed = crate::prompts::confirm(
-            &core,
-            "Allow agent use?",
-            &format!("{label} wants to use your SSH agent to log in somewhere else. Only allow this if you started that login."),
-            "Allow once",
-        )
-        .await;
-        if !allowed {
+        // One question at a time: a server must not be able to stack prompts. Requests
+        // while one is open are refused (dropping the handle rejects the channel).
+        if self.agent_prompt_open.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
-        reply.accept().await;
+        let open = ClearOnDrop(self.agent_prompt_open.clone());
+        let label = self.label.clone();
+        // Every use is confirmed: a forwarded agent lets the server sign with your keys.
+        // The question is asked from a task of its own: this handler must return at once,
+        // or the whole connection (terminals, transfers) freezes until the user answers.
         tokio::spawn(async move {
+            let allowed = crate::prompts::confirm(
+                &core,
+                "Allow agent use?",
+                &format!("{label} wants to use your SSH agent to log in somewhere else. Only allow this if you started that login."),
+                "Allow once",
+            )
+            .await;
+            drop(open);
+            drop(core);
+            if !allowed {
+                // dropping the handle rejects the channel
+                drop(reply);
+                return;
+            }
+            reply.accept().await;
             if let Ok(agent) = tokio::net::UnixStream::connect(sock).await {
                 let mut a = agent;
                 let mut c = channel.into_stream();
@@ -263,17 +301,44 @@ fn split_openssh(pk: &PublicKey) -> (String, String) {
     (it.next().unwrap_or_default().to_string(), it.next().unwrap_or_default().to_string())
 }
 
+/// What the saved keys say about the key a server just presented.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum KeyCheck {
+    /// This exact key is trusted.
+    Trusted,
+    /// Nothing is known about this host.
+    New,
+    /// The host is known, but only with other key types (servers have one key per
+    /// algorithm, and which one is used depends on negotiation): treated like a first
+    /// connection, not like a changed key.
+    NewKeyType,
+    /// A different key of the same type was trusted before.
+    Changed { algorithm: String, fingerprint: String, added_at: Option<i64> },
+}
+
+/// Compares per key type: only a different key of the *same* algorithm is a change.
+/// Entries without an algorithm (older data) count as the same type, to stay strict.
+pub(crate) fn check_saved_keys(saved: &[KnownHost], algorithm: &str, fingerprint: &str) -> KeyCheck {
+    if saved.iter().any(|k| k.fingerprint == fingerprint) {
+        return KeyCheck::Trusted;
+    }
+    if let Some(k) = saved.iter().find(|k| k.algorithm == algorithm || k.algorithm.is_empty()) {
+        return KeyCheck::Changed { algorithm: k.algorithm.clone(), fingerprint: k.fingerprint.clone(), added_at: Some(k.added_at) };
+    }
+    if saved.is_empty() { KeyCheck::New } else { KeyCheck::NewKeyType }
+}
+
 /// Strict trust-on-first-use. A changed key never connects silently.
 pub(crate) async fn verify_host_key(core: &Arc<Core>, host_id: Option<&str>, host: &str, port: u16, pk: &PublicKey) -> Result<bool> {
     let fp = pk.fingerprint(HashAlg::Sha256).to_string();
     let (alg, b64) = split_openssh(pk);
     let saved: Vec<KnownHost> = core.read(|d| d.known_hosts.iter().filter(|k| k.host == host && k.port == port).cloned().collect())?;
-    if saved.iter().any(|k| k.fingerprint == fp) {
+    let mut check = check_saved_keys(&saved, &alg, &fp);
+    if check == KeyCheck::Trusted {
         return Ok(true);
     }
 
     // ~/.ssh/known_hosts (read only)
-    let mut file_mismatch: Option<(String, String)> = None;
     let path = crate::paths::home_dir().join(".ssh/known_hosts");
     if let Ok(text) = std::fs::read_to_string(&path) {
         let entries = sshconfig::parse_known_hosts(&text);
@@ -286,14 +351,28 @@ pub(crate) async fn verify_host_key(core: &Arc<Core>, host_id: Option<&str>, hos
             learn(core, host, port, &alg, &fp, &b64, "known_hosts")?;
             return Ok(true);
         }
-        if let Some(e) = plain.first()
-            && let Ok(old) = russh::keys::parse_public_key_base64(&e.key_b64)
-        {
-            file_mismatch = Some((e.algorithm.clone(), old.fingerprint(HashAlg::Sha256).to_string()));
+        if matches!(check, KeyCheck::New | KeyCheck::NewKeyType) {
+            if let Some(e) = plain.iter().find(|e| e.algorithm == alg)
+                && let Ok(old) = russh::keys::parse_public_key_base64(&e.key_b64)
+            {
+                check = KeyCheck::Changed { algorithm: e.algorithm.clone(), fingerprint: old.fingerprint(HashAlg::Sha256).to_string(), added_at: None };
+            } else if !plain.is_empty() {
+                check = KeyCheck::NewKeyType;
+            }
         }
     }
 
-    let changed = saved.first().map(|k| (k.algorithm.clone(), k.fingerprint.clone(), Some(k.added_at))).or(file_mismatch.map(|(a, f)| (a, f, None)));
+    let changed = match &check {
+        KeyCheck::Changed { algorithm, fingerprint, added_at } => Some((algorithm.clone(), fingerprint.clone(), *added_at)),
+        _ => None,
+    };
+    // The server didn't offer any key type we trust (they are preferred in the key
+    // exchange): show what is trusted, since this can also be an attacker avoiding them.
+    let known: Vec<KnownKey> = if check == KeyCheck::NewKeyType {
+        trusted_keys(core, host, port).into_iter().map(|(algorithm, fingerprint)| KnownKey { algorithm, fingerprint }).collect()
+    } else {
+        Vec::new()
+    };
     let prompt = HostKeyPrompt {
         prompt_id: String::new(),
         host_id: host_id.map(String::from),
@@ -302,17 +381,27 @@ pub(crate) async fn verify_host_key(core: &Arc<Core>, host_id: Option<&str>, hos
         algorithm: alg.clone(),
         fingerprint: fp.clone(),
         randomart: keys::randomart(&format!("{alg} {b64}")),
-        kind: if changed.is_some() { "changed".into() } else { "new".into() },
+        kind: match check {
+            KeyCheck::Changed { .. } => "changed".into(),
+            KeyCheck::NewKeyType => "newType".into(),
+            _ => "new".into(),
+        },
         saved_algorithm: changed.as_ref().map(|c| c.0.clone()),
         saved_fingerprint: changed.as_ref().map(|c| c.1.clone()),
         saved_at: changed.as_ref().and_then(|c| c.2),
+        known,
     };
     let is_changed = changed.is_some();
     let decision = core.prompts.ask_host_key(core.sink.as_ref(), prompt).await;
     match (decision, is_changed) {
-        (HostKeyDecision::Trust, false) | (HostKeyDecision::Replace, _) => {
+        (HostKeyDecision::Trust, false) => {
+            // Keys of other types stay trusted next to the new one.
+            learn(core, host, port, &alg, &fp, &b64, "watermelon")?;
+            Ok(true)
+        }
+        (HostKeyDecision::Replace, _) => {
             core.mutate(|d| {
-                d.known_hosts.retain(|k| !(k.host == host && k.port == port));
+                d.known_hosts.retain(|k| !(k.host == host && k.port == port && (k.algorithm == alg || k.algorithm.is_empty())));
                 Ok(())
             })?;
             learn(core, host, port, &alg, &fp, &b64, "watermelon")?;
@@ -338,6 +427,35 @@ fn learn(core: &Arc<Core>, host: &str, port: u16, alg: &str, fp: &str, b64: &str
         });
         Ok(())
     })
+}
+
+/// The keys trusted for host:port, as (algorithm, fingerprint): the vault's, then plain
+/// entries of ~/.ssh/known_hosts.
+pub(crate) fn trusted_keys(core: &Core, host: &str, port: u16) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = core
+        .read(|d| d.known_hosts.iter().filter(|k| k.host == host && k.port == port).map(|k| (k.algorithm.clone(), k.fingerprint.clone())).collect())
+        .unwrap_or_default();
+    if let Ok(text) = std::fs::read_to_string(crate::paths::home_dir().join(".ssh/known_hosts")) {
+        let entries = sshconfig::parse_known_hosts(&text);
+        for e in sshconfig::known_hosts_lookup(&entries, host, port).iter().filter(|e| e.marker.is_none()) {
+            if let Ok(pk) = russh::keys::parse_public_key_base64(&e.key_b64) {
+                let fp = pk.fingerprint(HashAlg::Sha256).to_string();
+                if !out.iter().any(|(_, f)| *f == fp) {
+                    out.push((e.algorithm.clone(), fp));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Puts the host key types already trusted for the host first (as OpenSSH does): a
+/// server that also has a key of a preferred type then keeps using the trusted one, and
+/// a man in the middle can't dodge the "changed key" check by offering a type we've
+/// never seen for that host. The rest keep their default order.
+fn prefer_trusted(keys: &mut [Algorithm], trusted: &[String]) {
+    let is_trusted = |a: &Algorithm| trusted.iter().any(|t| t == a.as_str() || (t == "ssh-rsa" && matches!(a, Algorithm::Rsa { .. })));
+    keys.sort_by_key(|a| !is_trusted(a));
 }
 
 // ------------------------------------------------------------------ config
@@ -367,6 +485,8 @@ pub(crate) fn client_config(core: &Core, host: &Host) -> client::Config {
     if legacy {
         keys.push(Algorithm::Rsa { hash: None });
     }
+    let trusted: Vec<String> = trusted_keys(core, &host.address, host.port).into_iter().map(|(a, _)| a).collect();
+    prefer_trusted(&mut keys, &trusted);
     let compression = if host.compression { vec![compression::ZLIB, compression::ZLIB_LEGACY, compression::NONE] } else { vec![compression::NONE] };
     let ciphers = vec![cipher::CHACHA20_POLY1305, cipher::AES_256_GCM, cipher::AES_256_CTR, cipher::AES_192_CTR, cipher::AES_128_CTR];
     client::Config {
@@ -393,6 +513,9 @@ pub(crate) fn client_config(core: &Core, host: &Host) -> client::Config {
 pub struct Manager {
     conns: tokio::sync::Mutex<HashMap<Id, Arc<Connection>>>,
     locks: Mutex<HashMap<Id, Arc<tokio::sync::Mutex<()>>>>,
+    /// Bumped when the user disconnects a host (`close`), so terminals don't reconnect it.
+    closed: Mutex<HashMap<Id, u64>>,
+    closed_all: AtomicU64,
 }
 
 impl Manager {
@@ -400,30 +523,48 @@ impl Manager {
         self.locks.lock().unwrap().entry(host_id.to_string()).or_default().clone()
     }
 
+    /// Changes whenever the user closes this host's connection (or all connections).
+    /// Terminals remember it when they open and stop reconnecting once it changed.
+    pub fn close_generation(&self, host_id: &str) -> u64 {
+        self.closed_all.load(Ordering::Relaxed) + self.closed.lock().unwrap().get(host_id).copied().unwrap_or(0)
+    }
+
     /// The live connection to a host, connecting (and authenticating) if needed.
     /// Boxed so the jump-host and tunnel paths (which call back into `get`) type-check.
     pub fn get<'a>(&'a self, core: &'a Arc<Core>, host_id: &'a str) -> futures::future::BoxFuture<'a, Result<Arc<Connection>>> {
+        self.get_via(core, host_id, Vec::new())
+    }
+
+    /// `visiting`: the hosts whose connection is waiting for this one (jump chains). A host
+    /// already in it means the jump hosts loop, which would otherwise deadlock on the
+    /// per-host lock.
+    fn get_via<'a>(&'a self, core: &'a Arc<Core>, host_id: &'a str, visiting: Vec<Id>) -> futures::future::BoxFuture<'a, Result<Arc<Connection>>> {
         Box::pin(async move {
-        let lock = self.lock_for(host_id);
-        let _g = lock.lock().await;
-        if let Some(c) = self.conns.lock().await.get(host_id).cloned()
-            && !c.is_closed()
-        {
-            return Ok(c);
-        }
-        let conn = connect(core, host_id, true).await;
-        match conn {
-            Ok(c) => {
-                self.conns.lock().await.insert(host_id.to_string(), c.clone());
-                let (core2, id2) = (core.clone(), host_id.to_string());
-                tokio::spawn(async move { after_connect(core2, id2).await });
-                Ok(c)
+            if visiting.iter().any(|v| v == host_id) {
+                return Err(jump_loop_error(core, &visiting, host_id));
             }
-            Err(e) => {
-                core.emit(Event::ConnectionState { host_id: host_id.to_string(), state: ConnState::Failed, message: Some(e.to_string()) });
-                Err(e)
+            let lock = self.lock_for(host_id);
+            let _g = lock.lock().await;
+            if let Some(c) = self.conns.lock().await.get(host_id).cloned()
+                && !c.is_closed()
+            {
+                return Ok(c);
             }
-        }
+            let mut visiting = visiting;
+            visiting.push(host_id.to_string());
+            let conn = connect(core, host_id, true, visiting).await;
+            match conn {
+                Ok(c) => {
+                    self.conns.lock().await.insert(host_id.to_string(), c.clone());
+                    let (core2, id2) = (core.clone(), host_id.to_string());
+                    tokio::spawn(async move { after_connect(core2, id2).await });
+                    Ok(c)
+                }
+                Err(e) => {
+                    core.emit(Event::ConnectionState { host_id: host_id.to_string(), state: ConnState::Failed, message: Some(e.to_string()) });
+                    Err(e)
+                }
+            }
         })
     }
 
@@ -431,7 +572,21 @@ impl Manager {
         self.conns.lock().await.get(host_id).filter(|c| !c.is_closed()).cloned()
     }
 
+    /// Closes the connection because the user asked: terminals on it end instead of
+    /// reconnecting, dropped remote tunnels don't come back, and the same goes for hosts
+    /// reached through it (otherwise their reconnects would bring this one back).
     pub async fn close(&self, core: &Core, host_id: &str) {
+        let mut hosts = vec![host_id.to_string()];
+        hosts.extend(core.read(|d| crate::core::jump_dependents(d, host_id)).unwrap_or_default());
+        {
+            let mut g = self.closed.lock().unwrap();
+            for h in &hosts {
+                *g.entry(h.clone()).or_default() += 1;
+            }
+        }
+        for h in &hosts {
+            core.tunnels.forget_host(h);
+        }
         if let Some(c) = self.conns.lock().await.remove(host_id) {
             c.disconnect().await;
         }
@@ -439,6 +594,7 @@ impl Manager {
     }
 
     pub async fn close_all(&self) {
+        self.closed_all.fetch_add(1, Ordering::Relaxed);
         let all: Vec<_> = self.conns.lock().await.drain().map(|(_, c)| c).collect();
         for c in all {
             c.disconnect().await;
@@ -472,13 +628,22 @@ async fn after_connect(core: Arc<Core>, host_id: Id) {
     core.tunnels.autostart(&core, &host_id).await;
 }
 
+/// "Jump hosts form a loop: A → B → A"
+fn jump_loop_error(core: &Core, visiting: &[Id], again: &str) -> Error {
+    let label = |id: &str| core.host(id).map(|h| h.label).unwrap_or_else(|_| id.to_string());
+    let start = visiting.iter().position(|v| v == again).unwrap_or(0);
+    let mut names: Vec<String> = visiting[start..].iter().map(|id| label(id)).collect();
+    names.push(label(again));
+    Error::Invalid(format!("Jump hosts form a loop: {}", names.join(" → ")))
+}
+
 /// Connects to a host, through its jump chain when it has one.
-pub(crate) async fn connect(core: &Arc<Core>, host_id: &str, announce: bool) -> Result<Arc<Connection>> {
+pub(crate) async fn connect(core: &Arc<Core>, host_id: &str, announce: bool, visiting: Vec<Id>) -> Result<Arc<Connection>> {
     let r = core.resolve(host_id)?;
     if announce {
         core.emit(Event::ConnectionState { host_id: host_id.to_string(), state: ConnState::Connecting, message: None });
     }
-    let conn = connect_resolved(core, &r).await?;
+    let conn = connect_chain(core, &r, announce, visiting).await?;
     if announce {
         core.emit(Event::ConnectionState { host_id: host_id.to_string(), state: ConnState::Connected, message: None });
     }
@@ -486,37 +651,52 @@ pub(crate) async fn connect(core: &Arc<Core>, host_id: &str, announce: bool) -> 
 }
 
 /// Breaks the async recursion get -> connect -> get (jump hosts) with a boxed future.
-fn get_boxed(core: Arc<Core>, id: Id) -> futures::future::BoxFuture<'static, Result<Arc<Connection>>> {
-    Box::pin(async move { core.ssh.get(&core, &id).await })
+fn get_boxed(core: Arc<Core>, id: Id, visiting: Vec<Id>) -> futures::future::BoxFuture<'static, Result<Arc<Connection>>> {
+    Box::pin(async move { core.ssh.get_via(&core, &id, visiting).await })
 }
 
 /// An unpooled connection for already-resolved settings (tests, key rotation checks).
 pub(crate) async fn connect_resolved(core: &Arc<Core>, r: &ResolvedHost) -> Result<Arc<Connection>> {
+    connect_chain(core, r, false, vec![r.host.id.clone()]).await
+}
+
+/// `visiting` holds this host and the ones waiting for it.
+async fn connect_chain(core: &Arc<Core>, r: &ResolvedHost, announce: bool, visiting: Vec<Id>) -> Result<Arc<Connection>> {
     // The first hop is a normal (pooled) connection; the rest are tunneled through it.
     let mut via: Vec<Arc<Connection>> = Vec::new();
     if let Some((first, rest)) = r.jump_chain.split_first() {
-        if first == &r.host.id {
-            return Err(Error::Invalid("a host can't jump through itself".into()));
+        let mut seen = visiting;
+        if !seen.iter().any(|v| v == &r.host.id) {
+            seen.push(r.host.id.clone());
         }
-        let mut cur = get_boxed(core.clone(), first.clone()).await?;
+        if seen.iter().any(|v| v == first) {
+            return Err(jump_loop_error(core, &seen, first));
+        }
+        let mut cur = get_boxed(core.clone(), first.clone(), seen.clone()).await?;
+        seen.push(first.clone());
         via.push(cur.clone());
         for hop in rest {
+            if seen.iter().any(|v| v == hop) {
+                return Err(jump_loop_error(core, &seen, hop));
+            }
+            seen.push(hop.clone());
             let hr = core.resolve(hop)?;
-            cur = Box::pin(connect_over(core, Some(cur.clone()), &hr, via.clone())).await?;
+            cur = Box::pin(connect_over(core, Some(cur.clone()), &hr, via.clone(), false)).await?;
             via.push(cur.clone());
         }
     }
     let last = via.last().cloned();
-    connect_over(core, last, r, via).await
+    connect_over(core, last, r, via, announce).await
 }
 
-async fn connect_over(core: &Arc<Core>, through: Option<Arc<Connection>>, r: &ResolvedHost, via: Vec<Arc<Connection>>) -> Result<Arc<Connection>> {
+async fn connect_over(core: &Arc<Core>, through: Option<Arc<Connection>>, r: &ResolvedHost, via: Vec<Arc<Connection>>, announce: bool) -> Result<Arc<Connection>> {
     let host = &r.host;
     let config = Arc::new(client_config(core, host));
     let names = Arc::new(Mutex::new(None));
     let fingerprint = Arc::new(Mutex::new(None));
     let hostkey_error = Arc::new(Mutex::new(None));
     let remote_forwards = Arc::new(Mutex::new(HashMap::new()));
+    let reached_host_key = Arc::new(AtomicBool::new(false));
     let handler = Client {
         core: Arc::downgrade(core),
         host_id: Some(host.id.clone()),
@@ -528,21 +708,47 @@ async fn connect_over(core: &Arc<Core>, through: Option<Arc<Connection>>, r: &Re
         remote_forwards: remote_forwards.clone(),
         agent_forwarding: host.agent_forwarding,
         label: host.label.clone(),
+        reached_host_key: reached_host_key.clone(),
+        agent_prompt_open: Arc::new(AtomicBool::new(false)),
     };
     let started = Instant::now();
     let attempt = async {
         match &through {
-            None => client::connect(config.clone(), (host.address.as_str(), host.port), handler).await,
+            None => {
+                let sock = match tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::TcpStream::connect((host.address.as_str(), host.port))).await {
+                    Err(_) => return Err(Error::Timeout(format!("connecting to {}:{}", host.address, host.port))),
+                    Ok(Err(io)) => return Err(Error::Connection(format!("{}:{} — {io}", host.address, host.port))),
+                    Ok(Ok(s)) => s,
+                };
+                let _ = sock.set_nodelay(true);
+                client::connect_stream(config.clone(), sock, handler).await
+            }
             Some(jump) => {
-                let ch = jump.handle.channel_open_direct_tcpip(host.address.clone(), host.port as u32, "127.0.0.1", 0).await.map_err(Error::from)?;
+                let open = jump.handle.channel_open_direct_tcpip(host.address.clone(), host.port as u32, "127.0.0.1", 0);
+                let ch = match tokio::time::timeout(CONNECT_TIMEOUT, open).await {
+                    Err(_) => return Err(Error::Timeout(format!("reaching {}:{} through {}", host.address, host.port, jump.label))),
+                    Ok(Err(e)) => return Err(Error::Connection(format!("{} could not reach {}:{} ({e})", jump.label, host.address, host.port))),
+                    Ok(Ok(ch)) => ch,
+                };
                 client::connect_stream(config.clone(), ch.into_stream(), handler).await
             }
         }
     };
-    // The host-key prompt can take a while, so only the TCP/KEX part is bounded tightly.
-    let handle = match tokio::time::timeout(CONNECT_TIMEOUT + AUTH_TIMEOUT, attempt).await {
-        Err(_) => return Err(Error::Timeout(format!("connecting to {}:{}", host.address, host.port))),
-        Ok(Err(e)) => {
+    // TCP (or the tunnel) and the key exchange are bounded tightly; once the host key is
+    // being checked the user may be reading a prompt, so that part gets much longer.
+    let watchdog = async {
+        tokio::time::sleep(CONNECT_TIMEOUT * 2).await;
+        if reached_host_key.load(Ordering::Relaxed) {
+            tokio::time::sleep(AUTH_TIMEOUT).await;
+        }
+    };
+    let attempt = tokio::select! {
+        r = attempt => Some(r),
+        _ = watchdog => None,
+    };
+    let handle = match attempt {
+        None => return Err(Error::Timeout(format!("connecting to {}:{}", host.address, host.port))),
+        Some(Err(e)) => {
             if let Some(msg) = hostkey_error.lock().unwrap().clone() {
                 return Err(Error::HostKey(msg));
             }
@@ -552,10 +758,12 @@ async fn connect_over(core: &Arc<Core>, through: Option<Arc<Connection>>, r: &Re
                 other => other,
             });
         }
-        Ok(Ok(h)) => h,
+        Some(Ok(h)) => h,
     };
     let latency = started.elapsed();
-    core.emit(Event::ConnectionState { host_id: host.id.clone(), state: ConnState::Authenticating, message: None });
+    if announce {
+        core.emit(Event::ConnectionState { host_id: host.id.clone(), state: ConnState::Authenticating, message: None });
+    }
     let mut handle = handle;
     tokio::time::timeout(AUTH_TIMEOUT, authenticate(core, &mut handle, r))
         .await
@@ -608,19 +816,27 @@ async fn authenticate(core: &Arc<Core>, handle: &mut client::Handle<Client>, r: 
         AuthResult::Failure { remaining_methods, .. } => Some(remaining_methods),
     };
     let mut tried = Vec::new();
+    // Methods that couldn't even be tried, for the final error.
+    let mut skipped: Vec<String> = Vec::new();
 
-    // 1. A key from the vault.
+    // 1. A key from the vault. A key that is gone (deleted, not synced to this device) or
+    // can't be unlocked doesn't end the login: the other methods still get their turn.
     if let Some(kid) = &r.key_id
         && allows(&methods, MethodKind::PublicKey)
     {
-        tried.push("key");
-        let key = load_key(core, kid).await?;
-        let hash = handle.best_supported_rsa_hash().await?.flatten();
-        let res = handle.authenticate_publickey(user.clone(), PrivateKeyWithHashAlg::new(key, hash)).await?;
-        if res.success() {
-            return Ok(());
+        match load_key(core, kid).await {
+            Ok(key) => {
+                tried.push("key");
+                let hash = handle.best_supported_rsa_hash().await?.flatten();
+                let res = handle.authenticate_publickey(user.clone(), PrivateKeyWithHashAlg::new(key, hash)).await?;
+                if res.success() {
+                    return Ok(());
+                }
+                methods = remaining(&res);
+            }
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Err(e) => skipped.push(format!("the vault key was skipped: {e}")),
         }
-        methods = remaining(&res);
     }
 
     // 2. The system agent.
@@ -725,10 +941,11 @@ async fn authenticate(core: &Arc<Core>, handle: &mut client::Handle<Client>, r: 
     }
 
     let offered = methods.map(|m| m.iter().map(|k| format!("{k:?}").to_lowercase()).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+    let notes = if skipped.is_empty() { String::new() } else { format!("; {}", skipped.join("; ")) };
     Err(Error::Auth(if tried.is_empty() {
-        format!("no usable method (the server offers: {offered})")
+        format!("no usable method (the server offers: {offered}){notes}")
     } else {
-        format!("the server rejected {} (it offers: {offered})", tried.join(", "))
+        format!("the server rejected {} (it offers: {offered}){notes}", tried.join(", "))
     }))
 }
 
@@ -775,7 +992,10 @@ pub(crate) async fn load_key(core: &Arc<Core>, key_id: &str) -> Result<Arc<Priva
         };
         let Some(ans) = core.prompts.ask_auth(core.sink.as_ref(), prompt).await else { return Err(Error::Cancelled) };
         let pass = ans.answers.first().cloned().unwrap_or_default();
-        match keys::decode(&pem, Some(&pass)) {
+        // The passphrase KDF is deliberately slow: keep it off the async workers.
+        let pem2 = pem.clone();
+        let decoded = tokio::task::spawn_blocking(move || keys::decode(&pem2, Some(&pass))).await.map_err(|e| Error::Other(e.to_string()))?;
+        match decoded {
             Ok(k) => {
                 let k = Arc::new(k);
                 core.cache_key(key_id, k.clone());
@@ -785,4 +1005,58 @@ pub(crate) async fn load_key(core: &Arc<Core>, key_id: &str) -> Result<Arc<Priva
         }
     }
     Err(Error::Auth(format!("could not unlock key “{}”", rec.name)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn known(alg: &str, fp: &str) -> KnownHost {
+        KnownHost { host: "web".into(), port: 22, algorithm: alg.into(), fingerprint: fp.into(), added_at: 7, ..Default::default() }
+    }
+
+    #[test]
+    fn trusted_key_types_come_first() {
+        let default = || {
+            vec![
+                Algorithm::Ed25519,
+                Algorithm::Ecdsa { curve: russh::keys::EcdsaCurve::NistP256 },
+                Algorithm::Rsa { hash: Some(HashAlg::Sha512) },
+                Algorithm::Rsa { hash: Some(HashAlg::Sha256) },
+            ]
+        };
+        let mut keys = default();
+        prefer_trusted(&mut keys, &["ecdsa-sha2-nistp256".into()]);
+        assert_eq!(keys[0], Algorithm::Ecdsa { curve: russh::keys::EcdsaCurve::NistP256 });
+        assert_eq!(keys[1], Algorithm::Ed25519, "the rest keep their order");
+        let mut keys = default();
+        prefer_trusted(&mut keys, &["ssh-rsa".into()]);
+        assert!(matches!(keys[0], Algorithm::Rsa { hash: Some(HashAlg::Sha512) }) && matches!(keys[1], Algorithm::Rsa { .. }));
+        let mut keys = default();
+        prefer_trusted(&mut keys, &[]);
+        assert_eq!(keys, default());
+    }
+
+    #[test]
+    fn host_keys_are_compared_per_algorithm() {
+        let saved = vec![known("ecdsa-sha2-nistp256", "SHA256:ec")];
+        assert_eq!(check_saved_keys(&saved, "ecdsa-sha2-nistp256", "SHA256:ec"), KeyCheck::Trusted);
+        // Another key type for a known host is not a change: it's like a first connection.
+        assert_eq!(check_saved_keys(&saved, "ssh-ed25519", "SHA256:ed"), KeyCheck::NewKeyType);
+        // A different key of the same type is.
+        assert_eq!(
+            check_saved_keys(&saved, "ecdsa-sha2-nistp256", "SHA256:other"),
+            KeyCheck::Changed { algorithm: "ecdsa-sha2-nistp256".into(), fingerprint: "SHA256:ec".into(), added_at: Some(7) }
+        );
+        assert_eq!(check_saved_keys(&[], "ssh-ed25519", "SHA256:ed"), KeyCheck::New);
+
+        // With both types saved, each one is trusted on its own.
+        let both = vec![known("ecdsa-sha2-nistp256", "SHA256:ec"), known("ssh-ed25519", "SHA256:ed")];
+        assert_eq!(check_saved_keys(&both, "ssh-ed25519", "SHA256:ed"), KeyCheck::Trusted);
+        assert!(matches!(check_saved_keys(&both, "ssh-ed25519", "SHA256:new"), KeyCheck::Changed { algorithm, .. } if algorithm == "ssh-ed25519"));
+
+        // Entries without an algorithm stay strict.
+        let legacy = vec![known("", "SHA256:old")];
+        assert!(matches!(check_saved_keys(&legacy, "ssh-ed25519", "SHA256:ed"), KeyCheck::Changed { .. }));
+    }
 }

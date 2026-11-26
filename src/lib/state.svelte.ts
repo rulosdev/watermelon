@@ -20,6 +20,8 @@ export interface Tab {
   shell?: string | null;
   /** terminal: SFTP companion pane open */
   companion?: boolean;
+  /** terminal: a second terminal beside the first (its own session) */
+  split?: boolean;
   /** terminal: the shell's current folder, as last reported (not saved with the session) */
   cwd?: string | null;
   /** grid: host ids or "local" */
@@ -37,7 +39,7 @@ const SESSION_KEY = 'wm.session.v1';
 
 /** The parts of a tab worth restoring (never session ids or commands). */
 function persistable(t: Tab) {
-  return { kind: t.kind, title: t.title, hostId: t.hostId ?? null, section: t.section, path: t.path ?? null, companion: !!t.companion, members: t.members, shell: t.shell ?? null, statsHost: t.statsHost ?? null };
+  return { kind: t.kind, title: t.title.replace(/^● /, ''), hostId: t.hostId ?? null, section: t.section, path: t.path ?? null, companion: !!t.companion, split: !!t.split, members: t.members, shell: t.shell ?? null, statsHost: t.statsHost ?? null };
 }
 
 export interface Toast {
@@ -128,6 +130,14 @@ class Store {
   paletteOpen = $state(false);
   /** The setup screen is mid-way: keep it up even while app state and settings reload. */
   setupRunning = $state(false);
+  /** Bumped whenever colors change (accent, dark/light, OS theme), for canvases that
+   *  paint their own colors (terminals, the editor). */
+  themeVersion = $state(0);
+  /** Terminal sessions that ended, by session id (tabs and broadcast panes alike). */
+  exitedSessions = $state<Record<string, true>>({});
+  /** Terminal sessions being logged to a file: session id → path. */
+  terminalLogs = $state<Record<string, string>>({});
+  private settingsQueue: Promise<void> = Promise.resolve();
   hostEditor = $state<{ host: T.Host; isNew: boolean } | null>(null);
   menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   askDialog = $state<(AskOptions & { resolve: (v: string | null) => void }) | null>(null);
@@ -240,6 +250,9 @@ class Store {
     this.applyTheme();
     await this.loadAll();
     this.restoreSession();
+    const held = this.lockedToasts;
+    this.lockedToasts = [];
+    for (const t of held) this.toast(t.kind, t.title, t.body, t.action);
   }
 
   // ------------------------------------------------------------ theme & settings
@@ -261,6 +274,7 @@ class Store {
     root.classList.toggle('light', light);
     const reduced = s.motion === 'reduced' || ((s.motion ?? 'system') === 'system' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     root.dataset.motion = reduced ? 'reduced' : 'full';
+    this.themeVersion++;
   }
 
   async saveSettings(next: T.Settings): Promise<void> {
@@ -272,11 +286,17 @@ class Store {
     }
   }
 
-  async patchSettings(patch: (s: T.Settings) => void): Promise<void> {
-    if (!this.settings) return;
-    const copy: T.Settings = JSON.parse(JSON.stringify(this.settings));
-    patch(copy);
-    await this.saveSettings(copy);
+  /** Patches run one after another, each on the latest saved settings, so two quick
+   *  changes can't overwrite each other. */
+  patchSettings(patch: (s: T.Settings) => void): Promise<void> {
+    const run = async () => {
+      if (!this.settings) return;
+      const copy: T.Settings = JSON.parse(JSON.stringify(this.settings));
+      patch(copy);
+      await this.saveSettings(copy);
+    };
+    this.settingsQueue = this.settingsQueue.then(run, run);
+    return this.settingsQueue;
   }
 
   // ------------------------------------------------------------ events
@@ -341,10 +361,15 @@ class Store {
         break;
       }
       case 'terminalExit':
+        this.exitedSessions[e.sessionId] = true;
         for (const t of this.tabs) if (t.sessionId === e.sessionId) t.exited = true;
         break;
       case 'terminalState':
         this.termState[e.sessionId] = e.state;
+        break;
+      case 'terminalLog':
+        if (e.path) this.terminalLogs[e.sessionId] = e.path;
+        else delete this.terminalLogs[e.sessionId];
         break;
       case 'agentSessions': {
         const before = new Map(this.agents.map((a) => [a.sessionId, a.state]));
@@ -372,16 +397,21 @@ class Store {
     }
   }
 
+  /** The app stays mounted under the lock screen (sessions and unsaved edits survive);
+   *  only data from the vault and floating UI go away. The host editor draft is kept. */
   onLocked(): void {
     if (this.app) this.app = { ...this.app, unlocked: false };
     this.setupRunning = false;
     this.library = { hosts: [], folders: [], identities: [], savedPasswords: [] };
     this.keys = [];
     this.snippets = [];
-    this.hostEditor = null;
     this.paletteOpen = false;
+    this.menu = null;
+    this.askDialog?.resolve(null);
+    this.askDialog = null;
     this.hostKeyPrompts = [];
     this.choicePrompts = [];
+    this.authPending = [];
   }
 
   async lock(): Promise<void> {
@@ -391,10 +421,39 @@ class Store {
 
   // ------------------------------------------------------------ toasts & menus
 
+  /** Toasts raised while the vault is locked (by sessions still running underneath) wait
+   *  until it's unlocked: they can name hosts and commands. */
+  private lockedToasts: Omit<Toast, 'id'>[] = [];
+
   toast(kind: Toast['kind'], title: string, body?: string, action?: Toast['action']): void {
+    if (!this.unlocked && this.app?.vaultExists && this.booted) {
+      this.lockedToasts = [...this.lockedToasts.slice(-4), { kind, title, body, action }];
+      return;
+    }
     const id = ++toastSeq;
     this.toasts = [...this.toasts, { id, kind, title, body, action }];
     setTimeout(() => this.dismissToast(id), kind === 'error' ? 9000 : 5000);
+  }
+
+  /** Lock-screen messages (profiles, start over) are shown right away. */
+  toastNow(kind: Toast['kind'], title: string, body?: string): void {
+    const id = ++toastSeq;
+    this.toasts = [...this.toasts, { id, kind, title, body }];
+    setTimeout(() => this.dismissToast(id), kind === 'error' ? 9000 : 5000);
+  }
+
+  /** Forgets the open workspace (tabs, drafts) — after "start over", the next vault must
+   *  not see anything from the old one. */
+  resetWorkspace(): void {
+    for (const t of this.tabs) if (t.sessionId) api.terminalClose(t.sessionId).catch(() => {});
+    this.tabs = [];
+    this.activeTabId = null;
+    this.closedTabs = [];
+    this.hostEditor = null;
+    this.exitedSessions = {};
+    this.terminalLogs = {};
+    this.lockedToasts = [];
+    localStorage.removeItem(SESSION_KEY);
   }
 
   error(title: string, e: unknown): void {
@@ -467,7 +526,8 @@ class Store {
   /** Opens tabs from a saved layout; terminals wait until they are shown. */
   openLayout(tabs: Omit<Tab, 'id'>[], active = 0): void {
     const ok = tabs.filter((t) => !t.hostId || this.hostById(t.hostId));
-    const created = ok.map((t) => ({ ...t, id: this.newTabId(), deferred: t.kind === 'terminal' || t.kind === 'local' || t.kind === 'grid' }));
+    // nothing connects until its tab is shown (no burst of prompts at launch)
+    const created = ok.map((t) => ({ ...t, id: this.newTabId(), deferred: t.kind !== 'section' }));
     this.tabs = [...this.tabs, ...created];
     const pick = created[Math.min(Math.max(active, 0), created.length - 1)];
     if (pick) this.activate(pick.id);
@@ -489,10 +549,44 @@ class Store {
     return this.tabs[this.tabs.length - 1];
   }
 
+  /** Tabs with unsaved changes show "● " in their title. */
+  isDirty(t: Tab): boolean {
+    return t.title.startsWith('● ');
+  }
+
+  /** Closes tabs, asking once if any has unsaved changes. Every close path uses this. */
+  async requestClose(ids: string[]): Promise<boolean> {
+    const tabs = this.tabs.filter((t) => ids.includes(t.id));
+    const dirty = tabs.filter((t) => this.isDirty(t));
+    if (dirty.length) {
+      const names = dirty.map((t) => t.title.slice(2)).join(', ');
+      const ok = await this.confirm(
+        dirty.length === 1 ? 'Close without saving?' : `Close ${dirty.length} files without saving?`,
+        `${names} ${dirty.length === 1 ? 'has' : 'have'} unsaved changes.`,
+        'Close anyway',
+        true,
+      );
+      if (!ok) return false;
+    }
+    for (const t of tabs) this.closeTab(t.id);
+    return true;
+  }
+
+  /** Recently closed tabs (layout only), newest last, for "Reopen closed tab". */
+  private closedTabs: ReturnType<typeof persistable>[] = [];
+
+  reopenTab(): void {
+    const t = this.closedTabs.pop();
+    if (!t) return;
+    if (t.hostId && !this.hostById(t.hostId)) return this.reopenTab();
+    this.addTab({ ...t, members: t.members ?? undefined } as Omit<Tab, 'id'>);
+  }
+
   closeTab(id: string): void {
     const i = this.tabs.findIndex((t) => t.id === id);
     if (i < 0) return;
     const tab = this.tabs[i];
+    this.closedTabs = [...this.closedTabs.slice(-19), persistable(tab)];
     if (tab.sessionId) api.terminalClose(tab.sessionId).catch(() => {});
     this.tabs = this.tabs.filter((t) => t.id !== id);
     if (this.activeTabId === id) {
@@ -512,9 +606,19 @@ class Store {
     this.addTab({ kind: 'section', section, title: label, ...extra });
   }
 
-  connect(hostId: string, opts: { companion?: boolean } = {}): void {
+  /** Opens a terminal on the host. If one is already open it is brought forward, unless
+   *  `fresh` asks for another session. */
+  connect(hostId: string, opts: { companion?: boolean; fresh?: boolean } = {}): void {
     const h = this.hostById(hostId);
     if (!h) return;
+    if (!opts.fresh) {
+      const open = this.tabs.find((t) => t.kind === 'terminal' && t.hostId === hostId && !t.exited);
+      if (open) {
+        if (opts.companion) open.companion = true;
+        this.activate(open.id);
+        return;
+      }
+    }
     this.addTab({ kind: 'terminal', hostId, title: h.label, companion: opts.companion ?? false });
   }
 
@@ -569,11 +673,14 @@ class Store {
     this.openGrid(peers.map((x) => x.id), folder?.name ?? 'Hosts');
   }
 
+  /** An open host editor is never replaced: its draft would be lost. */
   newHost(partial: Partial<T.Host> = {}): void {
+    if (this.hostEditor) return;
     this.hostEditor = { host: { ...blankHost(this.settings), ...partial }, isNew: true };
   }
 
   editHost(id: string): void {
+    if (this.hostEditor) return;
     const h = this.hostById(id);
     if (h) this.hostEditor = { host: JSON.parse(JSON.stringify(h)), isNew: false };
   }

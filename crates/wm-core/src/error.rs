@@ -32,6 +32,9 @@ pub enum Error {
     UnsafePath(String),
     #[error("Timed out: {0}")]
     Timeout(String),
+    /// The operation only uses an open connection, and there is none.
+    #[error("Not connected to this server")]
+    NotConnected,
     #[error("{0}")]
     Io(#[from] std::io::Error),
     #[error("Data error: {0}")]
@@ -63,6 +66,7 @@ impl Error {
             Error::Sftp(_) => "sftp",
             Error::UnsafePath(_) => "unsafePath",
             Error::Timeout(_) => "timeout",
+            Error::NotConnected => "notConnected",
             Error::Io(_) => "io",
             Error::Serde(_) => "data",
             Error::Ssh(_) => "ssh",

@@ -1,6 +1,6 @@
 <script lang="ts">
   // Saved tunnels (local -L, remote -R, dynamic SOCKS -D) with live status, plus a create/edit form.
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import { api, errorKind, errorMessage, openUrl } from '../lib/api';
   import { fmtBytes, store } from '../lib/state.svelte';
@@ -8,10 +8,10 @@
   import HostsConfirm from './parts/HostsConfirm.svelte';
   import { ENV_BADGE, TUNNEL_LETTER, deepCopy, hostPort, isLoopback, isValidPort, plural, tunnelMapping } from './parts/HostsUtil';
 
-  const blank = (): T.Tunnel => ({
+  const blank = (hostId?: string): T.Tunnel => ({
     id: '',
     name: '',
-    hostId: [...store.library.hosts].filter((h) => !h.archived).sort((a, b) => a.label.localeCompare(b.label))[0]?.id ?? '',
+    hostId: (hostId && store.hostById(hostId) ? hostId : null) ?? [...store.library.hosts].filter((h) => !h.archived).sort((a, b) => a.label.localeCompare(b.label))[0]?.id ?? '',
     kind: 'local',
     bindAddress: '127.0.0.1',
     bindPort: 8080,
@@ -30,6 +30,21 @@
   let publicConfirm = $state<{ tunnel: T.Tunnel; message: string } | null>(null);
   let deleting = $state<T.Tunnel | null>(null);
   let nameEl: HTMLInputElement | undefined = $state();
+  /** The name a preset filled in, so the next preset may replace it but a typed one stays. */
+  let presetName = '';
+  let lastPreset: Preset | null = null;
+
+  type Preset = { label: string; kind: 'local' | 'dynamic'; port: number; bind?: number; hint: string };
+  const PRESETS: Preset[] = [
+    { label: 'PostgreSQL', kind: 'local', port: 5432, hint: 'Database on the server, at localhost:5432 here' },
+    { label: 'MySQL', kind: 'local', port: 3306, hint: 'MySQL or MariaDB on the server' },
+    { label: 'Redis', kind: 'local', port: 6379, hint: 'Redis on the server' },
+    { label: 'MongoDB', kind: 'local', port: 27017, hint: 'MongoDB on the server' },
+    { label: 'HTTP', kind: 'local', port: 80, bind: 8080, hint: 'A web server on port 80, opened here on 8080' },
+    { label: 'HTTP', kind: 'local', port: 8080, hint: 'An app or dashboard on port 8080' },
+    { label: 'Kubernetes API', kind: 'local', port: 6443, hint: 'kubectl through the server; point kubeconfig at https://127.0.0.1:6443' },
+    { label: 'SOCKS', kind: 'dynamic', port: 1080, hint: 'Browse through the server: a SOCKS5 proxy at 127.0.0.1:1080' },
+  ];
 
   const hosts = $derived([...store.library.hosts].filter((h) => !h.archived || h.id === draft.hostId).sort((a, b) => a.label.localeCompare(b.label)));
   const tunnels = $derived([...store.tunnels].sort((a, b) => a.name.localeCompare(b.name)));
@@ -70,13 +85,76 @@
     draft = deepCopy(t);
     original = JSON.stringify(draft);
     error = null;
+    presetName = '';
+    lastPreset = null;
   }
 
-  function newTunnel() {
-    draft = blank();
+  function newTunnel(hostId?: string) {
+    draft = blank(hostId);
     original = JSON.stringify(draft);
     error = null;
+    presetName = '';
+    lastPreset = null;
     setTimeout(() => nameEl?.focus(), 20);
+  }
+
+  async function confirmLeave(): Promise<boolean> {
+    if (!dirty) return true;
+    return store.confirm('Discard changes?', `Your changes to ${draft.name.trim() ? `“${draft.name.trim()}”` : isNew ? 'the new tunnel' : 'this tunnel'} haven't been saved.`, 'Discard', true);
+  }
+
+  async function select(t: T.Tunnel) {
+    if (t.id === draft.id) return;
+    if (await confirmLeave()) edit(t);
+  }
+
+  async function startNew(hostId?: string) {
+    if (await confirmLeave()) newTunnel(hostId);
+  }
+
+  // other pages open this one with { path: 'new' } or { path: 'new:<hostId>' }
+  $effect(() => {
+    const tab = store.tabs.find((t) => t.kind === 'section' && t.section === 'tunnels');
+    const want = tab?.path;
+    if (!tab || !want) return;
+    tab.path = null;
+    if (want === 'new' || want.startsWith('new:')) untrack(() => startNew(want.startsWith('new:') ? want.slice(4) : undefined));
+  });
+
+  /** The preferred local port, or a nearby one when a saved tunnel already listens there. */
+  function freePort(want: number, kind: T.TunnelKind): number {
+    const taken = new Set(store.tunnels.filter((t) => t.id !== draft.id && (t.kind === 'remote') === (kind === 'remote')).map((t) => t.bindPort));
+    if (!taken.has(want)) return want;
+    for (const p of [want + 10000, want + 1, want + 2, want + 3]) if (p <= 65535 && !taken.has(p)) return p;
+    return want;
+  }
+
+  function presetOn(p: Preset): boolean {
+    return p.kind === 'dynamic' ? draft.kind === 'dynamic' && draft.bindPort === 1080 : draft.kind === 'local' && draft.destPort === p.port;
+  }
+
+  function applyPreset(p: Preset) {
+    draft.kind = p.kind;
+    if (p.kind === 'dynamic') {
+      draft.destHost = '';
+      draft.destPort = 0;
+      draft.bindPort = freePort(p.port, 'dynamic');
+    } else {
+      if (!draft.destHost.trim()) draft.destHost = 'localhost';
+      draft.destPort = p.port;
+      draft.bindPort = freePort(p.bind ?? p.port, 'local');
+    }
+    lastPreset = p;
+    renamePreset(true);
+    error = null;
+  }
+
+  /** Keeps a preset-made name in step with the host; a name the user typed is left alone. */
+  function renamePreset(force = false) {
+    const p = lastPreset;
+    if (!p || !(force ? !draft.name.trim() || draft.name === presetName : draft.name === presetName)) return;
+    draft.name = `${p.label}${p.kind === 'dynamic' ? ' proxy' : ''} via ${hostLabel(draft.hostId)}`;
+    presetName = draft.name;
   }
 
   function setKind(k: T.TunnelKind) {
@@ -160,10 +238,16 @@
 
   async function toggleAuto(t: T.Tunnel) {
     try {
-      await api.tunnelSave({ ...deepCopy(t), autoStart: !t.autoStart });
+      // saves the stored tunnel with only the switch changed
+      const saved = await api.tunnelSave({ ...deepCopy(t), autoStart: !t.autoStart });
       if (draft.id === t.id) {
-        draft.autoStart = !t.autoStart;
-        original = JSON.stringify(draft);
+        // the form's other unsaved edits stay unsaved
+        const base = JSON.parse(original) as T.Tunnel;
+        base.autoStart = saved.autoStart;
+        base.updatedAt = saved.updatedAt;
+        original = JSON.stringify(base);
+        draft.autoStart = saved.autoStart;
+        draft.updatedAt = saved.updatedAt;
       }
     } catch (e) {
       store.error('Tunnel not saved', e);
@@ -208,7 +292,7 @@
       { header: t.name },
       on ? { label: 'Stop', icon: 'pause', run: () => stop(t) } : { label: 'Start', icon: 'play', run: () => start(t) },
       { label: 'Open in browser', icon: 'external', disabled: !on || t.kind !== 'local', run: () => openBrowser(t) },
-      { label: 'Edit', icon: 'edit', run: () => edit(t) },
+      { label: 'Edit', icon: 'edit', run: () => select(t) },
       { label: t.autoStart ? 'Turn off auto-start' : 'Start when the host connects', icon: 'bolt', run: () => toggleAuto(t) },
       { separator: true },
       { label: 'Delete…', icon: 'trash', danger: true, run: () => (deleting = t) },
@@ -223,7 +307,7 @@
   <div class="page-h">
     <h1>Tunnels</h1>
     <span class="sub">{tunnels.length} saved · {running} running</span>
-    <div class="acts"><button class="btn pri" onclick={newTunnel}><Icon name="plus" size={15} />New tunnel</button></div>
+    <div class="acts"><button class="btn pri" onclick={() => startNew()}><Icon name="plus" size={15} />New tunnel</button></div>
   </div>
 
   <div class="cols">
@@ -243,8 +327,8 @@
               class:sel={draft.id === t.id}
               role="button"
               tabindex="0"
-              onclick={() => edit(t)}
-              onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), edit(t))}
+              onclick={() => select(t)}
+              onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), select(t))}
               oncontextmenu={(e) => rowMenu(e, t)}
             >
               <span class="ty" title={t.kind}>{TUNNEL_LETTER[t.kind]}</span>
@@ -293,6 +377,7 @@
           <Icon name="tunnel" size={28} class="acc" />
           <h3>No tunnels yet</h3>
           <p>Reach a database or dashboard behind a server as if it ran on this computer, expose a local port on the server, or browse through a SOCKS proxy.</p>
+          {#if store.library.hosts.length}<p class="faint">Pick a preset in the form, like PostgreSQL or SOCKS, then Save and start.</p>{/if}
         </div>
       {/if}
     </div>
@@ -308,6 +393,14 @@
       {:else}
         <div class="bd form">
           <div class="field">
+            <span class="label">Start from</span>
+            <div class="chips presets" role="group" aria-label="Presets">
+              {#each PRESETS as p (p.label + p.port)}
+                <button class:on={presetOn(p)} title={p.hint} onclick={() => applyPreset(p)}>{p.label}<span class="pp">{p.port}</span></button>
+              {/each}
+            </div>
+          </div>
+          <div class="field">
             <span class="label">Type</span>
             <div class="seg" role="radiogroup" aria-label="Tunnel type">
               <button class:on={draft.kind === 'local'} role="radio" aria-checked={draft.kind === 'local'} onclick={() => setKind('local')} title="ssh -L">Local</button>
@@ -321,7 +414,7 @@
           </div>
           <div class="field">
             <label for="tu-host">Through host</label>
-            <select id="tu-host" class="input" bind:value={draft.hostId}>
+            <select id="tu-host" class="input" bind:value={draft.hostId} onchange={() => renamePreset()}>
               {#each hosts as h (h.id)}<option value={h.id}>{h.label}{store.envOf(h) === 'production' ? ' · production' : ''}</option>{/each}
             </select>
           </div>
@@ -375,7 +468,7 @@
           <div class="acts">
             {#if !isNew}<button class="btn ghost danger" onclick={() => (deleting = store.tunnels.find((t) => t.id === draft.id) ?? null)}><Icon name="trash" size={14} />Delete</button>{/if}
             <span class="grow"></span>
-            {#if dirty || !isNew}<button class="btn" onclick={newTunnel}>{isNew ? 'Clear' : 'Cancel'}</button>{/if}
+            {#if dirty || !isNew}<button class="btn" onclick={() => newTunnel(isNew ? draft.hostId : undefined)}>{isNew ? 'Clear' : 'Cancel'}</button>{/if}
             <button class="btn" onclick={() => save(false)} disabled={saving || (!dirty && !isNew)}>Save</button>
             {#if !draftRunning}
               <button class="btn pri" onclick={() => save(true)} disabled={saving}>{#if saving}<span class="spinner"></span>{:else}<Icon name="check" size={14} />{/if}Save and start</button>
@@ -441,4 +534,7 @@
   .hp { display: grid; grid-template-columns: minmax(0, 1fr) 86px; gap: 12px; }
   .inner { border-radius: var(--rad-s); }
   .acts { display: flex; gap: 8px; align-items: center; }
+  .presets { gap: 5px; }
+  .presets button { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 11.5px; }
+  .presets .pp { font: 10.5px var(--mono); opacity: 0.7; }
 </style>

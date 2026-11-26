@@ -4,6 +4,7 @@
   import { store, SECTIONS, type Tab } from '../lib/state.svelte';
   import { tick } from 'svelte';
   import { fadeOut, flip } from '../lib/motion';
+  import { binding, pretty } from '../lib/keys';
 
   let dragId = $state<string | null>(null);
 
@@ -53,22 +54,24 @@
     }
   }
 
-  async function close(t: Tab) {
-    if (t.title.startsWith('● ') && !(await store.confirm('Close without saving?', `${t.title.slice(2)} has unsaved changes.`, 'Close anyway', true))) return;
-    store.closeTab(t.id);
+  function close(t: Tab) {
+    store.requestClose([t.id]);
   }
 
   function menu(e: MouseEvent, t: Tab) {
     store.openMenu(e, [
       ...(t.kind === 'terminal' ? [
         { label: t.companion ? 'Hide files' : 'Show files beside', icon: 'split', run: () => (t.companion = !t.companion) },
-        { label: 'Duplicate', icon: 'copy', run: () => store.connect(t.hostId!) },
+        { label: 'New session', icon: 'copy', run: () => store.connect(t.hostId!, { fresh: true }) },
+        { label: t.split ? 'Close the split' : 'Split', icon: 'split', kbd: pretty(binding(store.settings, 'splitTerminal')), run: () => (t.split = !t.split) },
         { label: 'Open SFTP', icon: 'folder', run: () => store.openSftp(t.hostId!) },
       ] : []),
       ...(t.kind === 'local' ? [{ label: 'New local terminal', icon: 'term', run: () => store.openLocal({ cwd: t.path }) }] : []),
-      { label: 'Close', icon: 'x', run: () => close(t) },
-      { label: 'Close others', run: () => store.tabs.filter((x) => x.id !== t.id).forEach((x) => store.closeTab(x.id)) },
-      { label: 'Close all', run: () => [...store.tabs].forEach((x) => store.closeTab(x.id)) },
+      { separator: true },
+      { label: 'Close', icon: 'x', kbd: pretty(binding(store.settings, 'closeTab')), run: () => close(t) },
+      { label: 'Close others', run: () => store.requestClose(store.tabs.filter((x) => x.id !== t.id).map((x) => x.id)) },
+      { label: 'Close all', run: () => store.requestClose(store.tabs.map((x) => x.id)) },
+      { label: 'Reopen closed tab', icon: 'refresh', kbd: pretty(binding(store.settings, 'reopenTab')), run: () => store.reopenTab() },
     ]);
   }
 
@@ -76,10 +79,10 @@
     const shells = await api.shellsList().catch(() => [] as string[]);
     store.openMenu(e, [
       { header: 'New tab' },
-      { label: 'Local terminal', icon: 'term', kbd: 'Ctrl Shift T', run: () => store.openLocal() },
+      { label: 'Local terminal', icon: 'term', kbd: pretty(binding(store.settings, 'newLocal')), run: () => store.openLocal() },
       ...shells.slice(0, 6).map((s) => ({ label: `Local · ${s.split('/').pop()}`, icon: 'term', run: () => store.openLocal({ shell: s, title: s.split('/').pop() }) })),
       { separator: true },
-      { label: 'Connect to a host…', icon: 'search', kbd: 'Ctrl K', run: () => (store.paletteOpen = true) },
+      { label: 'Connect to a host…', icon: 'search', kbd: pretty(binding(store.settings, 'palette')), run: () => (store.paletteOpen = true) },
       { label: 'New host…', icon: 'plus', run: () => store.newHost() },
     ]);
   }

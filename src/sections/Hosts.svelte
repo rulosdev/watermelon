@@ -1,9 +1,10 @@
 <script lang="ts">
-  // Host manager: filter, chips, sortable table, multi-select bulk actions, folders, import/export.
+  // Host manager: field search, chips, sortable table, multi-select bulk actions, drag & drop
+  // into folders, import/export.
   import { SvelteSet } from 'svelte/reactivity';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
-  import { api, copyText, pickFile } from '../lib/api';
+  import { api, pickFile } from '../lib/api';
   import { fmtAgo, store, type MenuItem } from '../lib/state.svelte';
   import type * as T from '../lib/types';
   import HostsConfirm from './parts/HostsConfirm.svelte';
@@ -11,40 +12,62 @@
   import HostsFolderEditor from './parts/HostsFolderEditor.svelte';
   import WelcomeImport from './parts/WelcomeImport.svelte';
   import {
+    changeHosts,
+    deleteHosts,
+    dragHasHosts,
+    droppedHosts,
+    hostMenu,
+    moveHosts,
+    setArchived,
+    setFavorite,
+    startHostDrag,
+  } from './parts/HostsActions';
+  import {
     ENV_BADGE,
     ENV_LABEL,
+    QUERY_HINT,
     authSummary,
-    deepCopy,
     effectiveUser,
     folderById,
     folderPath,
     folderTree,
     hostAddress,
-    hostMatches,
+    hostColor,
     hostsInFolder,
+    isEmptyQuery,
+    matchesQuery,
+    parseHostQuery,
     plural,
     statusClass,
     statusText,
   } from './parts/HostsUtil';
 
   type SortKey = 'label' | 'address' | 'user' | 'auth' | 'folder' | 'lastUsed' | 'tags';
+  type Sort = { key: SortKey; asc: boolean };
   type Chip = { id: string; label: string; n: number; icon?: string; folder?: T.Folder; env?: T.Environment };
 
   let query = $state('');
   let chip = $state('all');
-  let sortKey = $state<SortKey>('label');
-  let sortAsc = $state(true);
+  let generalSort = $state<Sort>({ key: 'label', asc: true });
+  let recentSort = $state<Sort>({ key: 'lastUsed', asc: false });
   const selected = new SvelteSet<string>();
   let cursor = $state<string | null>(null);
   let anchor: string | null = null;
+  /** Where the last row menu opened, so a follow-up menu ("Move to…") opens there too. */
+  let lastMenu = { x: 0, y: 0 };
 
   let filterEl: HTMLInputElement | undefined = $state();
   let tableEl: HTMLTableElement | undefined = $state();
 
   let showImport = $state(false);
   let showFolders = $state(false);
-  let folderEdit = $state<{ folder: T.Folder | null; parentId: string | null } | null>(null);
+  let folderEdit = $state<{ folder: T.Folder | null; parentId: string | null; moveIn?: string[] } | null>(null);
   let confirmDelete = $state<string[] | null>(null);
+
+  /** Rows being dragged, and the drop target under the pointer. */
+  let dragIds = $state<string[]>([]);
+  const dragCount = $derived(dragIds.length);
+  let dropOn = $state<string | null>(null);
 
   const lib = $derived(store.library);
   const active = $derived(lib.hosts.filter((h) => !h.archived));
@@ -56,6 +79,7 @@
       .slice(0, 12),
   );
   const topFolders = $derived(lib.folders.filter((f) => !f.parentId || !folderById(lib, f.parentId)).sort((a, b) => a.name.localeCompare(b.name)));
+  const tree = $derived(folderTree(lib));
 
   const chips = $derived.by((): Chip[] => {
     const out: Chip[] = [{ id: 'all', label: 'All', n: active.length }];
@@ -70,7 +94,13 @@
     if (archived.length) out.push({ id: 'archived', label: 'Archived', n: archived.length, icon: 'archive' });
     return out;
   });
-  const effChip = $derived(chips.some((c) => c.id === chip) ? chip : 'all');
+  const effChip = $derived(chips.some((c) => c.id === chip) ? chip : chip.startsWith('folder:') && folderById(lib, chip.slice(7)) ? chip : 'all');
+  const chipFolder = $derived(effChip.startsWith('folder:') ? folderById(lib, effChip.slice(7)) : undefined);
+  const sort = $derived(effChip === 'recent' ? recentSort : generalSort);
+
+  const pq = $derived(parseHostQuery(query));
+  const searching = $derived(!isEmptyQuery(pq));
+  const ctx = { connected: (h: T.Host) => store.conn[h.id]?.state === 'connected' };
 
   function sortValue(h: T.Host, k: SortKey): string | number {
     switch (k) {
@@ -100,18 +130,21 @@
     else if (c.startsWith('env:')) list = active.filter((h) => store.envOf(h) === c.slice(4));
     else if (c.startsWith('folder:')) list = hostsInFolder(lib, c.slice(7));
     else list = active;
-    if (query.trim()) list = list.filter((h) => hostMatches(lib, h, query));
-    const dir = sortAsc ? 1 : -1;
+    if (searching) list = list.filter((h) => matchesQuery(lib, h, pq, ctx));
+    const { key, asc } = sort;
+    const dir = asc ? 1 : -1;
     return [...list].sort((a, b) => {
-      const x = sortValue(a, sortKey);
-      const y = sortValue(b, sortKey);
+      const x = sortValue(a, key);
+      const y = sortValue(b, key);
       if (x < y) return -dir;
       if (x > y) return dir;
       return a.label.localeCompare(b.label);
     });
   });
 
+  const visibleIds = $derived(new Set(visible.map((h) => h.id)));
   const selectedHosts = $derived(lib.hosts.filter((h) => selected.has(h.id)));
+  const hiddenSelected = $derived(selectedHosts.filter((h) => !visibleIds.has(h.id)).length);
   const allVisibleSelected = $derived(visible.length > 0 && visible.every((h) => selected.has(h.id)));
 
   // drop selections for hosts that no longer exist
@@ -120,24 +153,31 @@
     for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);
   });
 
+  // other parts of the app open this page with a purpose: { path: 'import' | 'folders' | 'folder:<id>' }
+  $effect(() => {
+    const tab = store.tabs.find((t) => t.kind === 'section' && t.section === 'hosts');
+    const want = tab?.path;
+    if (!tab || !want) return;
+    tab.path = null;
+    if (want === 'import') showImport = true;
+    else if (want === 'folders') showFolders = true;
+    else if (want.startsWith('folder:')) pickChip(want);
+  });
+
   function pickChip(id: string) {
     chip = id;
-    if (id === 'recent') {
-      sortKey = 'lastUsed';
-      sortAsc = false;
-    }
+    // the recent list always opens newest first
+    if (id === 'recent') recentSort = { key: 'lastUsed', asc: false };
   }
 
   function sortBy(k: SortKey) {
-    if (sortKey === k) sortAsc = !sortAsc;
-    else {
-      sortKey = k;
-      sortAsc = k !== 'lastUsed';
-    }
+    const next: Sort = sort.key === k ? { key: k, asc: !sort.asc } : { key: k, asc: k !== 'lastUsed' };
+    if (effChip === 'recent') recentSort = next;
+    else generalSort = next;
   }
 
   function ariaSort(k: SortKey): 'ascending' | 'descending' | 'none' {
-    return sortKey === k ? (sortAsc ? 'ascending' : 'descending') : 'none';
+    return sort.key === k ? (sort.asc ? 'ascending' : 'descending') : 'none';
   }
 
   // ------------------------------------------------------------ selection & keyboard
@@ -179,7 +219,7 @@
     const i = visible.findIndex((x) => x.id === h.id);
     if (e.key === 'Enter') {
       e.preventDefault();
-      store.connect(h.id, { companion: e.shiftKey });
+      store.connect(h.id, { companion: e.shiftKey, fresh: e.ctrlKey || e.metaKey });
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       focusRow(visible[i + 1]?.id);
@@ -189,6 +229,9 @@
       if (i === 0) filterEl?.focus();
       else focusRow(visible[i - 1]?.id);
       if (e.shiftKey && visible[i - 1]) selected.add(visible[i - 1].id);
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      focusRow((e.key === 'Home' ? visible[0] : visible[visible.length - 1])?.id);
     } else if (e.key === ' ') {
       e.preventDefault();
       toggle(h.id);
@@ -201,6 +244,7 @@
     } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
       e.preventDefault();
       const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      lastMenu = { x: r.left + 40, y: r.bottom };
       store.menu = { x: r.left + 40, y: r.bottom, items: rowMenu(h) };
     } else if (e.key === 'Escape' && selected.size) {
       selected.clear();
@@ -215,7 +259,7 @@
   function windowKey(e: KeyboardEvent) {
     if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
     if (!filterEl || filterEl.offsetParent === null || isEditable(e.target)) return;
-    if (document.querySelector('.overlay') || store.menu) return;
+    if (document.querySelector('.overlay') || store.menu || store.paletteOpen) return;
     if ((e.target as HTMLElement | null)?.closest?.('.xterm')) return;
     e.preventDefault();
     filterEl.focus();
@@ -231,8 +275,47 @@
       focusRow(visible[0]?.id);
     } else if (e.key === 'Enter' && visible.length) {
       e.preventDefault();
-      store.connect(visible[0].id);
+      store.connect(visible[0].id, { fresh: e.ctrlKey || e.metaKey });
     }
+  }
+
+  // ------------------------------------------------------------ drag & drop into folders
+
+  function rowDragStart(e: DragEvent, h: T.Host) {
+    const ids = selected.has(h.id) ? selectedHosts.map((x) => x.id) : [h.id];
+    startHostDrag(e, ids);
+    dragIds = ids;
+  }
+
+  function dragEnd() {
+    dragIds = [];
+    dropOn = null;
+  }
+
+  function dropKey(folderId: string | null): string {
+    return folderId ?? '(none)';
+  }
+
+  function over(e: DragEvent, folderId: string | null) {
+    if (!dragHasHosts(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    dropOn = dropKey(folderId);
+  }
+
+  function leave(e: DragEvent, folderId: string | null) {
+    const to = e.relatedTarget as Node | null;
+    if (to && (e.currentTarget as HTMLElement).contains(to)) return;
+    if (dropOn === dropKey(folderId)) dropOn = null;
+  }
+
+  async function drop(e: DragEvent, folderId: string | null, name?: string) {
+    if (!dragHasHosts(e)) return;
+    e.preventDefault();
+    const ids = droppedHosts(e);
+    dragEnd();
+    const hosts = lib.hosts.filter((h) => ids.includes(h.id));
+    await moveHosts(hosts, folderId, name);
   }
 
   // ------------------------------------------------------------ actions
@@ -242,80 +325,120 @@
     store.menu = { x: r.left, y: r.bottom + 4, items };
   }
 
-  async function saveMany(hosts: T.Host[], change: (h: T.Host) => void): Promise<number> {
-    let ok = 0;
-    for (const h of hosts) {
-      const copy = deepCopy(h);
-      change(copy);
-      try {
-        await api.hostSave(copy);
-        ok++;
-      } catch (e) {
-        store.error(`${h.label} not saved`, e);
-      }
-    }
-    return ok;
-  }
-
-  async function setFavorite(hosts: T.Host[], fav: boolean) {
-    const n = await saveMany(hosts, (h) => (h.favorite = fav));
-    if (n > 1) store.toast('success', fav ? `${n} hosts added to favorites` : `${n} hosts removed from favorites`);
-  }
-
-  async function moveTo(hosts: T.Host[], folderId: string | null) {
-    const n = await saveMany(hosts, (h) => (h.folderId = folderId));
-    if (n) store.toast('success', `Moved ${plural(n, 'host')} to ${folderId ? folderPath(lib, folderId) : 'no folder'}`);
-  }
+  const indent = (depth: number) => '   '.repeat(depth);
 
   function moveMenu(hosts: T.Host[]): MenuItem[] {
+    const allIn = (id: string | null) => hosts.every((h) => (h.folderId ?? null) === id);
     return [
-      { header: 'Move to folder' },
-      { label: 'No folder', icon: 'minus', run: () => moveTo(hosts, null) },
-      ...folderTree(lib).map(({ folder, depth }) => ({
-        label: `${' '.repeat(depth)}${folder.name}`,
+      { header: `Move ${hosts.length === 1 ? hosts[0].label : plural(hosts.length, 'host')} to` },
+      { label: 'No folder', icon: 'minus', disabled: allIn(null), run: () => moveHosts(hosts, null) },
+      ...tree.map(({ folder, depth }) => ({
+        label: `${indent(depth)}${folder.name}`,
         icon: 'folder',
-        run: () => moveTo(hosts, folder.id),
+        disabled: allIn(folder.id),
+        run: () => moveHosts(hosts, folder.id),
       })),
       { separator: true },
-      { label: 'New folder…', icon: 'plus', run: () => (folderEdit = { folder: null, parentId: null }) },
+      { label: 'New folder…', icon: 'plus', run: () => (folderEdit = { folder: null, parentId: null, moveIn: hosts.map((h) => h.id) }) },
     ];
   }
 
-  async function duplicate(h: T.Host) {
-    try {
-      const copy = await api.hostDuplicate(h.id);
-      store.hostEditor = { host: copy, isNew: false };
-    } catch (e) {
-      store.error('Could not duplicate the host', e);
-    }
+  function envMenu(hosts: T.Host[]): MenuItem[] {
+    const set = (env: T.Environment) =>
+      changeHosts(hosts, (h) => (h.environment = env), (n) => (env === 'none' ? `${plural(n, 'host')} follow their folder's environment` : `${plural(n, 'host')} set to ${ENV_LABEL[env]}`));
+    return [
+      { header: 'Environment' },
+      ...(['production', 'staging', 'dev'] as const).map((env) => ({ label: ENV_LABEL[env], icon: env === 'production' ? 'shieldAlert' : 'dot', disabled: hosts.every((h) => h.environment === env), run: () => set(env) })),
+      { label: 'None (use the folder’s)', icon: 'minus', disabled: hosts.every((h) => h.environment === 'none'), run: () => set('none') },
+    ];
   }
 
-  async function copyAddress(h: T.Host) {
-    const u = effectiveUser(lib, h).user;
-    try {
-      await copyText(`${u ? `${u}@` : ''}${h.address}`);
-      store.toast('success', 'Address copied', `${u ? `${u}@` : ''}${h.address}${h.port !== 22 ? ` · port ${h.port}` : ''}`);
-    } catch (e) {
-      store.error('Could not copy', e);
+  async function addTag(hosts: T.Host[]) {
+    const known = [...new Set(lib.hosts.flatMap((h) => h.tags))].sort();
+    const t = await store.ask({
+      title: `Add a tag to ${hosts.length === 1 ? hosts[0].label : plural(hosts.length, 'host')}`,
+      message: known.length ? `Tags in use: ${known.slice(0, 14).join(', ')}${known.length > 14 ? '…' : ''}` : undefined,
+      input: '',
+      placeholder: 'web',
+      confirm: 'Add tag',
+    });
+    const tag = t?.trim().replace(/\s+/g, '-');
+    if (!tag) return;
+    await changeHosts(
+      hosts.filter((h) => !h.tags.includes(tag)),
+      (h) => (h.tags = [...h.tags, tag]),
+      (n) => `Tagged ${plural(n, 'host')} “${tag}”`,
+    );
+  }
+
+  function tagMenu(hosts: T.Host[]): MenuItem[] {
+    const present = [...new Set(hosts.flatMap((h) => h.tags))].sort();
+    const items: MenuItem[] = [{ label: 'Add tag…', icon: 'plus', run: () => addTag(hosts) }];
+    if (present.length) {
+      items.push({ separator: true }, { header: 'Remove tag' });
+      for (const t of present) {
+        const n = hosts.filter((h) => h.tags.includes(t)).length;
+        items.push({
+          label: `${t}  ·  ${n}`,
+          icon: 'x',
+          run: () =>
+            changeHosts(
+              hosts.filter((h) => h.tags.includes(t)),
+              (h) => (h.tags = h.tags.filter((x) => x !== t)),
+              (c) => `Removed “${t}” from ${plural(c, 'host')}`,
+            ),
+        });
+      }
     }
+    return items;
+  }
+
+  function identityMenu(hosts: T.Host[]): MenuItem[] {
+    const set = (id: string | null, name: string) =>
+      changeHosts(
+        hosts,
+        (h) => {
+          h.auth.identityId = id;
+          if (id) h.auth.keyId = null;
+        },
+        (n) => (id ? `${plural(n, 'host')} now sign in as ${name}` : `${plural(n, 'host')} use their own user and key`),
+      );
+    return [
+      { header: 'Sign in with' },
+      ...lib.identities.map((i) => ({ label: `${i.name}${i.user ? ` · ${i.user}` : ''}`, icon: 'user', disabled: hosts.every((h) => h.auth.identityId === i.id), run: () => set(i.id, i.name) })),
+      ...(lib.identities.length ? [] : [{ label: 'No identities yet', icon: 'info', disabled: true }]),
+      { label: 'No identity (own user and key)', icon: 'minus', disabled: hosts.every((h) => !h.auth.identityId), run: () => set(null, '') },
+      { separator: true },
+      { label: 'Manage identities…', icon: 'external', run: () => store.openSection('keys') },
+    ];
+  }
+
+  async function archiveMany(hosts: T.Host[], on: boolean) {
+    const n = await setArchived(hosts, on);
+    if (n && effChip !== 'archived') for (const h of hosts) selected.delete(h.id);
+    if (n && effChip === 'archived' && !on) for (const h of hosts) selected.delete(h.id);
   }
 
   function rowMenu(h: T.Host): MenuItem[] {
-    return [
-      { header: h.label },
-      { label: 'Connect', icon: 'term', kbd: 'Enter', run: () => store.connect(h.id) },
-      { label: 'Connect with files beside', icon: 'split', kbd: 'Shift Enter', run: () => store.connect(h.id, { companion: true }) },
-      { label: 'Open SFTP', icon: 'folder', run: () => store.openSftp(h.id) },
-      { label: 'Server stats', icon: 'chart', run: () => store.openSection('stats', { statsHost: h.id }) },
-      { separator: true },
-      { label: 'Edit…', icon: 'edit', run: () => store.editHost(h.id) },
-      { label: 'Duplicate', icon: 'copy', run: () => duplicate(h) },
-      { label: 'Copy address', icon: 'link', run: () => copyAddress(h) },
-      { label: h.favorite ? 'Remove from favorites' : 'Add to favorites', icon: 'star', run: () => setFavorite([h], !h.favorite) },
-      ...(h.archived ? [{ label: 'Restore from archive', icon: 'archive', run: () => saveMany([h], (x) => (x.archived = false)) }] : []),
-      { separator: true },
-      { label: 'Delete…', icon: 'trash', danger: true, kbd: 'Del', run: () => (confirmDelete = [h.id]) },
-    ];
+    const items = hostMenu(h, { onDelete: (ids) => (confirmDelete = ids) });
+    // a selection of several gets its bulk actions on top
+    if (selected.has(h.id) && selected.size > 1) {
+      const hosts = selectedHosts;
+      return [
+        { header: `${hosts.length} selected` },
+        { label: `Connect to ${hosts.length}`, icon: 'term', run: () => connectMany(hosts) },
+        { label: 'Move to…', icon: 'layers', run: () => setTimeout(() => (store.menu = { x: lastMenu.x, y: lastMenu.y, items: moveMenu(hosts) }), 0) },
+        { label: `Delete ${hosts.length}…`, icon: 'trash', danger: true, run: () => (confirmDelete = hosts.map((x) => x.id)) },
+        { separator: true },
+        ...items,
+      ];
+    }
+    return items;
+  }
+
+  function openRowMenu(e: MouseEvent, h: T.Host) {
+    lastMenu = { x: e.clientX, y: e.clientY };
+    store.openMenu(e, rowMenu(h));
   }
 
   function folderChipMenu(f: T.Folder): MenuItem[] {
@@ -324,40 +447,39 @@
       { label: 'New host in this folder', icon: 'plus', run: () => store.newHost({ folderId: f.id }) },
       { label: 'Rename and edit defaults…', icon: 'edit', run: () => (folderEdit = { folder: f, parentId: f.parentId }) },
       { label: 'New subfolder…', icon: 'folder', run: () => (folderEdit = { folder: null, parentId: f.id }) },
+      ...(selected.size ? [{ label: `Move ${plural(selected.size, 'selected host')} here`, icon: 'layers', run: () => moveHosts(selectedHosts, f.id) }] : []),
       { separator: true },
       { label: 'Manage folders…', icon: 'layers', run: () => (showFolders = true) },
     ];
   }
 
   function newHost() {
-    const c = effChip;
-    store.newHost(c.startsWith('folder:') ? { folderId: c.slice(7) } : {});
+    store.newHost(chipFolder ? { folderId: chipFolder.id } : {});
   }
 
-  function connectMany(hosts: T.Host[]) {
+  async function manyOk(hosts: T.Host[], what: string): Promise<boolean> {
+    if (hosts.length <= 10) return true;
+    const prod = hosts.filter((h) => store.envOf(h) === 'production').length;
+    return store.confirm(
+      `${what} for ${hosts.length} hosts?`,
+      `Each host gets its own tab${prod ? `, including ${plural(prod, 'production host')}` : ''}. Hosts with a terminal already open are brought forward instead of connecting again.`,
+      `Open ${hosts.length} tabs`,
+    );
+  }
+
+  async function connectMany(hosts: T.Host[]) {
+    if (!(await manyOk(hosts, 'Open terminals'))) return;
     for (const h of hosts) store.connect(h.id);
   }
 
+  async function sftpMany(hosts: T.Host[]) {
+    if (!(await manyOk(hosts, 'Open SFTP'))) return;
+    for (const h of hosts) store.openSftp(h.id);
+  }
+
   async function doDelete(ids: string[]) {
-    const snaps = lib.hosts.filter((h) => ids.includes(h.id)).map((h) => deepCopy(h));
-    let ok = 0;
-    for (const h of snaps) {
-      try {
-        await api.hostDelete(h.id);
-        selected.delete(h.id);
-        ok++;
-      } catch (e) {
-        store.error(`${h.label} not deleted`, e);
-      }
-    }
+    if (await deleteHosts(ids)) for (const id of ids) selected.delete(id);
     confirmDelete = null;
-    if (!ok) return;
-    store.toast('success', ok === 1 ? `Deleted ${snaps[0].label}` : `Deleted ${ok} hosts`, undefined, {
-      label: 'Undo',
-      run: async () => {
-        for (const h of snaps) await api.hostSave(h).catch((e) => store.error(`${h.label} not restored`, e));
-      },
-    });
   }
 
   async function exportHosts() {
@@ -389,6 +511,11 @@
     ]);
   }
 
+  function clearSearch() {
+    query = '';
+    filterEl?.focus();
+  }
+
   const delHosts = $derived(confirmDelete ? lib.hosts.filter((h) => confirmDelete!.includes(h.id)) : []);
   const delProd = $derived(delHosts.filter((h) => store.envOf(h) === 'production'));
 </script>
@@ -400,11 +527,11 @@
     <h1>Hosts</h1>
     <span class="sub">{plural(active.length, 'host')} · {plural(lib.folders.length, 'folder')}</span>
     <div class="acts">
-      <div class="search">
+      <div class="search" title={QUERY_HINT}>
         <Icon name="search" size={14} />
-        <input bind:this={filterEl} bind:value={query} placeholder="Filter hosts" aria-label="Filter hosts" onkeydown={filterKey} />
+        <input bind:this={filterEl} bind:value={query} placeholder="Filter · tag: env: user: is:fav" aria-label="Filter hosts. {QUERY_HINT}" onkeydown={filterKey} spellcheck="false" />
         {#if query}
-          <button class="iconbtn sm" onclick={() => { query = ''; filterEl?.focus(); }} aria-label="Clear filter"><Icon name="x" size={12} /></button>
+          <button class="iconbtn sm" onclick={clearSearch} aria-label="Clear filter"><Icon name="x" size={12} /></button>
         {:else}
           <span class="kbd">/</span>
         {/if}
@@ -431,18 +558,40 @@
   {:else}
     <div class="chips" role="tablist" aria-label="Host groups">
       {#each chips as c (c.id)}
+        {@const fid = c.folder?.id ?? null}
         <button
           class:on={effChip === c.id}
+          class:drop={!!c.folder && dropOn === fid}
           role="tab"
           aria-selected={effChip === c.id}
           onclick={() => pickChip(c.id)}
           oncontextmenu={(e) => c.folder && store.openMenu(e, folderChipMenu(c.folder))}
+          ondragover={(e) => c.folder && over(e, fid)}
+          ondragleave={(e) => c.folder && leave(e, fid)}
+          ondrop={(e) => c.folder && drop(e, fid, c.folder.name)}
         >
-          {#if c.env}<span class="envdot {c.env}"></span>{:else if c.icon && c.id !== 'all'}<Icon name={c.icon} size={12} />{/if}
+          {#if c.env}<span class="envdot {c.env}"></span>{:else if c.folder?.defaults.color}<span class="fdot" style="background:{c.folder.defaults.color}"></span>{:else if c.icon && c.id !== 'all'}<Icon name={c.icon} size={12} />{/if}
           {c.label}{#if c.n || c.id === 'all'}<span class="n">{c.n}</span>{/if}
         </button>
       {/each}
+      {#if chipFolder && !topFolders.some((f) => f.id === chipFolder.id)}
+        <button class="on" role="tab" aria-selected="true"><Icon name="folder" size={12} />{folderPath(lib, chipFolder.id)}</button>
+      {/if}
     </div>
+
+    {#if dragCount}
+      <div class="dropbar" role="group" aria-label="Drop to move">
+        <span class="mut">Move {plural(dragCount, 'host')} to</span>
+        <button class="dz" class:drop={dropOn === dropKey(null)} ondragover={(e) => over(e, null)} ondragleave={(e) => leave(e, null)} ondrop={(e) => drop(e, null)}>
+          <Icon name="minus" size={12} />No folder
+        </button>
+        {#each tree as { folder: f, depth } (f.id)}
+          <button class="dz" class:drop={dropOn === f.id} ondragover={(e) => over(e, f.id)} ondragleave={(e) => leave(e, f.id)} ondrop={(e) => drop(e, f.id, f.name)} title={folderPath(lib, f.id)}>
+            {#if f.defaults.color}<span class="fdot" style="background:{f.defaults.color}"></span>{:else}<Icon name="folder" size={12} />{/if}{depth ? `${folderById(lib, f.parentId)?.name} / ` : ''}{f.name}
+          </button>
+        {/each}
+      </div>
+    {/if}
 
     <div class="card tblcard">
       <div class="scroll grow">
@@ -464,8 +613,8 @@
               </th>
               {#each [['label', 'Name'], ['address', 'Address'], ['user', 'User'], ['auth', 'Auth'], ['folder', 'Folder'], ['lastUsed', 'Last used'], ['tags', 'Tags']] as [k, label] (k)}
                 <th aria-sort={ariaSort(k as SortKey)}>
-                  <button class="sorth" class:on={sortKey === k} onclick={() => sortBy(k as SortKey)}>
-                    {label}{#if sortKey === k}<Icon name={sortAsc ? 'up' : 'down'} size={11} />{/if}
+                  <button class="sorth" class:on={sort.key === k} onclick={() => sortBy(k as SortKey)}>
+                    {label}{#if sort.key === k}<Icon name={sort.asc ? 'up' : 'down'} size={11} />{/if}
                   </button>
                 </th>
               {/each}
@@ -477,17 +626,23 @@
               {@const st = store.conn[h.id]?.state}
               {@const u = effectiveUser(lib, h)}
               {@const a = authSummary(lib, store.keys, h)}
+              {@const color = hostColor(lib, h)}
               <tr
                 data-id={h.id}
                 tabindex="0"
+                draggable="true"
                 class:sel={selected.has(h.id)}
                 class:cur={cursor === h.id}
+                class:dragging={dragIds.includes(h.id)}
                 aria-selected={selected.has(h.id)}
                 onclick={(e) => rowClick(e, h)}
                 ondblclick={() => store.connect(h.id)}
+                onauxclick={(e) => { if (e.button === 1) { e.preventDefault(); store.connect(h.id, { fresh: true }); } }}
                 onkeydown={(e) => rowKey(e, h)}
-                oncontextmenu={(e) => store.openMenu(e, rowMenu(h))}
+                oncontextmenu={(e) => openRowMenu(e, h)}
                 onfocus={() => (cursor = h.id)}
+                ondragstart={(e) => { cursor = h.id; rowDragStart(e, h); }}
+                ondragend={dragEnd}
               >
                 <td>
                   <button
@@ -504,14 +659,14 @@
                 <td>
                   <span class="nm">
                     <span class="dot {statusClass(st)}" title={store.conn[h.id]?.message ?? statusText(st)}></span>
-                    {#if h.color}<span class="hc" style="background:{h.color}"></span>{/if}
+                    {#if color}<span class="hc" style="background:{color}" title={h.color ? undefined : 'Folder color'}></span>{/if}
                     <span class="ellipsis">{h.label}</span>
                     {#if env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}
                     {#if h.favorite}<Icon name="star" size={12} class="acc" />{/if}
                   </span>
                 </td>
-                <td class="mono">{hostAddress(h)}</td>
-                <td class:inh={u.inherited} title={u.inherited ? 'From the folder defaults' : undefined}>{u.user || '—'}</td>
+                <td class="mono">{hostAddress(h, lib)}</td>
+                <td class:inh={u.inherited} title={u.from === 'identity' ? `From the identity ${u.source}` : u.from === 'folder' ? `From the folder ${u.source}` : undefined}>{u.user || '—'}</td>
                 <td><span class="row" class:inh={a.inherited}><Icon name={a.icon} size={13} /><span class="ellipsis">{a.text}</span></span></td>
                 <td>{folderPath(lib, h.folderId) || '—'}</td>
                 <td>{fmtAgo(h.lastUsed)}</td>
@@ -527,18 +682,34 @@
         </table>
         {#if !visible.length}
           <div class="empty">
-            <Icon name="search" size={22} />
-            {#if query}
-              <h3>No hosts match “{query}”</h3>
-              <p>Search looks at names, addresses, users, tags, notes and folders.</p>
-              <button class="btn sm" onclick={() => (query = '')}>Clear filter</button>
+            {#if searching}
+              <Icon name="search" size={22} />
+              <h3>No hosts match “{query.trim()}”{effChip !== 'all' ? ` in ${chips.find((c) => c.id === effChip)?.label ?? 'this group'}` : ''}</h3>
+              <p>Search looks at names, addresses, users, tags, notes and folders. Narrow it with <span class="mono">tag:</span>, <span class="mono">user:</span>, <span class="mono">env:</span>, <span class="mono">folder:</span>, <span class="mono">port:</span>, <span class="mono">is:fav</span> or <span class="mono">is:prod</span>.</p>
+              <div class="row">
+                <button class="btn sm" onclick={clearSearch}>Clear filter</button>
+                {#if effChip !== 'all'}<button class="btn sm" onclick={() => pickChip('all')}>Search all hosts</button>{/if}
+              </div>
             {:else if effChip === 'fav'}
+              <Icon name="star" size={22} class="acc" />
               <h3>No favorites yet</h3>
-              <p>Right-click a host and choose “Add to favorites” to keep it here.</p>
+              <p>Favorites stay pinned at the top of the sidebar. Right-click a host and choose “Add to favorites”, or select a few and press Favorite.</p>
+              <button class="btn sm" onclick={() => pickChip('all')}>Show all hosts</button>
             {:else if effChip === 'recent'}
+              <Icon name="history" size={22} />
               <h3>Nothing used recently</h3>
-              <p>Hosts you connect to show up here.</p>
+              <p>Hosts you connect to show up here, newest first.</p>
+              <button class="btn sm" onclick={() => pickChip('all')}>Show all hosts</button>
+            {:else if chipFolder}
+              <Icon name="folder" size={22} />
+              <h3>{chipFolder.name} is empty</h3>
+              <p>Add a host here, or drag hosts from another group onto the “{chipFolder.name}” chip.</p>
+              <div class="row">
+                <button class="btn sm pri" onclick={newHost}><Icon name="plus" size={13} />New host in {chipFolder.name}</button>
+                <button class="btn sm" onclick={() => pickChip('all')}>Show all hosts</button>
+              </div>
             {:else}
+              <Icon name="server" size={22} />
               <h3>Nothing here</h3>
               <button class="btn sm" onclick={newHost}><Icon name="plus" size={13} />New host</button>
             {/if}
@@ -549,16 +720,22 @@
 
     {#if selected.size}
       {@const allFav = selectedHosts.every((h) => h.favorite)}
+      {@const allArchived = selectedHosts.every((h) => h.archived)}
       <div class="bulk" role="toolbar" aria-label="Selected hosts">
-        <b>{selected.size} selected</b>
+        <b>{selected.size} selected{#if hiddenSelected}<span class="hid" title="Hidden by the current filter or group; bulk actions still apply to them"> ({hiddenSelected} hidden)</span>{/if}</b>
         <button class="btn pri" onclick={() => connectMany(selectedHosts)}><Icon name="term" size={15} />Connect</button>
         <button class="btn" onclick={() => store.openGrid(selectedHosts.map((h) => h.id), `Broadcast · ${selectedHosts.length}`)} disabled={selectedHosts.length < 2} title="Open the hosts side by side and type into all of them">
-          <Icon name="grid" size={15} />Broadcast grid
+          <Icon name="grid" size={15} />Broadcast
         </button>
-        <button class="btn" onclick={() => selectedHosts.forEach((h) => store.openSftp(h.id))}><Icon name="folder" size={15} />Open SFTP</button>
+        <button class="btn" onclick={() => sftpMany(selectedHosts)}><Icon name="folder" size={15} />Open SFTP</button>
         <button class="btn ghost" onclick={() => store.openSection('snippets', { members: selectedHosts.map((h) => h.id) })}><Icon name="bolt" size={15} />Run snippet</button>
-        <button class="btn ghost" onclick={(e) => menuAt(e.currentTarget, moveMenu(selectedHosts))}><Icon name="layers" size={15} />Move to…</button>
+        <span class="sep"></span>
+        <button class="btn ghost" onclick={(e) => menuAt(e.currentTarget, moveMenu(selectedHosts))}><Icon name="layers" size={15} />Move to<Icon name="chevd" size={11} /></button>
+        <button class="btn ghost" onclick={(e) => menuAt(e.currentTarget, envMenu(selectedHosts))}><Icon name="shieldAlert" size={15} />Environment<Icon name="chevd" size={11} /></button>
+        <button class="btn ghost" onclick={(e) => menuAt(e.currentTarget, tagMenu(selectedHosts))}><Icon name="filter" size={15} />Tags<Icon name="chevd" size={11} /></button>
+        <button class="btn ghost" onclick={(e) => menuAt(e.currentTarget, identityMenu(selectedHosts))}><Icon name="user" size={15} />Identity<Icon name="chevd" size={11} /></button>
         <button class="btn ghost" onclick={() => setFavorite(selectedHosts, !allFav)}><Icon name="star" size={15} />{allFav ? 'Unfavorite' : 'Favorite'}</button>
+        <button class="btn ghost" onclick={() => archiveMany(selectedHosts, !allArchived)}><Icon name="archive" size={15} />{allArchived ? 'Unarchive' : 'Archive'}</button>
         <span class="grow"></span>
         <button class="btn ghost danger" onclick={() => (confirmDelete = [...selected])}><Icon name="trash" size={15} />Delete</button>
         <button class="iconbtn" onclick={() => selected.clear()} aria-label="Clear selection" title="Clear selection"><Icon name="x" size={14} /></button>
@@ -583,7 +760,13 @@
 {/if}
 
 {#if folderEdit}
-  <HostsFolderEditor folder={folderEdit.folder} parentId={folderEdit.parentId} onclose={() => (folderEdit = null)} />
+  {@const fe = folderEdit}
+  <HostsFolderEditor
+    folder={fe.folder}
+    parentId={fe.parentId}
+    onsaved={(f) => { if (fe.moveIn?.length) moveHosts(lib.hosts.filter((h) => fe.moveIn!.includes(h.id)), f.id, f.name); }}
+    onclose={() => (folderEdit = null)}
+  />
 {/if}
 
 {#if confirmDelete && delHosts.length}
@@ -597,17 +780,17 @@
     <ul class="dl">
       {#each delHosts.slice(0, 8) as h (h.id)}
         {@const env = store.envOf(h)}
-        <li><Icon name="server" size={13} /><b>{h.label}</b><span class="mono mut">{hostAddress(h)}</span>{#if env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}</li>
+        <li><Icon name="server" size={13} /><b>{h.label}</b><span class="mono mut">{hostAddress(h, lib)}</span>{#if env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}</li>
       {/each}
       {#if delHosts.length > 8}<li class="mut">and {delHosts.length - 8} more</li>{/if}
     </ul>
-    <p>Their saved tunnels, saved password and command history are removed too. Hosts that jump through them lose that hop.</p>
+    <p>Their saved tunnels, saved password and command history are removed too. Hosts that jump through them lose that hop. You can undo right after.</p>
     {#if delProd.length}<p><b>{delProd.length === 1 ? 'This is a production host.' : `${delProd.length} of them are production hosts.`}</b></p>{/if}
   </HostsConfirm>
 {/if}
 
 <style>
-  .search { display: flex; align-items: center; gap: 7px; height: 30px; width: 230px; padding: 0 6px 0 9px; border-radius: var(--rad-s); background: var(--inp); border: 1px solid var(--line); color: var(--muted); }
+  .search { display: flex; align-items: center; gap: 7px; height: 30px; width: 270px; padding: 0 6px 0 9px; border-radius: var(--rad-s); background: var(--inp); border: 1px solid var(--line); color: var(--muted); }
   .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--soft); }
   .search input { flex: 1; min-width: 0; border: none; background: none; outline: none; font-size: 12.5px; color: var(--fg); user-select: text; -webkit-user-select: text; }
   .search input::placeholder { color: var(--faint); }
@@ -615,14 +798,21 @@
 
   .chips button { display: inline-flex; align-items: center; gap: 6px; }
   .chips .n { font-size: 11px; opacity: 0.75; font-variant-numeric: tabular-nums; }
+  .chips button.drop, .dz.drop { border-color: var(--accent); background: var(--soft); color: var(--fg); transform: scale(1.04); }
+  .chips button { transition: background-color var(--t-base) var(--ease-out), color var(--t-fast), border-color var(--t-base), transform var(--t-fast) var(--ease-out); }
   .envdot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
   .envdot.production { background: var(--accent); }
   .envdot.staging { background: var(--warn); }
   .envdot.dev { background: var(--info); }
+  .fdot { width: 8px; height: 8px; border-radius: 3px; flex: none; }
+
+  .dropbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: none; padding: 8px 10px; border-radius: var(--rad); border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--soft2); font-size: 12px; animation: wm-rise var(--t-base) var(--ease-out); }
+  .dz { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font-size: 12px; cursor: copy; transition: background-color var(--t-fast) var(--ease-out), border-color var(--t-fast), transform var(--t-fast) var(--ease-out); }
 
   .tblcard { flex: 1; min-height: 160px; }
   .tblcard > .scroll { display: flex; flex-direction: column; }
   table.tbl tbody tr { cursor: default; outline: none; }
+  table.tbl tbody tr.dragging { opacity: 0.5; }
   table.tbl tbody tr:focus-visible td { box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
   table.tbl tbody tr.cur td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
   table.tbl th:first-child, table.tbl td:first-child { padding-right: 0; }
@@ -633,8 +823,10 @@
   .inh { font-style: italic; opacity: 0.8; }
   .tags { display: flex; gap: 4px; align-items: center; overflow: hidden; }
 
-  .bulk { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-radius: var(--rad); background: var(--soft2); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); flex: none; font-size: 12.5px; flex-wrap: wrap; }
-  .bulk b { margin-right: 6px; }
+  .bulk { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 14px; border-radius: var(--rad); background: var(--soft2); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); flex: none; font-size: 12.5px; flex-wrap: wrap; animation: wm-rise var(--t-base) var(--ease-out); }
+  .bulk b { margin-right: 6px; white-space: nowrap; }
+  .bulk .hid { font-weight: 450; color: var(--muted); }
+  .bulk .sep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
 
   .dl { list-style: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--rad-s); background: var(--inp); max-height: 220px; overflow: auto; }
   .dl li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }

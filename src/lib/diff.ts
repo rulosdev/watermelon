@@ -164,3 +164,62 @@ export function countHunks(rows: DiffRow[]): number {
   }
   return n;
 }
+
+/** For each row, the index of the hunk it belongs to, or -1 for unchanged rows. */
+export function hunkIndex(rows: DiffRow[]): Int32Array {
+  const out = new Int32Array(rows.length).fill(-1);
+  let h = -1;
+  let inHunk = false;
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].kind === 'eq') {
+      inHunk = false;
+      continue;
+    }
+    if (!inHunk) h++;
+    inHunk = true;
+    out[i] = h;
+  }
+  return out;
+}
+
+/** The line ending a text mostly uses ("\n" when it has none). */
+export function eolOf(text: string): '\n' | '\r\n' | '\r' {
+  let crlf = 0;
+  let lf = 0;
+  let cr = 0;
+  const n = Math.min(text.length, 2_000_000);
+  for (let i = 0; i < n; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 13) {
+      if (text.charCodeAt(i + 1) === 10) {
+        crlf++;
+        i++;
+      } else cr++;
+    } else if (c === 10) lf++;
+  }
+  if (crlf && crlf >= lf && crlf >= cr) return '\r\n';
+  if (cr > lf) return '\r';
+  return '\n';
+}
+
+/**
+ * Builds a merged text from a side-by-side diff: unchanged lines as they are, and for
+ * every hunk either the server's lines (`a`) or the user's (`b`). Line endings and the
+ * final newline follow the user's version.
+ */
+export function mergeHunks(a: string[], b: string[], rows: DiffRow[], useServer: (hunk: number) => boolean, mine: string): string {
+  const hunks = hunkIndex(rows);
+  const out: string[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const h = hunks[i];
+    if (h < 0) {
+      if (r.b !== null) out.push(b[r.b]);
+    } else if (useServer(h)) {
+      if (r.a !== null) out.push(a[r.a]);
+    } else if (r.b !== null) out.push(b[r.b]);
+  }
+  const eol = eolOf(mine);
+  const trailing = /(\r\n|\n|\r)$/.test(mine);
+  return out.join(eol) + (out.length && trailing ? eol : '');
+}

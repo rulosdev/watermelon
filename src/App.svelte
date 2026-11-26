@@ -25,13 +25,33 @@
   import Settings from './sections/Settings.svelte';
   import Sync from './sections/Sync.svelte';
   import { store } from './lib/state.svelte';
-  import { actionFor, binding, pretty } from './lib/keys';
+  import { actionFor, binding, comboFromEvent, pretty, terminalTakes } from './lib/keys';
   import { api, isTauri } from './lib/api';
   import { fresh } from './lib/motion';
+  import { anyModalOpen } from './lib/modalStack';
 
   let bootError = $state<string | null>(null);
 
   onMount(() => {
+    // Quitting with unsaved editor changes asks first.
+    let unlistenClose: (() => void) | undefined;
+    if (isTauri) {
+      import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
+        const win = getCurrentWindow();
+        unlistenClose = await win.onCloseRequested(async (event) => {
+          const dirty = store.tabs.filter((t) => store.isDirty(t));
+          if (!dirty.length) return;
+          event.preventDefault();
+          const ok = await store.confirm(
+            dirty.length === 1 ? 'Quit without saving?' : `Quit with ${dirty.length} unsaved files?`,
+            `${dirty.map((t) => t.title.slice(2)).join(', ')} ${dirty.length === 1 ? 'has' : 'have'} unsaved changes.`,
+            'Quit anyway',
+            true,
+          );
+          if (ok) await win.destroy();
+        });
+      });
+    }
     store
       .init()
       .then(async () => {
@@ -40,11 +60,12 @@
         if (cfg) (await import('./lib/smoke')).runSmoke(cfg);
       })
       .catch((e) => (bootError = String(e?.message ?? e)));
+    return () => unlistenClose?.();
   });
 
   // remember the open tabs (layout only) for the next launch
   $effect(() => {
-    const snapshot = JSON.stringify(store.tabs.map((t) => [t.kind, t.hostId, t.section, t.path, t.companion, t.title, t.members]));
+    const snapshot = JSON.stringify(store.tabs.map((t) => [t.kind, t.hostId, t.section, t.path, t.companion, t.split, t.title, t.members, t.statsHost, t.shell]));
     void store.activeTabId;
     void snapshot;
     const id = setTimeout(() => store.saveSession(), 400);
@@ -56,6 +77,28 @@
     store.booted && (store.setupRunning || !store.app?.vaultExists || (store.unlocked && store.settings && !store.settings.onboarded)),
   );
   const showLock = $derived(store.booted && !!store.app?.vaultExists && !store.unlocked);
+  // Once the app has been open, it stays mounted under the lock screen: terminals keep
+  // their sessions and editors their unsaved text. It is hidden and inert meanwhile.
+  let everOpen = $state(false);
+  $effect(() => {
+    if (store.unlocked && !showWelcome) everOpen = true;
+    // no vault (started over): nothing of the old workspace may stay mounted
+    if (store.booted && !store.app?.vaultExists) everOpen = false;
+  });
+  const live = $derived(store.unlocked && !showWelcome && !showLock);
+
+  // back from the lock screen: put the cursor back in the terminal that was in front
+  let wasLive = false;
+  $effect(() => {
+    const now = live;
+    if (now && !wasLive) {
+      setTimeout(() => {
+        const ta = document.querySelector<HTMLElement>('.layer .view:not(.hidden) .xterm-helper-textarea');
+        if (ta && (document.activeElement === document.body || !document.activeElement)) ta.focus();
+      }, 120);
+    }
+    wasLive = now;
+  });
 
   function cycle(dir: number) {
     const tabs = store.tabs;
@@ -65,13 +108,34 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    if (!store.unlocked || showWelcome) return;
+    if (!live) return;
+    // Ctrl+1…8: that tab; Ctrl+9: the last one
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && /^[1-9]$/.test(e.key) && !store.paletteOpen && !anyModalOpen()) {
+      const tabs = store.tabs;
+      const target = e.key === '9' ? tabs[tabs.length - 1] : tabs[Number(e.key) - 1];
+      if (target) {
+        store.activate(target.id);
+        e.preventDefault();
+      }
+      return;
+    }
     const a = actionFor(e, store.settings);
     if (!a) return;
+    // keys typed in a terminal belong to the shell unless they're combos it never sees
+    // (the terminal lets them through to xterm, but the event still bubbles up here)
+    if (e.target instanceof Element && e.target.closest('.xterm') && !terminalTakes(comboFromEvent(e))) return;
+    // dialogs own the keyboard; the palette only answers its own toggle
+    if (store.askDialog || anyModalOpen()) return;
+    if (store.paletteOpen && a !== 'palette' && a !== 'paletteAlt') return;
     const t = store.activeTab;
     const handled = (() => {
       switch (a) {
-        case 'palette': store.paletteOpen = !store.paletteOpen; return true;
+        case 'palette':
+        case 'paletteAlt': store.paletteOpen = !store.paletteOpen; return true;
+        case 'reopenTab': store.reopenTab(); return true;
+        case 'splitTerminal':
+          if (t && (t.kind === 'terminal' || t.kind === 'local')) t.split = !t.split;
+          return true;
         case 'settings': store.openSection('settings'); return true;
         case 'shortcuts': store.openSection('settings', { path: 'keyboard' }); return true;
         case 'lock': store.lock(); return true;
@@ -79,7 +143,7 @@
         case 'hosts': store.openSection('hosts'); return true;
         case 'transfers': store.openSection('transfers'); return true;
         case 'newLocal': store.openLocal(); return true;
-        case 'closeTab': if (t) store.closeTab(t.id); return true;
+        case 'closeTab': if (t) store.requestClose([t.id]); return true;
         case 'nextTab': cycle(1); return true;
         case 'prevTab': cycle(-1); return true;
         case 'toggleFiles':
@@ -96,7 +160,7 @@
     }
   }
 
-  const recent = $derived([...store.library.hosts].filter((h) => h.lastUsed).sort((a, b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0)).slice(0, 6));
+  const recent = $derived([...store.library.hosts].filter((h) => h.lastUsed && !h.archived).sort((a, b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0)).slice(0, 6));
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -105,11 +169,11 @@
   <div class="boot"><Logo size={48} /><p>Watermelon could not start: {bootError}</p></div>
 {:else if !store.booted}
   <div class="boot"><Logo size={48} /><span class="spinner"></span></div>
-{:else if showWelcome}
-  <Welcome />
-{:else if showLock}
-  <LockScreen />
 {:else}
+  {#if showWelcome}<Welcome />{/if}
+  {#if showLock}<LockScreen />{/if}
+  {#if everOpen || live}
+  <div class="layer" class:dormant={!live} inert={!live} aria-hidden={!live}>
   <div class="shell">
     <header class="tb">
       <div class="brand"><Logo />Watermelon</div>
@@ -193,6 +257,8 @@
   </div>
   <HostEditor />
   <CommandPalette />
+  </div>
+  {/if}
 {/if}
 
 <Prompts />
@@ -200,6 +266,9 @@
 
 <style>
   .boot { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; color: var(--muted); }
+  .layer { height: 100%; }
+  /* under the lock screen: kept alive, not painted */
+  .layer.dormant { visibility: hidden; }
   .shell { height: 100%; display: flex; flex-direction: column; animation: wm-fade var(--t-slow) var(--ease-out); }
   .tb { height: 42px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 12px 0 14px; background: var(--chrome); border-bottom: 1px solid var(--line); }
   .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; letter-spacing: -0.01em; width: 210px; flex: none; }

@@ -9,12 +9,23 @@
     "core:default",
     "core:window:allow-set-title",
     "core:window:allow-set-focus",
+    "core:window:allow-destroy",
     "dialog:allow-open",
     "dialog:allow-save",
     "dialog:allow-message",
     "dialog:allow-ask",
     "notification:default",
-    "opener:allow-open-url",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://*"
+        },
+        {
+          "url": "http://*"
+        }
+      ]
+    },
     "opener:allow-reveal-item-in-dir",
     "allow-app-state",
     "allow-vault-create",
@@ -139,6 +150,16 @@
     "allow-hosts-export-file",
     "allow-backup-export",
     "allow-backup-import",
-    "allow-onboarding-done"
+    "allow-onboarding-done",
+    "allow-hosts-save-many",
+    "allow-hosts-delete-many",
+    "allow-hosts-restore",
+    "allow-history-clear",
+    "allow-history-remove",
+    "allow-terminal-log-start",
+    "allow-terminal-log-stop",
+    "allow-local-write-text",
+    "allow-snippets-export-file",
+    "allow-snippets-import-file"
   ]
 }

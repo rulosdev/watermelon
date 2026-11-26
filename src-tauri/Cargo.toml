@@ -2,6 +2,7 @@
 name = "watermelon"
 description = "Watermelon: fast, private SSH and SFTP"
 version.workspace = true
+authors.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -20,9 +21,15 @@ tauri = { version = "2", features = ["isolation"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
 tokio = { version = "1.54.1", features = ["full"] }
 wm-core = { path = "../crates/wm-core" }
 zeroize = "1.9.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# logind's PrepareForSleep signal (lock on sleep); already used by the single-instance plugin.
+zbus = "5.9"
 
 [build-dependencies]
 tauri-build = { version = "2", features = ["isolation"] }

@@ -2,6 +2,7 @@
 // Pure functions over the library so they stay easy to test.
 
 import type * as T from '../../lib/types';
+import { shellQuote } from './SftpFiles';
 
 export const ENV_LABEL: Record<T.Environment, string> = {
   production: 'Production',
@@ -93,10 +94,70 @@ export function inherited<K extends keyof T.FolderDefaults>(lib: T.Library, fold
   return null;
 }
 
-export function effectiveUser(lib: T.Library, h: T.Host): { user: string; inherited: boolean } {
-  if (h.user) return { user: h.user, inherited: false };
+/** The identity a host signs in with: its own, else the nearest folder's. */
+export function effectiveIdentity(lib: T.Library, h: T.Host): T.Identity | undefined {
+  const id = h.auth.identityId ?? inherited(lib, h.folderId, 'identityId')?.value ?? null;
+  return id ? lib.identities.find((i) => i.id === id) : undefined;
+}
+
+/** The user the backend signs in as, in its order: host, then identity, then folder. */
+export function effectiveUser(lib: T.Library, h: T.Host): { user: string; inherited: boolean; from: 'host' | 'identity' | 'folder' | null; source: string | null } {
+  const own = h.user.trim();
+  if (own) return { user: own, inherited: false, from: 'host', source: null };
+  const ident = effectiveIdentity(lib, h);
+  if (ident?.user?.trim()) return { user: ident.user.trim(), inherited: true, from: 'identity', source: ident.name };
   const i = inherited(lib, h.folderId, 'user');
-  return { user: i?.value ?? '', inherited: !!i };
+  return { user: i?.value ?? '', inherited: !!i, from: i ? 'folder' : null, source: i?.from.name ?? null };
+}
+
+/** The backend uses the folder's default port when the host keeps 22. */
+export function effectivePort(lib: T.Library, h: T.Host): number {
+  if (h.port && h.port !== 22) return h.port;
+  return inherited(lib, h.folderId, 'port')?.value ?? 22;
+}
+
+/** The host's own jump chain, else the nearest folder's. */
+export function effectiveJumpChain(lib: T.Library, h: T.Host): string[] {
+  const chain = h.jumpChain.length ? h.jumpChain : (inherited(lib, h.folderId, 'jumpChain')?.value ?? []);
+  return chain.filter((id) => id !== h.id);
+}
+
+/** The host's color, else the nearest folder's default color. */
+export function hostColor(lib: T.Library, h: T.Host): string | null {
+  return h.color || inherited(lib, h.folderId, 'color')?.value || null;
+}
+
+/** The environment a host has or inherits from its folders. */
+export function hostEnv(lib: T.Library, h: T.Host): T.Environment {
+  if (h.environment !== 'none') return h.environment;
+  return inherited(lib, h.folderId, 'environment')?.value ?? 'none';
+}
+
+/** `user@host` (or just the host) with the effective user. */
+export function userAtHost(lib: T.Library, h: T.Host): string {
+  const u = effectiveUser(lib, h).user;
+  return `${u ? `${u}@` : ''}${h.address}`;
+}
+
+/** An `ssh` command line that reaches the host the way Watermelon does (user, port, jump hosts). */
+export function sshCommand(lib: T.Library, h: T.Host): string {
+  const hop = (x: T.Host) => {
+    const p = effectivePort(lib, x);
+    const a = x.address.includes(':') && p !== 22 ? `[${x.address}]` : x.address;
+    const u = effectiveUser(lib, x).user;
+    return `${u ? `${u}@` : ''}${a}${p !== 22 ? `:${p}` : ''}`;
+  };
+  const parts = ['ssh'];
+  const jumps = effectiveJumpChain(lib, h)
+    .map((id) => lib.hosts.find((x) => x.id === id))
+    .filter((x): x is T.Host => !!x);
+  // every piece is quoted: addresses and users come from imports and sync, and this is
+  // pasted into a local shell
+  if (jumps.length) parts.push('-J', shellQuote(jumps.map(hop).join(',')));
+  const port = effectivePort(lib, h);
+  if (port !== 22) parts.push('-p', String(port));
+  parts.push(shellQuote(userAtHost(lib, h)));
+  return parts.join(' ');
 }
 
 export interface AuthSummary {
@@ -174,8 +235,10 @@ export function parseDestination(text: string): { user: string | null; host: str
   return { user, host: s, port: port && Number.isFinite(port) ? port : null };
 }
 
-export function hostAddress(h: T.Host): string {
-  return h.port && h.port !== 22 ? `${h.address}:${h.port}` : h.address;
+/** Address with the port when it isn't 22; pass the library to show an inherited port. */
+export function hostAddress(h: T.Host, lib?: T.Library): string {
+  const port = lib ? effectivePort(lib, h) : h.port;
+  return port && port !== 22 ? `${h.address}:${port}` : h.address;
 }
 
 export function statusClass(state: T.ConnState | undefined): string {
@@ -197,14 +260,128 @@ export function statusText(state: T.ConnState | undefined): string {
   return state ? state.charAt(0).toUpperCase() + state.slice(1) : 'Not connected';
 }
 
-/** Case-insensitive search across label, address, user, tags, notes and folder. */
-export function hostMatches(lib: T.Library, h: T.Host, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  const hay = [h.label, h.address, h.user, h.tags.join(' '), h.notes, folderPath(lib, h.folderId), h.environment === 'none' ? '' : h.environment]
-    .join('\n')
-    .toLowerCase();
-  return q.split(/\s+/).every((term) => hay.includes(term) || fuzzy(h.label.toLowerCase(), term));
+// ------------------------------------------------------------------ host search
+
+/** Fields a search can name, like `tag:web` or `is:fav`. */
+export type QueryField = 'tag' | 'user' | 'env' | 'folder' | 'port' | 'is';
+
+export interface HostQuery {
+  /** Free-text terms, lower case; every one must match somewhere. */
+  text: string[];
+  /** Every filter must match; the values of one filter (`env:prod,staging`) match any. */
+  fields: { key: QueryField; values: string[]; negate: boolean }[];
+}
+
+/** One line for placeholders and tooltips. */
+export const QUERY_HINT = 'Name, address or notes · tag:web user:root env:prod folder:eu port:2222 is:fav is:prod · quote values with spaces, -tag:x excludes';
+
+const FIELD_ALIASES: Record<string, QueryField> = { tag: 'tag', tags: 'tag', user: 'user', env: 'env', environment: 'env', folder: 'folder', in: 'folder', port: 'port', is: 'is' };
+const ENV_NAMES: Record<T.Environment, string[]> = { production: ['production', 'prod'], staging: ['staging', 'stage', 'stg'], dev: ['dev', 'development'], none: ['none'] };
+const IS_FLAGS: Record<string, string[]> = { fav: ['fav', 'favorite', 'favourite'], prod: ['prod', 'production'], staging: ['staging'], dev: ['dev'], connected: ['connected', 'online'] };
+
+/** Parses `prod tag:web -env:dev folder:"EU west"` into free text and field filters.
+ *  A field with no value yet (`tag:` while typing) filters nothing. */
+export function parseHostQuery(query: string): HostQuery {
+  const out: HostQuery = { text: [], fields: [] };
+  const field = (neg: string, key: string, raw: string): boolean => {
+    const k = FIELD_ALIASES[key.toLowerCase()];
+    if (!k) return false;
+    const values = raw
+      .split(',')
+      .map((v) => v.trim().toLowerCase())
+      .filter(Boolean);
+    out.fields.push({ key: k, values, negate: neg === '-' });
+    return true;
+  };
+  const re = /(-?)([a-z]+):"([^"]*)"?|"([^"]*)"?|(\S+)/gi;
+  for (const m of query.matchAll(re)) {
+    if (m[2] !== undefined) {
+      if (!field(m[1], m[2], m[3] ?? '')) out.text.push(`${m[2]}:${m[3] ?? ''}`.toLowerCase());
+    } else if (m[4] !== undefined) {
+      if (m[4].trim()) out.text.push(m[4].trim().toLowerCase());
+    } else if (m[5]) {
+      const f = /^(-?)([a-z]+):(.*)$/i.exec(m[5]);
+      if (!f || !field(f[1], f[2], f[3])) out.text.push(m[5].toLowerCase());
+    }
+  }
+  return out;
+}
+
+export function isEmptyQuery(q: HostQuery): boolean {
+  return !q.text.length && !q.fields.some((f) => f.values.length);
+}
+
+/** Context the pure matcher can't know by itself. */
+export interface MatchContext {
+  connected?: (h: T.Host) => boolean;
+}
+
+function fieldMatches(lib: T.Library, h: T.Host, key: QueryField, v: string, ctx: MatchContext): boolean {
+  switch (key) {
+    case 'tag':
+      return h.tags.some((t) => t.toLowerCase().includes(v));
+    case 'user':
+      return effectiveUser(lib, h).user.toLowerCase().includes(v);
+    case 'env':
+      return ENV_NAMES[hostEnv(lib, h)].some((n) => n.startsWith(v));
+    case 'folder':
+      return folderChain(lib, h.folderId).some((f) => f.name.toLowerCase().includes(v));
+    case 'port':
+      return String(effectivePort(lib, h)) === v;
+    case 'is': {
+      const flag = Object.keys(IS_FLAGS).find((k) => IS_FLAGS[k].some((n) => n.startsWith(v)));
+      if (flag === 'fav') return h.favorite;
+      if (flag === 'prod') return hostEnv(lib, h) === 'production';
+      if (flag === 'staging') return hostEnv(lib, h) === 'staging';
+      if (flag === 'dev') return hostEnv(lib, h) === 'dev';
+      if (flag === 'connected') return !!ctx.connected?.(h);
+      return false;
+    }
+  }
+}
+
+function haystack(lib: T.Library, h: T.Host): string {
+  const env = hostEnv(lib, h);
+  return [h.label, h.address, effectiveUser(lib, h).user, h.tags.join(' '), h.notes, folderPath(lib, h.folderId), env === 'none' ? '' : env].join('\n').toLowerCase();
+}
+
+/** Does the host match a parsed query? */
+export function matchesQuery(lib: T.Library, h: T.Host, q: HostQuery, ctx: MatchContext = {}): boolean {
+  for (const f of q.fields) {
+    if (!f.values.length) continue;
+    const hit = f.values.some((v) => fieldMatches(lib, h, f.key, v, ctx));
+    if (hit === f.negate) return false;
+  }
+  if (!q.text.length) return true;
+  const hay = haystack(lib, h);
+  const label = h.label.toLowerCase();
+  return q.text.every((term) => hay.includes(term) || fuzzy(label, term));
+}
+
+/** How well the free text matches (higher is better); for ranking matches. */
+export function hostScore(lib: T.Library, h: T.Host, q: HostQuery): number {
+  if (!q.text.length) return 1;
+  const label = h.label.toLowerCase();
+  const addr = h.address.toLowerCase();
+  let s = 0;
+  for (const t of q.text) {
+    if (label === t) s += 120;
+    else if (label.startsWith(t)) s += 90;
+    else if (label.includes(t)) s += 70 - Math.min(20, label.indexOf(t));
+    else if (addr.startsWith(t)) s += 60;
+    else if (addr.includes(t)) s += 45;
+    else if (h.tags.some((x) => x.toLowerCase().startsWith(t))) s += 35;
+    else if (effectiveUser(lib, h).user.toLowerCase().startsWith(t)) s += 30;
+    else if (folderPath(lib, h.folderId).toLowerCase().includes(t)) s += 25;
+    else if (fuzzy(label, t)) s += 20;
+    else s += 10;
+  }
+  return s / q.text.length;
+}
+
+/** Search across label, address, user, tags, notes and folder, with field filters. */
+export function hostMatches(lib: T.Library, h: T.Host, query: string, ctx: MatchContext = {}): boolean {
+  return matchesQuery(lib, h, parseHostQuery(query), ctx);
 }
 
 /** Subsequence match: "pa1" matches "prod-api-01". */

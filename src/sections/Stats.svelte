@@ -8,6 +8,7 @@
   import { api, copyText, errorKind, errorMessage } from '../lib/api';
   import { store, fmtBytes, fmtRate, fmtDuration, fmtAgo, type Tab, type MenuItem } from '../lib/state.svelte';
   import type { Disk, Host, ServerStats, Service } from '../lib/types';
+  import { QUERY_HINT, matchesQuery, parseHostQuery, userAtHost } from './parts/HostsUtil';
 
   let { tab }: { tab: Tab } = $props();
 
@@ -32,22 +33,29 @@
   let logs = $state<{ name: string; text: string | null; error: string | null } | null>(null);
   let pickQuery = $state('');
   let seq = 0;
+  /** Polling stops on errors that another try won't fix by itself; the banner offers the way out. */
+  let halted = $state<'notConnected' | 'cancelled' | 'auth' | 'hostKey' | null>(null);
+  let failures = $state(0);
+  let connecting = $state(false);
 
   const hostId = $derived(tab.statsHost ?? null);
   const host = $derived(store.hostById(hostId));
   const env = $derived(store.envOf(host));
   const isActive = $derived(store.activeTabId === tab.id);
-  const running = $derived(!!hostId && isActive && visible && !userPaused);
-  const pausedReason = $derived(userPaused ? 'Paused' : !visible ? 'Paused · window hidden' : !isActive ? 'Paused · tab hidden' : '');
+  const running = $derived(!!hostId && isActive && visible && !userPaused && !halted);
+  const pausedReason = $derived(
+    halted ? (halted === 'notConnected' || halted === 'cancelled' ? 'Stopped · not connected' : 'Stopped') : userPaused ? 'Paused' : !visible ? 'Paused · window hidden' : !isActive ? 'Paused · tab hidden' : '',
+  );
+  const connState = $derived(hostId ? store.conn[hostId]?.state : undefined);
   const root = $derived(stats ? rootDisk(stats.disks) : null);
   const memPct = $derived(stats && stats.memTotal ? (stats.memUsed / stats.memTotal) * 100 : 0);
   const unreachable = $derived(!!err && ['connection', 'timeout', 'ssh', 'hostKey', 'auth'].includes(err.kind));
 
   const hostsSorted = $derived.by(() => {
-    const q = pickQuery.trim().toLowerCase();
+    const pq = parseHostQuery(pickQuery);
     const on = (h: Host) => store.conn[h.id]?.state === 'connected';
     return store.library.hosts
-      .filter((h) => !h.archived && (!q || h.label.toLowerCase().includes(q) || h.address.toLowerCase().includes(q)))
+      .filter((h) => !h.archived && matchesQuery(store.library, h, pq, { connected: on }))
       .sort((a, b) => Number(on(b)) - Number(on(a)) || (b.lastUsed ?? 0) - (a.lastUsed ?? 0) || a.label.localeCompare(b.label));
   });
 
@@ -85,17 +93,57 @@
         tx: push(hist.tx, s.netTxBps),
         load: push(hist.load, s.load[0]),
       };
+      failures = 0;
+      halted = null;
     } catch (e) {
       if (my !== seq) return;
-      err = { msg: errorMessage(e), kind: errorKind(e) };
+      const msg = errorMessage(e);
+      const kind = errorKind(e);
+      err = { msg, kind };
+      if (kind === 'notConnected' || /not connected|no (open )?connection/i.test(msg)) halted = 'notConnected';
+      else if (kind === 'cancelled' || /^cancelled$/i.test(msg)) halted = 'cancelled';
+      else if (kind === 'auth' || kind === 'hostKey') halted = kind;
+      else failures++;
     } finally {
       if (my === seq) loading = false;
     }
   }
 
   function refresh() {
-    if (hostId) poll(hostId);
+    if (!hostId) return;
+    halted = null;
+    poll(hostId);
   }
+
+  /** Opens the connection the stats are read over, then starts polling again. */
+  async function connectNow() {
+    const h = hostId;
+    if (!h || connecting) return;
+    connecting = true;
+    try {
+      await api.connectionConnect(h);
+      if (h === hostId) {
+        halted = null;
+        err = null;
+        await poll(h);
+      }
+    } catch (e) {
+      if (h === hostId) err = { msg: errorMessage(e), kind: errorKind(e) };
+      store.error(`Could not connect to ${store.hostById(h)?.label ?? 'the host'}`, e);
+    } finally {
+      connecting = false;
+    }
+  }
+
+  // a connection opened elsewhere (a terminal, SFTP) brings the stats back
+  $effect(() => {
+    if (connState === 'connected' && untrack(() => halted === 'notConnected' || halted === 'cancelled')) {
+      untrack(() => {
+        halted = null;
+        refresh();
+      });
+    }
+  });
 
   // a different host starts from scratch
   $effect(() => {
@@ -106,6 +154,8 @@
       err = null;
       lastAt = 0;
       loading = false;
+      halted = null;
+      failures = 0;
       hist = empty();
     });
   });
@@ -116,9 +166,11 @@
     const h = hostId;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // after failures that may pass (timeouts, a dropped link) wait longer between tries
+    const delay = () => Math.min(60_000, INTERVAL * 2 ** Math.min(untrack(() => failures), 4));
     const loop = async () => {
       await poll(h);
-      if (!stopped) timer = setTimeout(loop, INTERVAL);
+      if (!stopped && !untrack(() => halted)) timer = setTimeout(loop, delay());
     };
     const since = Date.now() - untrack(() => lastAt);
     timer = setTimeout(loop, since >= INTERVAL ? 0 : INTERVAL - since);
@@ -229,7 +281,7 @@
     <div class="card pickcard">
       <div class="psearch">
         <Icon name="search" size={14} />
-        <input class="pinput" placeholder="Search hosts" bind:value={pickQuery} use:autofocus aria-label="Search hosts" spellcheck="false" />
+        <input class="pinput" placeholder="Search hosts · tag:web env:prod is:connected" title={QUERY_HINT} bind:value={pickQuery} use:autofocus aria-label="Search hosts" spellcheck="false" />
       </div>
       <div class="list scroll">
         {#each hostsSorted as h (h.id)}
@@ -239,7 +291,7 @@
             <span class="dot {c === 'connected' ? '' : 'off'}"></span>
             <div class="grow">
               <b>{h.label}{#if e !== 'none'}<span class="badge {e}">{e === 'production' ? 'prod' : e}</span>{/if}</b>
-              <small class="mono">{h.user ? h.user + '@' : ''}{h.address}</small>
+              <small class="mono">{userAtHost(store.library, h)}</small>
             </div>
             <span class="mut when">{c === 'connected' ? 'connected' : h.lastUsed ? fmtAgo(h.lastUsed) : ''}</span>
             <Icon name="chev" size={14} />
@@ -283,11 +335,16 @@
       <div class="banner err">
         <Icon name="alert" size={15} />
         <span class="grow">
-          {unreachable ? `${host?.label ?? 'The host'} is unreachable: ` : 'Could not read stats: '}{err.msg}
+          {halted === 'notConnected' ? `${host?.label ?? 'The host'} isn't connected` : halted === 'cancelled' ? 'Connecting was cancelled' : unreachable ? `${host?.label ?? 'The host'} is unreachable: ${err.msg}` : `Could not read stats: ${err.msg}`}
           {#if stats && lastAt}<span class="mut"> · showing the sample from {fmtAgo(lastAt)}</span>{/if}
         </span>
-        <button class="btn sm pri" onclick={refresh} disabled={loading}>{#if loading}<span class="spinner"></span>{/if}Retry</button>
+        {#if (halted === 'notConnected' || halted === 'cancelled') && connState !== 'connected'}
+          <button class="btn sm pri" onclick={connectNow} disabled={connecting || loading}>{#if connecting}<span class="spinner"></span>{:else}<Icon name="term" size={12} />{/if}Connect</button>
+        {:else}
+          <button class="btn sm pri" onclick={refresh} disabled={loading}>{#if loading}<span class="spinner"></span>{:else}<Icon name="refresh" size={12} />{/if}Retry</button>
+        {/if}
       </div>
+      {#if halted}<p class="mut haltnote">{halted === 'notConnected' || halted === 'cancelled' ? 'Stats are read over an open connection, so nothing is retried until you connect.' : halted === 'auth' ? 'Sign-in failed, so stats stopped refreshing. Check the host’s user and key, then retry.' : 'The host key wasn’t accepted, so stats stopped refreshing.'}</p>{:else if failures > 1}<p class="mut haltnote">Trying again every {Math.round(Math.min(60_000, INTERVAL * 2 ** Math.min(failures, 4)) / 1000)} s.</p>{/if}
     {/if}
 
     {#if !stats}
@@ -476,6 +533,7 @@
   .use span { width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
   .cmd { font-size: 12px; }
   .empty.small { padding: 20px 14px; }
+  .haltnote { font-size: 11.5px; margin: -6px 0 0 4px; flex: none; }
   .logs { font: 11.5px/1.55 var(--mono); white-space: pre-wrap; word-break: break-all; max-height: 62vh; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--rad-s); background: var(--tbg); color: var(--tfg); margin: 0; }
   .pickcard { flex: 1; min-height: 0; max-width: 720px; }
   .psearch { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--muted); flex: none; }

@@ -56,6 +56,8 @@ for (const k of keys) k.usedByHosts = hosts.filter((h) => h.auth.keyId === k.id)
 const db = {
   unlocked: false,
   vaultExists: true,
+  history: {} as Record<string, string[]>,
+  trash: {} as Record<string, T.Host[]>,
   password: '',
   recoveryKey: '' as string,
   recoveryAt: null as number | null,
@@ -406,8 +408,60 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
       db.knownHosts = db.knownHosts.filter((k) => !(k.host === a.host && k.port === a.port));
       return r(undefined);
     case 'history_get':
-      return r(['systemctl status api', 'df -h', 'journalctl -u api -n 50', 'cd /srv/api && ls -la']);
-    case 'history_add':
+      return r([...(db.history[a.hostId] ?? ['systemctl status api', 'df -h', 'journalctl -u api -n 50', 'cd /srv/api && ls -la'])]);
+    case 'history_add': {
+      const list = (db.history[a.hostId] ??= ['systemctl status api', 'df -h', 'journalctl -u api -n 50', 'cd /srv/api && ls -la']);
+      const i = list.indexOf(a.line);
+      if (i >= 0) list.splice(i, 1);
+      list.push(a.line);
+      return r(undefined);
+    }
+    case 'history_remove':
+      db.history[a.hostId] = (db.history[a.hostId] ?? []).filter((l) => l !== a.line);
+      return r(undefined);
+    case 'history_clear':
+      db.history[a.hostId] = [];
+      return r(undefined);
+    case 'hosts_save_many': {
+      const out: T.Host[] = [];
+      for (const h of a.hosts as T.Host[]) {
+        const i = db.library.hosts.findIndex((x) => x.id === h.id);
+        if (i >= 0) db.library.hosts[i] = h;
+        else db.library.hosts.push({ ...h, id: h.id || id() });
+        out.push(h);
+      }
+      emit({ type: 'libraryChanged' });
+      return r(out);
+    }
+    case 'hosts_delete_many': {
+      const token = id();
+      db.trash[token] = db.library.hosts.filter((h) => a.ids.includes(h.id));
+      db.library.hosts = db.library.hosts.filter((h) => !a.ids.includes(h.id));
+      emit({ type: 'libraryChanged' });
+      return r(token);
+    }
+    case 'hosts_restore': {
+      const back = db.trash[a.token];
+      if (!back) throw { kind: 'notFound', message: 'Too late to undo' };
+      delete db.trash[a.token];
+      db.library.hosts.push(...back);
+      emit({ type: 'libraryChanged' });
+      return r(back.length);
+    }
+    case 'local_write_text':
+      return r(undefined);
+    case 'snippets_export_file':
+      return r(a.ids ? a.ids.length : db.snippets.length);
+    case 'snippets_import_file': {
+      db.snippets.push({ id: id(), name: 'Imported: disk usage', command: 'df -h', description: 'From a file', tags: ['imported'], updatedAt: Date.now() } as T.Snippet);
+      emit({ type: 'libraryChanged' });
+      return r(1);
+    }
+    case 'terminal_log_start':
+      emit({ type: 'terminalLog', sessionId: a.id, path: a.path });
+      return r(undefined);
+    case 'terminal_log_stop':
+      emit({ type: 'terminalLog', sessionId: a.id, path: null });
       return r(undefined);
     case 'keys_list':
       return r(structuredClone(db.keys));
@@ -699,8 +753,8 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
 
 /** Test helpers for the browser preview. */
 export const mockDemo = {
-  hostKeyPrompt(kind: 'new' | 'changed' = 'changed') {
-    emit({ type: 'hostKeyPrompt', promptId: id(), hostId: 'h-api1', host: '10.0.4.11', port: 22, algorithm: kind === 'changed' ? 'ecdsa-sha2-nistp256' : 'ssh-ed25519', fingerprint: 'SHA256:pX9aK3dN7wQe2LrT5yUv8bHn1mZc4sFg6jDk0oPiRtE', randomart: keys[0].randomart, kind, savedAlgorithm: kind === 'changed' ? 'ssh-ed25519' : null, savedFingerprint: kind === 'changed' ? 'SHA256:7Hq2LmZ0c9VbTnR3wXyA5kPfE8sDg1uJo4iQ6hWtYcM' : null, savedAt: kind === 'changed' ? now - 86400000 * 260 : null });
+  hostKeyPrompt(kind: 'new' | 'newType' | 'changed' = 'changed') {
+    emit({ type: 'hostKeyPrompt', promptId: id(), hostId: 'h-api1', host: '10.0.4.11', port: 22, algorithm: kind === 'changed' ? 'ecdsa-sha2-nistp256' : 'ssh-ed25519', fingerprint: 'SHA256:pX9aK3dN7wQe2LrT5yUv8bHn1mZc4sFg6jDk0oPiRtE', randomart: keys[0].randomart, kind, known: kind === 'newType' ? [{ algorithm: 'ecdsa-sha2-nistp256', fingerprint: 'SHA256:7Hq2LmZ0c9VbTnR3wXyA5kPfE8sDg1uJo4iQ6hWtYcM' }] : undefined, savedAlgorithm: kind === 'changed' ? 'ssh-ed25519' : null, savedFingerprint: kind === 'changed' ? 'SHA256:7Hq2LmZ0c9VbTnR3wXyA5kPfE8sDg1uJo4iQ6hWtYcM' : null, savedAt: kind === 'changed' ? now - 86400000 * 260 : null });
   },
   choicePrompt() {
     emit({ type: 'choicePrompt', promptId: id(), title: '3 items already exist', message: 'Including /srv/api/docker-compose.yml. Choose what happens to all of them.', choices: [{ id: 'cancel', label: 'Cancel transfer', primary: false, danger: false }, { id: 'skip', label: 'Skip existing', primary: false, danger: false }, { id: 'overwrite', label: 'Replace all', primary: true, danger: true }], defaultChoice: 'cancel' });

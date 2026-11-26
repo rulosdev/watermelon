@@ -79,6 +79,8 @@ pub struct Host {
     pub legacy_algorithms: bool,
     pub encoding: String,
     pub sftp_start_dir: Option<String>,
+    /// Remote paths saved for quick access in the file browser.
+    pub bookmarks: Vec<String>,
     pub term_theme: Option<String>,
     pub favorite: bool,
     pub archived: bool,
@@ -115,6 +117,7 @@ impl Default for Host {
             legacy_algorithms: false,
             encoding: "utf-8".into(),
             sftp_start_dir: None,
+            bookmarks: Vec::new(),
             term_theme: None,
             favorite: false,
             archived: false,
@@ -562,7 +565,10 @@ pub struct AppState {
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct FileEntry {
+    /// The real name, exactly as the server (or the local disk) reports it. Operations use this.
     pub name: String,
+    /// The escaped form to show, set only when escaping changed the name.
+    pub display_name: Option<String>,
     /// "file" | "dir" | "symlink" | "other"
     pub kind: String,
     pub size: u64,

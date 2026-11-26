@@ -15,7 +15,7 @@ use wm_core::model::{Host, HostAuth, Tunnel, TunnelKind};
 use wm_core::paths::Paths;
 use wm_core::prompts::{AuthAnswer, HostKeyDecision};
 use wm_core::transfers::TransferRequest;
-use wm_core::{Core, Error, keys, ops, sftp, terminal};
+use wm_core::{Core, Error, keys, ops, sftp, terminal, transfers};
 use zeroize::Zeroizing;
 
 struct AutoSink {
@@ -24,6 +24,8 @@ struct AutoSink {
     passphrase: Mutex<Option<String>>,
     choice: Mutex<String>,
     host_key_prompts: Mutex<Vec<String>>,
+    /// How many trusted keys each host-key prompt listed.
+    host_key_known: Mutex<Vec<usize>>,
 }
 
 impl EventSink for AutoSink {
@@ -32,6 +34,7 @@ impl EventSink for AutoSink {
         match e {
             Event::HostKeyPrompt(p) => {
                 self.host_key_prompts.lock().unwrap().push(p.kind.clone());
+                self.host_key_known.lock().unwrap().push(p.known.len());
                 let _ = core.prompts.respond_host_key(&p.prompt_id, *self.decision.lock().unwrap());
             }
             Event::AuthPrompt(p) => {
@@ -83,6 +86,26 @@ async fn wait_transfer(core: &Arc<Core>, id: &str) -> wm_core::events::TransferI
     }
 }
 
+async fn wait_for(what: &str, secs: u64, mut ok: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !ok() {
+        assert!(start.elapsed() < Duration::from_secs(secs), "timed out waiting for {what}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn text_of(buf: &Arc<Mutex<Vec<u8>>>) -> String {
+    String::from_utf8_lossy(&buf.lock().unwrap()).to_string()
+}
+
+async fn wait_text(buf: &Arc<Mutex<Vec<u8>>>, needle: &str, secs: u64) {
+    let start = Instant::now();
+    while !text_of(buf).contains(needle) {
+        assert!(start.elapsed() < Duration::from_secs(secs), "no {needle:?} in the terminal output: {:?}", text_of(buf));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 async fn echo_server() -> u16 {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = l.local_addr().unwrap().port();
@@ -130,6 +153,7 @@ async fn end_to_end() {
         passphrase: Mutex::new(Some("test-passphrase".into())),
         choice: Mutex::new("overwrite".into()),
         host_key_prompts: Mutex::new(vec![]),
+        host_key_known: Mutex::new(vec![]),
     });
     let core = Core::new(Paths::at(tmp.path()), sink.clone()).unwrap();
     sink.core.set(Arc::downgrade(&core)).ok();
@@ -175,6 +199,55 @@ async fn end_to_end() {
     }
     core.terminals.close(&sid);
 
+    // ---- logging a remote terminal to a file (plain text)
+    let log_path = tmp.path().join("session.log");
+    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let b2 = buf.clone();
+    let sid = terminal::open_remote(&core, &h.id, 100, 30, Arc::new(move |d| b2.lock().unwrap().extend(d))).await.unwrap();
+    core.terminals.log_start(&core, &sid, &log_path.display().to_string(), true).unwrap();
+    // The output differs from the echoed input. (No quotes or brackets: an interactive
+    // fish 4 auto-closes them while "typing".) The first prompt may take a while: fish
+    // waits up to 10 s for terminal query answers nobody sends here.
+    core.terminals.write(&sid, b"echo wm-log-ok | tr a-z A-Z\r".to_vec()).unwrap();
+    wait_text(&buf, "WM-LOG-OK", 30).await;
+    core.terminals.log_stop(&core, &sid).unwrap();
+    wait_for("the log file", 5, || std::fs::read_to_string(&log_path).is_ok_and(|t| t.contains("WM-LOG-OK"))).await;
+    let log = std::fs::read(&log_path).unwrap();
+    assert!(!log.contains(&0x1b), "plain logs have no escape sequences: {:?}", String::from_utf8_lossy(&log));
+    assert!(!log.windows(2).any(|w| w == b"\r\n"), "CRLF became LF");
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&log_path).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    core.terminals.close(&sid);
+
+    // ---- tmux configured: without tmux on the server it falls back to the login shell, and
+    // only then are shell integration and the startup command typed
+    let has_tmux = conn.exec_sh("command -v tmux", None, Duration::from_secs(10), 256).await.unwrap().ok();
+    let th = core
+        .host_save(Host {
+            tmux_session: Some("wm-e2e".into()),
+            shell_integration: true,
+            startup_command: Some("echo wm-startup-ok | tr a-z A-Z".into()),
+            ..host("e2e-tmux", &plain.id)
+        })
+        .unwrap();
+    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let b2 = buf.clone();
+    let tsid = terminal::open_remote(&core, &th.id, 100, 30, Arc::new(move |d| b2.lock().unwrap().extend(d))).await.unwrap();
+    if has_tmux {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert!(!text_of(&buf).contains("WM-STARTUP-OK"), "nothing is typed into tmux");
+        core.terminals.close(&tsid);
+        let _ = conn.exec_sh("tmux kill-session -t wm-e2e", None, Duration::from_secs(10), 256).await;
+    } else {
+        wait_text(&buf, "WM-STARTUP-OK", 30).await;
+        core.terminals.write(&tsid, b"true\r".to_vec()).unwrap();
+        // ours: the status right before the folder (fish 4 also sends 133 marks of its own)
+        wait_text(&buf, "\x1b]133;D;0\x07\x1b]7;file://", 30).await;
+        core.terminals.close(&tsid);
+    }
+
     // ---- local terminal
     let lbuf = Arc::new(Mutex::new(Vec::<u8>::new()));
     let l2 = lbuf.clone();
@@ -184,7 +257,10 @@ async fn end_to_end() {
         assert!(start.elapsed() < Duration::from_secs(10), "local terminal output: {}", String::from_utf8_lossy(&lbuf.lock().unwrap()));
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    let pid = core.terminals.list().into_iter().find(|s| s.id == lsid).and_then(|s| s.pid).expect("local pid");
     core.terminals.close(&lsid);
+    // Closing hangs the shell up (and types nothing into it): the process goes away.
+    wait_for("the local shell to exit", 10, || !std::path::Path::new(&format!("/proc/{pid}")).exists()).await;
 
     // ---- SFTP operations
     let rdir = format!("/tmp/wm-e2e-{}", &wm_core::model::new_id()[..8]);
@@ -205,6 +281,45 @@ async fn end_to_end() {
     let names: Vec<_> = listing.entries.iter().map(|e| e.name.as_str()).collect();
     assert!(names.contains(&"b.txt") && names.contains(&"link"), "{names:?}");
     assert!(listing.entries.iter().any(|e| e.kind == "symlink" && e.link_target.as_deref() == Some("b.txt")));
+
+    // saving through a symlink writes its target and keeps the link
+    sftp::write_text(&core, &h.id, &format!("{rdir}/link"), "through the link\n", None, false).await.unwrap();
+    assert_eq!(sftp::stat(&core, &h.id, &format!("{rdir}/link")).await.unwrap().kind, "symlink");
+    assert_eq!(sftp::read_text(&core, &h.id, &format!("{rdir}/b.txt"), 1 << 20).await.unwrap().content, "through the link\n");
+    assert_eq!(sftp::stat(&core, &h.id, &format!("{rdir}/b.txt")).await.unwrap().permissions, 0o640, "the target keeps its mode");
+
+    // `~` paths
+    assert_eq!(sftp::canonicalize(&core, &h.id, "~").await.unwrap(), sftp::home(&core, &h.id).await.unwrap());
+
+    // a file that isn't UTF-8 is not silently rewritten; names that aren't UTF-8 don't
+    // break deleting or folder transfers
+    let setup = format!(
+        "cd {d} && printf 'caf\\351\\n' > latin1.txt && mkdir mixed && echo ok > mixed/ok.txt && touch \"mixed/$(printf 'bad\\377name')\"",
+        d = wm_core::sanitize::shell_quote(&rdir)
+    );
+    assert!(conn.exec_sh(&setup, None, Duration::from_secs(10), 1024).await.unwrap().ok());
+    let latin1 = format!("{rdir}/latin1.txt");
+    let t = sftp::read_text(&core, &h.id, &latin1, 1 << 20).await.unwrap();
+    assert!(t.lossy, "{t:?}");
+    assert!(matches!(sftp::write_text(&core, &h.id, &latin1, "café\n", None, false).await, Err(Error::Invalid(_))));
+    sftp::write_text_with(&core, &h.id, &latin1, "café\n", None, false, true).await.unwrap();
+    let t = sftp::read_text(&core, &h.id, &latin1, 1 << 20).await.unwrap();
+    assert!(!t.lossy && t.content == "café\n");
+    let mixed_dir = tmp.path().join("mixed-down");
+    std::fs::create_dir_all(&mixed_dir).unwrap();
+    let md = core
+        .transfers
+        .start(&core, TransferRequest { host_id: h.id.clone(), direction: "download".into(), sources: vec![format!("{rdir}/mixed")], dest_dir: mixed_dir.display().to_string(), dest_host_id: None, conflict: None })
+        .unwrap();
+    let info = wait_transfer(&core, &md[0]).await;
+    assert_eq!(info.state, "done", "{info:?}");
+    assert_eq!(info.files_total, 1, "the badly named file is skipped");
+    assert_eq!(std::fs::read_to_string(mixed_dir.join("mixed/ok.txt")).unwrap(), "ok\n");
+    sftp::delete(&core, &h.id, &[format!("{rdir}/mixed")]).await.expect("deleting a folder with a non-UTF-8 name");
+    let home = sftp::home(&core, &h.id).await.unwrap();
+    for bad in ["~", "~/", "/", &format!("{home}/"), &format!("{rdir}/../..")] {
+        assert!(matches!(sftp::delete(&core, &h.id, &[bad.to_string()]).await, Err(Error::Invalid(_))), "{bad} must be refused");
+    }
 
     // ---- transfers: upload, download, server-to-server, conflicts, resume
     let local = tmp.path().join("payload.bin");
@@ -244,16 +359,43 @@ async fn end_to_end() {
     assert_eq!(wait_transfer(&core, &again[0]).await.state, "done");
     assert!(sftp::list(&core, &h.id, &rdir).await.unwrap().entries.iter().any(|e| e.name == "payload (2).bin"));
 
-    // resume a download from a partial file
-    let resume_dir = tmp.path().join("resume");
-    std::fs::create_dir_all(&resume_dir).unwrap();
-    std::fs::write(resume_dir.join("payload.bin.wm-part"), &data[..5 * 1024 * 1024]).unwrap();
-    let rs = core
-        .transfers
-        .start(&core, TransferRequest { host_id: h.id.clone(), direction: "download".into(), sources: vec![remote_file.clone()], dest_dir: resume_dir.display().to_string(), dest_host_id: None, conflict: None })
-        .unwrap();
-    assert_eq!(wait_transfer(&core, &rs[0]).await.state, "done");
-    assert_eq!(sha256_file(&resume_dir.join("payload.bin")), want);
+    // resume a download from a partial file: only when its marker matches the source
+    let remote_mtime = sftp::stat(&core, &h.id, &remote_file).await.unwrap().mtime as u32;
+    let marker = transfers::resume_marker(data.len() as u64, Some(remote_mtime)).unwrap();
+    let stale = transfers::resume_marker(data.len() as u64, Some(remote_mtime - 60)).unwrap();
+    let garbage = vec![0x5au8; 5 * 1024 * 1024];
+    let download_into = |name: &str, part: &[u8], mark: Option<&str>| {
+        let dir = tmp.path().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dst = dir.join("payload.bin").display().to_string();
+        std::fs::write(transfers::part_name(&dst), part).unwrap();
+        if let Some(m) = mark {
+            std::fs::write(transfers::part_marker_name(&dst), m).unwrap();
+        }
+        let id = core
+            .transfers
+            .start(&core, TransferRequest { host_id: h.id.clone(), direction: "download".into(), sources: vec![remote_file.clone()], dest_dir: dir.display().to_string(), dest_host_id: None, conflict: None })
+            .unwrap()
+            .remove(0);
+        (dir, id)
+    };
+    // the right bytes and a matching marker: resumed
+    let (dir, id) = download_into("resume", &data[..5 * 1024 * 1024], Some(&marker));
+    assert_eq!(wait_transfer(&core, &id).await.state, "done");
+    assert_eq!(sha256_file(&dir.join("payload.bin")), want);
+    assert!(!std::path::Path::new(&transfers::part_marker_name(&dir.join("payload.bin").display().to_string())).exists());
+    // a part from another version of the file (or without a marker): starts over
+    for (name, mark) in [("stale", Some(stale.as_str())), ("unmarked", None)] {
+        let (dir, id) = download_into(name, &garbage, mark);
+        let info = wait_transfer(&core, &id).await;
+        assert_eq!(info.state, "done", "{name}: {info:?}");
+        assert_eq!(sha256_file(&dir.join("payload.bin")), want, "{name}: restarted from zero");
+    }
+    // proof that a matching marker really resumes: garbage kept as the prefix fails the checksum
+    let (_, id) = download_into("resumed-garbage", &garbage, Some(&marker));
+    let info = wait_transfer(&core, &id).await;
+    assert_eq!(info.state, "failed", "{info:?}");
+    assert_eq!(info.checksum_ok, Some(false));
 
     // server to server (a second host entry for the same server)
     let h2 = core.host_save(Host { label: "e2e-b".into(), ..host("e2e-b", &plain.id) }).unwrap();
@@ -299,7 +441,35 @@ async fn end_to_end() {
     let rt = save("remote", TunnelKind::Remote, "127.0.0.1");
     let rst = core.tunnels.start(&core, &rt.id, false).await.unwrap();
     assert_eq!(roundtrip(rst.bound_port.unwrap(), b"through-remote").await, b"through-remote");
+    // The -R forward lives on the connection: when it drops the tunnel stops (with an
+    // error) and comes back with the next connection.
+    core.ssh.existing(&h.id).await.expect("pooled connection").disconnect().await;
+    wait_for("the remote tunnel to notice", 10, || !core.tunnels.is_running(&rt.id)).await;
+    core.ssh.get(&core, &h.id).await.expect("reconnect");
+    let start = Instant::now();
+    let port = loop {
+        if let Some(p) = core.tunnels.statuses().into_iter().find(|s| s.id == rt.id && s.status == "running").and_then(|s| s.bound_port) {
+            break p;
+        }
+        assert!(start.elapsed() < Duration::from_secs(15), "the remote tunnel did not come back");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert_eq!(roundtrip(port, b"after-reconnect").await, b"after-reconnect");
+    // After the user's "Disconnect" it stays stopped.
+    core.ssh.close(&core, &h.id).await;
+    wait_for("the remote tunnel to stop", 10, || !core.tunnels.is_running(&rt.id)).await;
+    let conn = core.ssh.get(&core, &h.id).await.expect("reconnect");
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(!core.tunnels.is_running(&rt.id), "a disconnected tunnel doesn't come back by itself");
     core.tunnels.stop_all();
+
+    // ---- "Disconnect" ends terminals instead of being undone by auto-reconnect
+    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let b2 = buf.clone();
+    let dsid = terminal::open_remote(&core, &h2.id, 80, 24, Arc::new(move |d| b2.lock().unwrap().extend(d))).await.unwrap();
+    core.ssh.close(&core, &h2.id).await;
+    wait_for("the terminal to end", 10, || !core.terminals.list().iter().any(|s| s.id == dsid)).await;
+    assert!(text_of(&buf).contains("disconnected") && !text_of(&buf).contains("reconnected"), "{}", text_of(&buf));
 
     // ---- jump host chain
     let jumped = core.host_save(Host { jump_chain: vec![h.id.clone()], ..host("e2e-jumped", &plain.id) }).unwrap();
@@ -347,6 +517,24 @@ async fn end_to_end() {
     assert_eq!(sink.host_key_prompts.lock().unwrap().last().map(String::as_str), Some("changed"));
     *sink.decision.lock().unwrap() = HostKeyDecision::Replace;
     core.ssh.get(&core, &h.id).await.expect("replaced key connects");
+
+    // ---- only another key type is trusted (the server doesn't offer it): "newType",
+    // listing what is trusted, and trusting it keeps the other key
+    core.mutate(|d| {
+        for k in d.known_hosts.iter_mut() {
+            k.algorithm = "ecdsa-sha2-nistp256".into();
+            k.fingerprint = "SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB".into();
+        }
+        Ok(())
+    })
+    .unwrap();
+    core.ssh.close_all().await;
+    *sink.decision.lock().unwrap() = HostKeyDecision::Trust;
+    core.ssh.get(&core, &h.id).await.expect("a new key type is trusted like a first connection");
+    assert_eq!(sink.host_key_prompts.lock().unwrap().last().map(String::as_str), Some("newType"));
+    assert!(sink.host_key_known.lock().unwrap().last().is_some_and(|n| *n >= 1));
+    let kh = core.known_hosts().unwrap();
+    assert!(kh.iter().any(|k| k.algorithm == "ecdsa-sha2-nistp256") && kh.iter().any(|k| k.algorithm == "ssh-ed25519"), "{kh:?}");
 
     // ---- clean up
     sftp::delete(&core, &h.id, &[rdir.clone(), rdir2.clone()]).await.unwrap();

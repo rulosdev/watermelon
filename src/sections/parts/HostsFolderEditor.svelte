@@ -9,7 +9,12 @@
   import HostsPicker from './HostsPicker.svelte';
   import { HOST_COLORS, deepCopy, folderSubtree, folderTree, isValidPort } from './HostsUtil';
 
-  let { folder = null, parentId = null, onclose }: { folder?: T.Folder | null; parentId?: string | null; onclose: () => void } = $props();
+  let {
+    folder = null,
+    parentId = null,
+    onsaved,
+    onclose,
+  }: { folder?: T.Folder | null; parentId?: string | null; onsaved?: (f: T.Folder) => void; onclose: () => void } = $props();
 
   const blank = (): T.Folder => ({
     id: '',
@@ -69,9 +74,10 @@
     f.defaults.user = f.defaults.user?.trim() || null;
     saving = true;
     try {
-      await api.folderSave($state.snapshot(f) as T.Folder);
-      store.toast('success', isNew ? `Folder “${f.name.trim()}” created` : 'Folder saved');
+      const saved = await api.folderSave({ ...($state.snapshot(f) as T.Folder), name: f.name.trim() });
+      store.toast('success', isNew ? `Folder “${saved.name}” created` : 'Folder saved');
       onclose();
+      onsaved?.(saved);
     } catch (e) {
       store.error('Folder not saved', e);
     } finally {

@@ -9,6 +9,15 @@ const params = new URLSearchParams(location.hash.slice(1));
 const promptId = params.get('id') ?? location.hash.slice(1);
 const accent = params.get('accent');
 if (accent && /^#[0-9a-fA-F]{3,8}$/.test(accent)) document.documentElement.style.setProperty('--accent', accent);
+// Text on the accent (white or near-black, computed by the app like the main window does).
+const accentFg = params.get('fg');
+if (accentFg && /^#[0-9a-fA-F]{3,8}$/.test(accentFg)) document.documentElement.style.setProperty('--accent-fg', accentFg);
+// "dark" | "light" | "system", from the appearance setting.
+const theme = params.get('theme');
+const systemLight = window.matchMedia('(prefers-color-scheme: light)');
+const applyTheme = () => document.documentElement.classList.toggle('light', theme === 'light' || (theme === 'system' && systemLight.matches));
+applyTheme();
+if (theme === 'system') systemLight.addEventListener('change', applyTheme);
 
 const root = document.getElementById('prompt')!;
 

@@ -20,6 +20,7 @@ pub mod sshconfig;
 pub mod stats;
 pub mod sync;
 pub mod terminal;
+pub mod termlog;
 pub mod transfers;
 pub mod tunnels;
 pub mod vault;

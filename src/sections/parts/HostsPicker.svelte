@@ -5,7 +5,7 @@
   import Modal from '../../components/Modal.svelte';
   import Icon from '../../components/Icon.svelte';
   import { store } from '../../lib/state.svelte';
-  import { ENV_BADGE, folderPath, hostAddress, hostMatches } from './HostsUtil';
+  import { ENV_BADGE, QUERY_HINT, effectiveUser, folderPath, hostAddress, matchesQuery, parseHostQuery } from './HostsUtil';
 
   let {
     title = 'Choose hosts',
@@ -35,9 +35,10 @@
     setTimeout(() => inputEl?.focus(), 30);
   });
 
+  const pq = $derived(parseHostQuery(query));
   const hosts = $derived(
     store.library.hosts
-      .filter((h) => !h.archived && !exclude.includes(h.id) && hostMatches(store.library, h, query))
+      .filter((h) => !h.archived && !exclude.includes(h.id) && matchesQuery(store.library, h, pq, { connected: (x) => store.conn[x.id]?.state === 'connected' }))
       .sort((a, b) => a.label.localeCompare(b.label)),
   );
 
@@ -71,7 +72,8 @@
     <input
       bind:this={inputEl}
       class="input grow"
-      placeholder="Filter by name, address or tag"
+      placeholder="Filter: name, tag:web, env:prod, folder:eu…"
+      title={QUERY_HINT}
       aria-label="Filter hosts"
       bind:value={query}
       onkeydown={(e) => {
@@ -86,11 +88,12 @@
   <div class="list pk scroll">
     {#each hosts as h (h.id)}
       {@const env = store.envOf(h)}
+      {@const u = effectiveUser(store.library, h).user}
       <button class="lr" class:sel={picked.has(h.id)} role={multiple ? 'checkbox' : 'radio'} aria-checked={picked.has(h.id)} onclick={() => toggle(h.id)} ondblclick={() => { if (!multiple) { toggle(h.id); done(); } }}>
         {#if multiple}<span class="check" class:on={picked.has(h.id)}></span>{:else}<span class="radio" class:on={picked.has(h.id)}></span>{/if}
         <div class="grow">
           <b class="row">{h.label}{#if env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}</b>
-          <small class="mono">{h.user ? `${h.user}@` : ''}{hostAddress(h)}{#if h.folderId} · {folderPath(store.library, h.folderId)}{/if}</small>
+          <small class="mono">{u ? `${u}@` : ''}{hostAddress(h, store.library)}{#if h.folderId} · {folderPath(store.library, h.folderId)}{/if}</small>
         </div>
       </button>
     {:else}

@@ -4,10 +4,50 @@
   import { store } from '../lib/state.svelte';
   import { isTopModal, popModal, pushModal } from '../lib/modalStack';
   import { fadeOut, flip, popOut, slideOut } from '../lib/motion';
+  import { trapFocus } from '../lib/focus';
 
   let menuEl: HTMLDivElement | undefined = $state();
   /** ox/oy: where the click was, relative to the menu, so it grows out of the cursor. */
   let pos = $state({ x: 0, y: 0, ox: 0, oy: 0 });
+
+  // Keyboard: the open menu takes focus (arrows move, Enter picks, Escape closes) and
+  // gives it back to whatever had it (a terminal, a tree row…) when it closes.
+  let menuReturn: HTMLElement | null = null;
+  $effect(() => {
+    const open = !!store.menu;
+    if (open) {
+      if (!menuReturn) menuReturn = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setTimeout(() => menuEl?.focus({ preventScroll: true }), 0);
+    } else if (menuReturn) {
+      const back = menuReturn;
+      menuReturn = null;
+      setTimeout(() => {
+        const at = document.activeElement;
+        if (back.isConnected && (!at || at === document.body || !at.isConnected)) back.focus({ preventScroll: true });
+      }, 0);
+    }
+  });
+
+  function menuKey(e: KeyboardEvent) {
+    if (!menuEl) return;
+    const items = [...menuEl.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+    if (!items.length) return;
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    let next = -1;
+    if (e.key === 'ArrowDown') next = i < 0 ? 0 : (i + 1) % items.length;
+    else if (e.key === 'ArrowUp') next = i <= 0 ? items.length - 1 : i - 1;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = items.length - 1;
+    else if (e.key === 'Tab') {
+      e.preventDefault();
+      close();
+      return;
+    }
+    if (next >= 0) {
+      e.preventDefault();
+      items[next].focus();
+    }
+  }
 
   $effect(() => {
     const m = store.menu;
@@ -52,7 +92,7 @@
 />
 
 {#if store.menu}
-  <div class="menu" bind:this={menuEl} style="left:{pos.x}px; top:{pos.y}px; --origin: {pos.ox}px {pos.oy}px" role="menu" out:fadeOut={{ duration: 90 }}>
+  <div class="menu" bind:this={menuEl} tabindex="-1" onkeydown={menuKey} style="left:{pos.x}px; top:{pos.y}px; --origin: {pos.ox}px {pos.oy}px" role="menu" out:fadeOut={{ duration: 90 }}>
     {#each store.menu.items as it}
       {#if it.separator}<hr />
       {:else if it.header}<div class="mh">{it.header}</div>
@@ -70,7 +110,7 @@
 {#if store.askDialog}
   {@const a = store.askDialog}
   <div class="overlay" role="presentation" style="z-index: 250" out:fadeOut>
-    <form class="dlg" class:danger={a.danger} style="width: min(480px, 94vw)" out:popOut onsubmit={(e) => { e.preventDefault(); if (!askBlocked) answer(true); }}>
+    <form class="dlg" class:danger={a.danger} style="width: min(480px, 94vw)" out:popOut use:trapFocus={{ initial: a.input !== undefined || a.typeToConfirm !== undefined ? '#ask-in' : a.danger ? '.df .btn:not(.pri)' : '.df .btn.pri' }} onsubmit={(e) => { e.preventDefault(); if (!askBlocked) answer(true); }}>
       <div class="dh">{#if !a.danger}<Icon name="info" class="acc" />{:else}<Icon name="alert" />{/if}{a.title}</div>
       <div class="db">
         {#if a.message}<p class="selectable" style="white-space: pre-wrap">{a.message}</p>{/if}

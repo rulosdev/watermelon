@@ -34,7 +34,19 @@ struct Running {
 #[derive(Default)]
 pub struct Tunnels {
     running: Mutex<HashMap<Id, Running>>,
+    /// Remote (-R) tunnels that stopped because their connection dropped: they start again
+    /// with the host's next connection.
+    resume: Mutex<HashMap<Id, Resume>>,
 }
+
+struct Resume {
+    host_id: Id,
+    /// The address it listened on when it was started (and confirmed, if public).
+    bind_address: String,
+}
+
+/// How often a remote forward checks that its connection is still there.
+const REMOTE_CHECK: Duration = Duration::from_secs(2);
 
 pub fn is_loopback(addr: &str) -> bool {
     let a = addr.trim().trim_start_matches('[').trim_end_matches(']');
@@ -62,26 +74,64 @@ impl Tunnels {
     }
 
     pub fn stop(&self, id: &str) {
+        self.resume.lock().unwrap().remove(id);
         if let Some(r) = self.running.lock().unwrap().remove(id) {
             let _ = r.stop.send(true);
         }
     }
 
     pub fn stop_all(&self) {
+        self.resume.lock().unwrap().clear();
         for (_, r) in self.running.lock().unwrap().drain() {
             let _ = r.stop.send(true);
         }
     }
 
-    /// Starts every auto-start tunnel of a host that isn't running yet.
+    /// The user disconnected the host: its dropped remote tunnels don't come back.
+    pub fn forget_host(&self, host_id: &str) {
+        self.resume.lock().unwrap().retain(|_, r| r.host_id != host_id);
+    }
+
+    /// Starts every auto-start tunnel of a host that isn't running yet, and the remote
+    /// forwards that were running when the host's previous connection dropped.
     pub async fn autostart(&self, core: &Arc<Core>, host_id: &str) {
-        let Ok(list) = core.read(|d| d.tunnels.iter().filter(|t| t.host_id == host_id && t.auto_start).cloned().collect::<Vec<_>>()) else {
+        let Ok(list) = core.read(|d| d.tunnels.iter().filter(|t| t.host_id == host_id).cloned().collect::<Vec<_>>()) else {
             return;
         };
         for t in list {
-            if !self.is_running(&t.id) && (is_loopback(&t.bind_address) || t.kind == TunnelKind::Remote && is_loopback(&t.bind_address)) {
+            let resumed = self.resume.lock().unwrap().remove(&t.id);
+            if self.is_running(&t.id) {
+                continue;
+            }
+            if let Some(r) = resumed {
+                // It was running before the drop: a public address it was confirmed for
+                // still counts as confirmed, one edited in since then doesn't.
+                let _ = self.start(core, &t.id, r.bind_address == t.bind_address).await;
+            } else if t.auto_start && is_loopback(&t.bind_address) {
                 let _ = self.start(core, &t.id, false).await;
             }
+        }
+    }
+
+    /// A remote forward's connection closed: the forward is gone on the server too. When
+    /// it dropped (`resume` set), the tunnel is reported as stopped with an error and comes
+    /// back with the next connection; when the user disconnected, it just stops.
+    fn connection_lost(&self, id: &str, status: &Arc<Mutex<TunnelStatus>>, resume: Option<Resume>) {
+        let mut running = self.running.lock().unwrap();
+        // Only if this run is still the current one (not stopped or restarted meanwhile).
+        if !running.get(id).is_some_and(|r| Arc::ptr_eq(&r.status, status)) {
+            return;
+        }
+        if resume.is_some() {
+            let mut s = status.lock().unwrap();
+            s.status = "error".into();
+            s.bound_port = None;
+            s.error = Some("The connection to the server closed. The tunnel starts again when the host reconnects.".into());
+        }
+        // Dropping the stop sender ends the reporter, which announces it.
+        running.remove(id);
+        if let Some(r) = resume {
+            self.resume.lock().unwrap().insert(id.to_string(), r);
         }
     }
 
@@ -100,7 +150,7 @@ impl Tunnels {
         self.running.lock().unwrap().insert(id.into(), Running { stop: stop_tx, counters: counters.clone(), status: status.clone() });
         let result = match t.kind {
             TunnelKind::Local | TunnelKind::Dynamic => start_listener(core, &t, stop_rx.clone(), counters.clone()).await,
-            TunnelKind::Remote => start_remote(core, &t, stop_rx.clone(), counters.clone()).await,
+            TunnelKind::Remote => start_remote(core, &t, stop_rx.clone(), counters.clone(), status.clone()).await,
         };
         match result {
             Ok(port) => {
@@ -130,7 +180,12 @@ fn spawn_reporter(core: Arc<Core>, id: String, mut stop: watch::Receiver<bool>, 
         loop {
             tokio::select! {
                 _ = stop.changed() => {
-                    let s = TunnelStatus { id: id.clone(), status: "stopped".into(), ..Default::default() };
+                    let cur = status.lock().unwrap().clone();
+                    let s = if cur.status == "error" {
+                        TunnelStatus { id: id.clone(), status: "error".into(), error: cur.error, ..Default::default() }
+                    } else {
+                        TunnelStatus { id: id.clone(), status: "stopped".into(), ..Default::default() }
+                    };
                     core.emit(Event::Tunnel(s));
                     return;
                 }
@@ -253,7 +308,7 @@ async fn socks5(core: &Arc<Core>, t: &Tunnel, mut sock: TcpStream, peer: SocketA
     }
 }
 
-async fn start_remote(core: &Arc<Core>, t: &Tunnel, stop: watch::Receiver<bool>, counters: Arc<Counters>) -> Result<u16> {
+async fn start_remote(core: &Arc<Core>, t: &Tunnel, stop: watch::Receiver<bool>, counters: Arc<Counters>, status: Arc<Mutex<TunnelStatus>>) -> Result<u16> {
     let conn = core.ssh.get(core, &t.host_id).await?;
     let bind = if t.bind_address.trim().is_empty() { "127.0.0.1".to_string() } else { t.bind_address.clone() };
     let port = conn.handle.tcpip_forward(bind.clone(), t.bind_port as u32).await.map_err(|_| invalid("The server refused the remote forward (is AllowTcpForwarding off, or the port taken?)"))?;
@@ -263,10 +318,30 @@ async fn start_remote(core: &Arc<Core>, t: &Tunnel, stop: watch::Receiver<bool>,
         .unwrap()
         .insert(port, RemoteTarget { tunnel_id: t.id.clone(), host: t.dest_host.clone(), port: t.dest_port, counters });
     let mut stop = stop;
+    let (core, id, host_id, bind_address) = (core.clone(), t.id.clone(), t.host_id.clone(), t.bind_address.clone());
+    // A "Disconnect" from here on is the user's, not a drop.
+    let generation = core.ssh.close_generation(&host_id);
     tokio::spawn(async move {
-        let _ = stop.changed().await;
-        conn.remote_forwards.lock().unwrap().remove(&port);
-        let _ = conn.handle.cancel_tcpip_forward(bind, port).await;
+        // The forward lives on this connection only: when it closes (dropped, replaced
+        // by a reconnect, disconnected), the tunnel must not keep claiming to run.
+        loop {
+            tokio::select! {
+                _ = stop.changed() => {
+                    conn.remote_forwards.lock().unwrap().remove(&port);
+                    let _ = conn.handle.cancel_tcpip_forward(bind, port).await;
+                    return;
+                }
+                _ = tokio::time::sleep(REMOTE_CHECK) => {
+                    if conn.is_closed() {
+                        conn.remote_forwards.lock().unwrap().remove(&port);
+                        let dropped = core.ssh.close_generation(&host_id) == generation;
+                        let resume = dropped.then(|| Resume { host_id: host_id.clone(), bind_address: bind_address.clone() });
+                        core.tunnels.connection_lost(&id, &status, resume);
+                        return;
+                    }
+                }
+            }
+        }
     });
     Ok(port as u16)
 }

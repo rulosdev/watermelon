@@ -36,6 +36,12 @@ impl Paths {
         self.config_dir.join("settings.json")
     }
 
+    /// Held (advisory lock) by the one process allowed to write this profile's vault and
+    /// settings.
+    pub fn lock_file(&self) -> PathBuf {
+        self.data_dir.join("vault.lock")
+    }
+
     /// Private scratch space (attachments, files opened with other apps). 0700.
     pub fn private_tmp(&self) -> PathBuf {
         self.data_dir.join("tmp")
@@ -61,25 +67,57 @@ pub fn restrict_dir(_p: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Takes the exclusive advisory lock on `path` without waiting. Kept while the returned
+/// file stays open (the system drops it when the process ends).
+pub fn try_lock_exclusive(path: &Path) -> std::io::Result<std::fs::File> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).truncate(false).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let f = opts.open(path)?;
+    match f.try_lock() {
+        Ok(()) => Ok(f),
+        Err(std::fs::TryLockError::WouldBlock) => Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "locked by another process")),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    }
+}
+
 /// Writes a file atomically (temp + fsync + rename) with owner-only permissions.
 pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{}.tmp-{}", path.file_name().and_then(|n| n.to_str()).unwrap_or("file"), std::process::id()));
+    // Unique per process, per call and per thread: concurrent writers never share a temp file.
+    let unique = format!("{}-{}-{:08x}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed), u32::from_le_bytes(crate::crypto::random_bytes::<4>()));
+    let tmp = dir.join(format!(".{}.tmp-{unique}", path.file_name().and_then(|n| n.to_str()).unwrap_or("file")));
     {
         let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
+        opts.write(true).create_new(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(0o600);
         }
         let mut f = opts.open(&tmp)?;
-        f.write_all(data)?;
-        f.sync_all()?;
+        let written = f.write_all(data).and_then(|_| f.sync_all());
+        if let Err(e) = written {
+            drop(f);
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
     }
-    std::fs::rename(&tmp, path)?;
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     if let Ok(d) = std::fs::File::open(dir) {
         let _ = d.sync_all();
     }

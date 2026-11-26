@@ -10,6 +10,7 @@
   import EditorDiff from './parts/EditorDiff.svelte';
   import { api, errorKind, errorMessage, pickFile } from '../lib/api';
   import { store, fmtBytes, type Tab } from '../lib/state.svelte';
+  import { eolOf } from '../lib/diff';
   import { baseName, crumbs, shownName } from './parts/SftpFiles';
 
   let { tab }: { tab: Tab } = $props();
@@ -31,9 +32,15 @@
   let sudo = $state(false);
   let offline = $state<string | null>(null);
   let denied = $state(false);
-  let conflict = $state<{ server: string; serverMtime: number; mine: string } | null>(null);
+  let conflict = $state<{ server: string; serverMtime: number; mine: string; lossy: boolean } | null>(null);
   let langName = $state('Plain text');
   let pos = $state({ line: 1, col: 1, lines: 1, sel: 0 });
+  /** The bytes weren't valid UTF-8: shown read-only, never saved from here. */
+  let lossy = $state(false);
+  let eol = $state<'\n' | '\r\n' | '\r'>('\n');
+  let mixedEol = $state(false);
+  let bom = $state(false);
+  let started = false;
 
   let cmHost = $state<HTMLDivElement>();
   let view: EditorView | null = null;
@@ -42,12 +49,16 @@
   let dirtyTimer: ReturnType<typeof setTimeout> | undefined;
   const langComp = new Compartment();
   const roComp = new Compartment();
+  const themeComp = new Compartment();
 
   const host = $derived(store.hostById(hostId));
   const production = $derived(store.envOf(host) === 'production');
   const isActive = $derived(store.activeTabId === tab.id);
   const connState = $derived(store.conn[hostId]?.state);
   const parts = $derived(crumbs(path));
+  const deferred = $derived(!!tab.deferred);
+  const readOnly = $derived(truncated || lossy);
+  const eolLabel = $derived((eol === '\r\n' ? 'CRLF' : eol === '\r' ? 'CR' : 'LF') + (mixedEol ? ' · mixed' : ''));
 
   // ------------------------------------------------------------ language
 
@@ -149,13 +160,21 @@
 
   // ------------------------------------------------------------ editor
 
+  function isLight(): boolean {
+    return document.documentElement.classList.contains('light');
+  }
+
   function extensions(): Extension[] {
-    const light = document.documentElement.classList.contains('light');
     return [
       basicSetup,
-      theme(light),
+      themeComp.of(theme(isLight())),
       langComp.of([]),
-      roComp.of(EditorState.readOnly.of(truncated)),
+      roComp.of(EditorState.readOnly.of(truncated || lossy)),
+      // only this exact separator splits lines, so CRLF (and mixed) files save byte for byte
+      EditorState.lineSeparator.of(eol),
+      // pasted text uses the clipboard's line endings: turn them into this file's, or a
+      // paste into a CRLF file would become one long line
+      EditorView.clipboardInputFilter.of((text) => text.replace(/\r\n|\r|\n/g, eol)),
       EditorState.tabSize.of(4),
       EditorView.updateListener.of((u) => {
         if (u.docChanged) markChanged();
@@ -171,19 +190,38 @@
     ];
   }
 
+  /** The document as it would be saved (with the file's own line endings). */
+  function text(): string {
+    return view ? view.state.sliceDoc() : '';
+  }
+
+  function sameAsBaseline(): boolean {
+    if (!view) return true;
+    const st = view.state;
+    // cheap length check first: every line break counts as one character in the doc
+    const len = st.doc.length + (st.doc.lines - 1) * (st.lineBreak.length - 1);
+    return len === baseline.length && st.sliceDoc() === baseline;
+  }
+
   function markChanged() {
     dirty = true;
     clearTimeout(dirtyTimer);
     dirtyTimer = setTimeout(() => {
-      if (!view) return;
-      const d = view.state.doc;
-      dirty = d.length !== baseline.length || d.toString() !== baseline;
+      if (view) dirty = !sameAsBaseline();
     }, 250);
+  }
+
+  function detectEol(content: string) {
+    eol = eolOf(content);
+    const kinds = Number(/\r\n/.test(content)) + Number(/\r(?!\n)/.test(content)) + Number(/(^|[^\r])\n/.test(content));
+    mixedEol = kinds > 1;
+    bom = content.charCodeAt(0) === 0xfeff;
   }
 
   async function mount(content: string) {
     await tick();
     if (!cmHost) return;
+    detectEol(content);
     const state = EditorState.create({ doc: content, extensions: extensions() });
     if (view) view.setState(state);
     else view = new EditorView({ state, parent: cmHost });
@@ -215,6 +253,7 @@
       baseline = f.content;
       mtime = f.mtime;
       truncated = f.truncated;
+      lossy = !!f.lossy;
       dirty = false;
       conflict = null;
       offline = null;
@@ -245,23 +284,29 @@
     return /disconnect|connection (lost|closed|reset)|broken pipe|channel closed|not connected/i.test(errorMessage(e));
   }
 
-  async function save(force = false) {
+  /** Saves the document. `expected` overrides the modification time the server's copy
+   *  must still have (after a conflict: the version the user just reviewed). */
+  async function save(opts: { expected?: number | null } = {}) {
     if (!view || saving || status !== 'ready') return;
     if (truncated) {
       store.toast('warning', 'Saving is off for this file', 'Only part of it is loaded, so saving would cut it short.');
       return;
     }
-    const content = view.state.doc.toString();
+    if (lossy) {
+      store.toast('warning', 'Saving is off for this file', "It isn't valid UTF-8 text, so saving it from here would change its bytes.");
+      return;
+    }
+    const content = text();
     saving = true;
     offline = null;
     denied = false;
     try {
-      const m = await api.sftpWriteText(hostId, path, content, force ? null : mtime, sudo);
+      const m = await api.sftpWriteText(hostId, path, content, opts.expected !== undefined ? opts.expected : mtime, sudo);
       mtime = m;
       baseline = content;
       size = new TextEncoder().encode(content).length;
       conflict = null;
-      dirty = view ? view.state.doc.toString() !== content : false;
+      dirty = !sameAsBaseline();
       store.toast('success', `Saved ${name}`, sudo ? 'Written with sudo' : undefined);
     } catch (e) {
       if (errorKind(e) === 'conflict') await showConflict(content);
@@ -279,31 +324,68 @@
     try {
       const f = await api.sftpReadText(hostId, path, BIG);
       if (f.binary) {
+        // the user was told: the next save replaces it
+        mtime = f.mtime;
         store.toast('warning', 'The file on the server is now binary', 'Save yours to replace it, or reload.');
         return;
       }
-      conflict = { server: f.content, serverMtime: f.mtime, mine };
+      conflict = { server: f.content, serverMtime: f.mtime, mine, lossy: !!f.lossy };
     } catch (e) {
       if (connectionLost(e)) offline = errorMessage(e);
       else store.error('The file changed on the server, but it could not be read', e);
     }
   }
 
-  function takeServer() {
+  /** Replaces the whole document, as one undoable change. */
+  function setDoc(content: string) {
+    if (!view) return;
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: content } });
+  }
+
+  async function takeServer() {
     const c = conflict;
     if (!c || !view) return;
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: c.server } });
+    if (c.mine !== c.server && !(await store.confirm('Discard your changes?', 'Your edits are replaced by the server version, and this can\'t be undone.', 'Use server version', true))) return;
+    conflict = null;
+    if (c.lossy) {
+      // not valid UTF-8 any more: open it the way a fresh load would (read-only)
+      await load(BIG);
+      return;
+    }
     baseline = c.server;
     mtime = c.serverMtime;
     size = new TextEncoder().encode(c.server).length;
+    // fresh state: the server's copy may use other line endings
+    await mount(c.server);
     dirty = false;
-    conflict = null;
-    view.focus();
   }
 
-  function keepEditing() {
+  /** Back to the editor with what was reviewed: the server's copy is now the base, so the
+   *  next save only fails if the file changes again. */
+  /** Lines from a server copy that isn't valid UTF-8 would be saved with replacement characters. */
+  function lossyMerge(c: { lossy: boolean }, merged: string | null): boolean {
+    if (!c.lossy || merged === null) return false;
+    store.toast('warning', "Changes can't be taken from the server's copy", "It isn't valid UTF-8 text any more. Keep yours, or take the whole server version.");
+    return true;
+  }
+
+  function keepEditing(merged: string | null) {
+    const c = conflict;
+    if (!c || lossyMerge(c, merged)) return;
+    if (merged !== null) setDoc(merged);
+    mtime = c.serverMtime;
+    baseline = c.server;
+    size = new TextEncoder().encode(c.server).length;
     conflict = null;
+    dirty = !sameAsBaseline();
     view?.focus();
+  }
+
+  function saveMine(merged: string | null) {
+    const c = conflict;
+    if (!c || lossyMerge(c, merged)) return;
+    if (merged !== null) setDoc(merged);
+    save({ expected: c.serverMtime });
   }
 
   function saveWithSudo() {
@@ -354,12 +436,25 @@
   });
 
   $effect(() => {
-    const ro = truncated;
-    view?.dispatch({ effects: roComp.reconfigure(EditorState.readOnly.of(ro)) });
+    const ro = readOnly;
+    untrack(() => view?.dispatch({ effects: roComp.reconfigure(EditorState.readOnly.of(ro)) }));
+  });
+
+  // colors follow dark/light and the OS theme (the accent is a CSS variable already)
+  $effect(() => {
+    void store.themeVersion;
+    const light = isLight();
+    untrack(() => view?.dispatch({ effects: themeComp.reconfigure(theme(light)) }));
+  });
+
+  // a tab restored from the last session opens its file only once it is shown
+  $effect(() => {
+    if (deferred || started) return;
+    started = true;
+    untrack(() => load());
   });
 
   onMount(() => {
-    load();
     return () => {
       clearTimeout(dirtyTimer);
       view?.destroy();
@@ -370,6 +465,16 @@
 
 <svelte:window onkeydown={onKey} />
 
+{#if deferred}
+  <div class="ed">
+    <div class="empty">
+      <Icon name="fileCode" size={28} />
+      <h3>{name}</h3>
+      <p>Restored from your last session · {host?.label ?? 'server'}:{shownName(path)}</p>
+      <button class="btn pri" onclick={() => store.updateTab(tab.id, { deferred: false })}><Icon name="bolt" size={14} />Open</button>
+    </div>
+  </div>
+{:else}
 <div class="ed" class:prod={production}>
   <div class="bar">
     <Icon name="fileCode" size={15} class="acc" />
@@ -395,7 +500,7 @@
       <button class="toggle" class:on={sudo} aria-label="Save with sudo" aria-pressed={sudo} onclick={() => (sudo = !sudo)}></button>sudo
     </label>
     <button class="btn ghost sm" onclick={reload} disabled={status === 'loading'} title="Reload from the server"><Icon name="refresh" size={13} />Reload</button>
-    <button class="btn pri sm" onclick={() => save()} disabled={status !== 'ready' || saving || truncated || !!conflict}>
+    <button class="btn pri sm" onclick={() => save()} disabled={status !== 'ready' || saving || readOnly || !!conflict} title={lossy ? "This file isn't valid UTF-8, so it can't be saved from here" : undefined}>
       {#if saving}<span class="spinner"></span>{:else}<Icon name={sudo ? 'lock' : 'check'} size={13} />{/if}Save
       <span class="kbd savek">Ctrl S</span>
     </button>
@@ -416,6 +521,13 @@
       <button class="iconbtn" aria-label="Dismiss" onclick={() => (denied = false)}><Icon name="x" size={13} /></button>
     </div>
   {/if}
+  {#if lossy && status === 'ready'}
+    <div class="banner warn bn">
+      <Icon name="lock" size={15} />
+      <span class="grow">This file isn't valid UTF-8 text, so it's open read-only: saving it from here would change its bytes. Characters that couldn't be read show as �.</span>
+      <button class="btn sm" onclick={openLocalApp}><Icon name="external" size={13} />Open with local app</button>
+    </div>
+  {/if}
   {#if truncated && status === 'ready'}
     <div class="banner warn bn">
       <Icon name="info" size={15} />
@@ -426,6 +538,8 @@
 
   <div class="main">
     {#if conflict}
+      <!-- a new conflict starts fresh: earlier hunk picks belong to the old diff -->
+      {#key conflict.serverMtime}
       <EditorDiff
         server={conflict.server}
         mine={conflict.mine}
@@ -434,8 +548,9 @@
         busy={saving}
         ontake={takeServer}
         onkeep={keepEditing}
-        onsavemine={() => save(true)}
+        onsavemine={saveMine}
       />
+      {/key}
     {/if}
     <div class="cm selectable" class:hidden={!!conflict || status !== 'ready'} bind:this={cmHost}></div>
     {#if status === 'loading'}
@@ -466,13 +581,15 @@
       {#if pos.sel}<span>{pos.sel} selected</span>{/if}
       <span>{pos.lines.toLocaleString()} lines</span>
       <span class="grow"></span>
-      {#if truncated}<span class="warnc">Read-only</span>{/if}
+      {#if readOnly}<span class="warnc">Read-only</span>{/if}
       <span>{langName}</span>
-      <span>UTF-8</span>
+      <span title={mixedEol ? 'This file mixes line endings; they are kept as they are' : 'Line endings, kept as the file has them'}>{eolLabel}</span>
+      <span class:warnc={lossy} title={lossy ? 'Some bytes are not valid UTF-8' : undefined}>{lossy ? 'Not UTF-8' : bom ? 'UTF-8 with BOM' : 'UTF-8'}</span>
       <span class="kbd">Ctrl F</span><span>Find</span>
     </div>
   {/if}
 </div>
+{/if}
 
 <style>
   .ed { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--tbg); position: relative; }

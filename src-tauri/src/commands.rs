@@ -2,7 +2,7 @@
 //! Every command touches the idle timer used by auto-lock.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tauri::State;
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -15,7 +15,7 @@ use zeroize::Zeroizing;
 
 pub struct App {
     pub core: Arc<Core>,
-    pub agents_prev: Mutex<std::collections::HashMap<String, wm_core::events::AgentSession>>,
+    pub agents_prev: Arc<Mutex<std::collections::HashMap<String, wm_core::events::AgentSession>>>,
     /// Where profiles are listed; the open profile's own files are in `core.paths`.
     pub base: wm_core::paths::Paths,
     pub profile_id: String,
@@ -29,6 +29,12 @@ impl App {
 }
 
 type S<'a> = State<'a, App>;
+
+/// Runs file, process and crypto work (every vault or settings save) on the blocking
+/// pool: plain commands would otherwise run on the UI's main thread.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| Error::Other(e.to_string()))?
+}
 
 // ------------------------------------------------------------------ app & vault
 
@@ -52,8 +58,13 @@ pub async fn vault_unlock(s: S<'_>, password: String) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn vault_lock(s: S<'_>) {
-    s.core.vault_lock();
+pub async fn vault_lock(s: S<'_>) -> Result<()> {
+    let core = s.core.clone();
+    blocking(move || {
+        core.vault_lock();
+        Ok(())
+    })
+    .await
 }
 
 // ------------------------------------------------------------------ recovery & profiles
@@ -101,41 +112,50 @@ pub fn profiles_list(s: S<'_>) -> Vec<wm_core::profiles::ProfileInfo> {
 }
 
 #[tauri::command]
-pub fn profile_create(s: S<'_>, name: String) -> Result<wm_core::profiles::ProfileInfo> {
-    wm_core::profiles::create(&s.base, &name)
+pub async fn profile_create(s: S<'_>, name: String) -> Result<wm_core::profiles::ProfileInfo> {
+    let base = s.base.clone();
+    blocking(move || wm_core::profiles::create(&base, &name)).await
 }
 
 #[tauri::command]
-pub fn profile_rename(s: S<'_>, id: String, name: String) -> Result<wm_core::profiles::ProfileInfo> {
-    wm_core::profiles::rename(&s.base, &id, &name)
+pub async fn profile_rename(s: S<'_>, id: String, name: String) -> Result<wm_core::profiles::ProfileInfo> {
+    let base = s.base.clone();
+    blocking(move || wm_core::profiles::rename(&base, &id, &name)).await
 }
 
 /// Moves the profile's folders to the trash, then takes it off the list. If the trash
 /// isn't available nothing changes.
 #[tauri::command]
-pub fn profile_remove(s: S<'_>, id: String) -> Result<()> {
-    let p = wm_core::profiles::list(&s.base).into_iter().find(|p| p.id == id).ok_or_else(|| Error::NotFound("Profile".into()))?;
-    if p.active || id == s.profile_id || id == wm_core::profiles::DEFAULT_ID {
-        return Err(Error::Invalid("This profile can't be removed while it is open".into()));
-    }
-    let dirs = wm_core::profiles::paths_for(&s.base, &id)?;
-    let folders: Vec<String> = [dirs.data_dir, dirs.config_dir].into_iter().filter(|d| d.exists()).map(|d| d.display().to_string()).collect();
-    if !folders.is_empty() {
-        ops::local_trash(&folders, false)?;
-    }
-    wm_core::profiles::remove(&s.base, &id).map(|_| ())
+pub async fn profile_remove(s: S<'_>, id: String) -> Result<()> {
+    let (base, open) = (s.base.clone(), s.profile_id.clone());
+    blocking(move || {
+        let p = wm_core::profiles::list(&base).into_iter().find(|p| p.id == id).ok_or_else(|| Error::NotFound("Profile".into()))?;
+        if p.active || id == open || id == wm_core::profiles::DEFAULT_ID {
+            return Err(Error::Invalid("This profile can't be removed while it is open".into()));
+        }
+        let dirs = wm_core::profiles::paths_for(&base, &id)?;
+        let folders: Vec<String> = [dirs.data_dir, dirs.config_dir].into_iter().filter(|d| d.exists()).map(|d| d.display().to_string()).collect();
+        if !folders.is_empty() {
+            ops::local_trash(&folders, false)?;
+        }
+        wm_core::profiles::remove(&base, &id).map(|_| ())
+    })
+    .await
 }
 
 /// Opens another profile. Watermelon restarts into it, so nothing from this vault stays
-/// in memory next to the other one.
+/// in memory next to the other one. The restart goes through the event loop (this runs
+/// off the main thread), which also releases the single-instance lock first.
 #[tauri::command]
 pub async fn profile_switch(app: tauri::AppHandle, s: S<'_>, id: String) -> Result<()> {
     if id == s.profile_id {
         return Ok(());
     }
-    wm_core::profiles::set_active(&s.base, &id)?;
-    s.core.close_everything().await;
-    app.restart();
+    let base = s.base.clone();
+    blocking(move || wm_core::profiles::set_active(&base, &id)).await?;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), s.core.close_everything()).await;
+    app.request_restart();
+    Ok(())
 }
 
 /// Today in the local time zone, "YYYY-MM-DD".
@@ -181,8 +201,9 @@ pub fn settings_get(s: S<'_>) -> Settings {
 }
 
 #[tauri::command]
-pub fn settings_set(s: S<'_>, settings: Settings) -> Result<Settings> {
-    s.core().set_settings(settings)
+pub async fn settings_set(s: S<'_>, settings: Settings) -> Result<Settings> {
+    let core = s.core().clone();
+    blocking(move || core.set_settings(settings)).await
 }
 
 // ------------------------------------------------------------------ library
@@ -193,48 +214,79 @@ pub fn library_get(s: S<'_>) -> Result<Library> {
 }
 
 #[tauri::command]
-pub fn host_save(s: S<'_>, host: Host) -> Result<Host> {
-    s.core().host_save(host)
+pub async fn host_save(s: S<'_>, host: Host) -> Result<Host> {
+    let core = s.core().clone();
+    blocking(move || core.host_save(host)).await
+}
+
+/// Saves several hosts at once (one vault write, one change event).
+#[tauri::command]
+pub async fn hosts_save_many(s: S<'_>, hosts: Vec<Host>) -> Result<Vec<Host>> {
+    let core = s.core().clone();
+    blocking(move || core.hosts_save_many(hosts)).await
 }
 
 #[tauri::command]
 pub async fn host_delete(s: S<'_>, id: String) -> Result<()> {
     let core = s.core().clone();
     core.ssh.close(&core, &id).await;
-    core.host_delete(&id)
+    blocking(move || core.host_delete(&id)).await
+}
+
+/// Deletes hosts in one go; returns a token that `hosts_restore` accepts for two minutes.
+#[tauri::command]
+pub async fn hosts_delete_many(s: S<'_>, ids: Vec<String>) -> Result<String> {
+    let core = s.core().clone();
+    for id in &ids {
+        core.ssh.close(&core, id).await;
+    }
+    blocking(move || core.hosts_delete_many(&ids)).await
+}
+
+/// Undoes `hosts_delete_many`; returns how many hosts came back.
+#[tauri::command]
+pub async fn hosts_restore(s: S<'_>, token: String) -> Result<u32> {
+    let core = s.core().clone();
+    blocking(move || core.hosts_restore(&token)).await
 }
 
 #[tauri::command]
-pub fn host_duplicate(s: S<'_>, id: String) -> Result<Host> {
-    s.core().host_duplicate(&id)
+pub async fn host_duplicate(s: S<'_>, id: String) -> Result<Host> {
+    let core = s.core().clone();
+    blocking(move || core.host_duplicate(&id)).await
 }
 
 #[tauri::command]
-pub fn folder_save(s: S<'_>, folder: Folder) -> Result<Folder> {
-    s.core().folder_save(folder)
+pub async fn folder_save(s: S<'_>, folder: Folder) -> Result<Folder> {
+    let core = s.core().clone();
+    blocking(move || core.folder_save(folder)).await
 }
 
 #[tauri::command]
-pub fn folder_delete(s: S<'_>, id: String) -> Result<()> {
-    s.core().folder_delete(&id)
+pub async fn folder_delete(s: S<'_>, id: String) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || core.folder_delete(&id)).await
 }
 
 #[tauri::command]
-pub fn identity_save(s: S<'_>, identity: Identity) -> Result<Identity> {
-    s.core().identity_save(identity)
+pub async fn identity_save(s: S<'_>, identity: Identity) -> Result<Identity> {
+    let core = s.core().clone();
+    blocking(move || core.identity_save(identity)).await
 }
 
 #[tauri::command]
-pub fn identity_delete(s: S<'_>, id: String) -> Result<()> {
-    s.core().identity_delete(&id)
+pub async fn identity_delete(s: S<'_>, id: String) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || core.identity_delete(&id)).await
 }
 
 #[tauri::command]
-pub fn password_forget(s: S<'_>, owner: String) -> Result<()> {
+pub async fn password_forget(s: S<'_>, owner: String) -> Result<()> {
     if !(owner.starts_with("host:") || owner.starts_with("identity:")) {
         return Err(Error::Invalid("bad owner".into()));
     }
-    s.core().forget_password(&owner)
+    let core = s.core().clone();
+    blocking(move || core.forget_password(&owner)).await
 }
 
 #[tauri::command]
@@ -243,13 +295,29 @@ pub fn snippets_list(s: S<'_>) -> Result<Vec<Snippet>> {
 }
 
 #[tauri::command]
-pub fn snippet_save(s: S<'_>, snippet: Snippet) -> Result<Snippet> {
-    s.core().snippet_save(snippet)
+pub async fn snippet_save(s: S<'_>, snippet: Snippet) -> Result<Snippet> {
+    let core = s.core().clone();
+    blocking(move || core.snippet_save(snippet)).await
 }
 
 #[tauri::command]
-pub fn snippet_delete(s: S<'_>, id: String) -> Result<()> {
-    s.core().snippet_delete(&id)
+pub async fn snippet_delete(s: S<'_>, id: String) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || core.snippet_delete(&id)).await
+}
+
+/// Writes the snippets (all when `ids` is None) to a JSON file; returns how many.
+#[tauri::command]
+pub async fn snippets_export_file(s: S<'_>, path: String, ids: Option<Vec<String>>) -> Result<u32> {
+    let core = s.core().clone();
+    blocking(move || ops::snippets_export_file(&core, &path, ids)).await
+}
+
+/// Adds the snippets of a JSON file (skipping ones already here); returns how many.
+#[tauri::command]
+pub async fn snippets_import_file(s: S<'_>, path: String) -> Result<u32> {
+    let core = s.core().clone();
+    blocking(move || ops::snippets_import_file(&core, &path)).await
 }
 
 #[tauri::command]
@@ -264,13 +332,15 @@ pub fn workspaces_list(s: S<'_>) -> Result<Vec<Workspace>> {
 }
 
 #[tauri::command]
-pub fn workspace_save(s: S<'_>, workspace: Workspace) -> Result<Workspace> {
-    s.core().workspace_save(workspace)
+pub async fn workspace_save(s: S<'_>, workspace: Workspace) -> Result<Workspace> {
+    let core = s.core().clone();
+    blocking(move || core.workspace_save(workspace)).await
 }
 
 #[tauri::command]
-pub fn workspace_delete(s: S<'_>, id: String) -> Result<()> {
-    s.core().workspace_delete(&id)
+pub async fn workspace_delete(s: S<'_>, id: String) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || core.workspace_delete(&id)).await
 }
 
 #[tauri::command]
@@ -279,8 +349,9 @@ pub fn known_hosts_list(s: S<'_>) -> Result<Vec<KnownHost>> {
 }
 
 #[tauri::command]
-pub fn known_host_delete(s: S<'_>, host: String, port: u16) -> Result<()> {
-    s.core().known_host_delete(&host, port)
+pub async fn known_host_delete(s: S<'_>, host: String, port: u16) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || core.known_host_delete(&host, port)).await
 }
 
 #[tauri::command]
@@ -288,9 +359,22 @@ pub fn history_get(s: S<'_>, host_id: String) -> Result<Vec<String>> {
     s.core().history(&host_id)
 }
 
+/// Cheap: history is kept in memory and saved a moment later.
 #[tauri::command]
-pub fn history_add(s: S<'_>, host_id: String, line: String) -> Result<()> {
+pub async fn history_add(s: S<'_>, host_id: String, line: String) -> Result<()> {
     s.core().history_add(&host_id, &line)
+}
+
+#[tauri::command]
+pub async fn history_clear(s: S<'_>, host_id: String) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || core.history_clear(&host_id)).await
+}
+
+#[tauri::command]
+pub async fn history_remove(s: S<'_>, host_id: String, line: String) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || core.history_remove(&host_id, &line)).await
 }
 
 // ------------------------------------------------------------------ keys
@@ -313,13 +397,15 @@ pub async fn key_import(s: S<'_>, path: String, name: Option<String>) -> Result<
 }
 
 #[tauri::command]
-pub fn key_rename(s: S<'_>, id: String, name: String) -> Result<()> {
-    s.core().key_rename(&id, &name)
+pub async fn key_rename(s: S<'_>, id: String, name: String) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || core.key_rename(&id, &name)).await
 }
 
 #[tauri::command]
-pub fn key_delete(s: S<'_>, id: String) -> Result<()> {
-    s.core().key_delete(&id)
+pub async fn key_delete(s: S<'_>, id: String) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || core.key_delete(&id)).await
 }
 
 #[tauri::command]
@@ -334,8 +420,9 @@ pub fn key_public(s: S<'_>, id: String) -> Result<String> {
 }
 
 #[tauri::command]
-pub fn key_export(s: S<'_>, id: String, path: String, format: String) -> Result<()> {
-    ops::key_export(s.core(), &id, &path, &format)
+pub async fn key_export(s: S<'_>, id: String, path: String, format: String) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || ops::key_export(&core, &id, &path, &format)).await
 }
 
 #[tauri::command]
@@ -436,8 +523,9 @@ pub async fn terminal_open(s: S<'_>, host_id: String, cols: u32, rows: u32, on_d
     terminal::open_remote(&core, &host_id, cols, rows, sink(on_data)).await
 }
 
+/// Async: it runs inside the Tokio runtime (the output task lives there).
 #[tauri::command]
-pub fn terminal_open_local(
+pub async fn terminal_open_local(
     s: S<'_>,
     cols: u32,
     rows: u32,
@@ -450,13 +538,16 @@ pub fn terminal_open_local(
     terminal::open_local(&core, cols, rows, shell, cwd, command, sink(on_data))
 }
 
+/// Kept synchronous on purpose: sync commands run one after another on the main thread,
+/// so keystrokes, pastes and resizes reach the terminal in the order they were sent
+/// (async commands may overtake each other). They only queue the bytes.
 #[tauri::command]
 pub fn terminal_write(s: S<'_>, id: String, data: String) -> Result<()> {
     s.core().terminals.write(&id, data.into_bytes())
 }
 
 /// Pasted text goes through the core: control characters are stripped so the paste
-/// can't escape bracketed paste mode.
+/// can't escape bracketed paste mode. Synchronous, see `terminal_write`.
 #[tauri::command]
 pub fn terminal_paste(s: S<'_>, id: String, text: String, bracketed: bool) -> Result<()> {
     let clean = wm_core::sanitize::sanitize_paste(&text);
@@ -464,9 +555,24 @@ pub fn terminal_paste(s: S<'_>, id: String, text: String, bracketed: bool) -> Re
     s.core().terminals.write(&id, data.into_bytes())
 }
 
+/// Synchronous, see `terminal_write`.
 #[tauri::command]
 pub fn terminal_resize(s: S<'_>, id: String, cols: u32, rows: u32) -> Result<()> {
     s.core.terminals.resize(&id, cols, rows)
+}
+
+/// Copies a terminal's output to `path` (0600, truncated first) until stopped or the
+/// terminal closes; `plain` strips escape sequences and CRLF.
+#[tauri::command]
+pub async fn terminal_log_start(s: S<'_>, id: String, path: String, plain: bool) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || core.terminals.log_start(&core, &id, &path, plain)).await
+}
+
+#[tauri::command]
+pub async fn terminal_log_stop(s: S<'_>, id: String) -> Result<()> {
+    let core = s.core().clone();
+    core.terminals.log_stop(&core, &id)
 }
 
 #[tauri::command]
@@ -552,10 +658,20 @@ pub async fn sftp_read_base64(s: S<'_>, host_id: String, path: String) -> Result
     sftp::read_base64(&core, &host_id, &path, 15 * 1024 * 1024).await
 }
 
+/// `force`: also overwrite a file whose current bytes aren't valid UTF-8 (refused otherwise).
 #[tauri::command]
-pub async fn sftp_write_text(s: S<'_>, host_id: String, path: String, content: String, expected_mtime: Option<u64>, sudo: bool) -> Result<u64> {
+#[allow(clippy::too_many_arguments)]
+pub async fn sftp_write_text(
+    s: S<'_>,
+    host_id: String,
+    path: String,
+    content: String,
+    expected_mtime: Option<u64>,
+    sudo: bool,
+    force: Option<bool>,
+) -> Result<u64> {
     let core = s.core().clone();
-    sftp::write_text(&core, &host_id, &path, &content, expected_mtime, sudo).await
+    sftp::write_text_with(&core, &host_id, &path, &content, expected_mtime, sudo, force.unwrap_or(false)).await
 }
 
 #[tauri::command]
@@ -603,33 +719,39 @@ pub fn local_home() -> String {
 }
 
 #[tauri::command]
-pub fn local_list(path: String) -> Result<DirListing> {
-    ops::local_list(&path)
+pub async fn local_list(path: String) -> Result<DirListing> {
+    blocking(move || ops::local_list(&path)).await
 }
 
 #[tauri::command]
-pub fn local_mkdir(path: String) -> Result<()> {
-    ops::local_mkdir(&path)
+pub async fn local_mkdir(path: String) -> Result<()> {
+    blocking(move || ops::local_mkdir(&path)).await
 }
 
 #[tauri::command]
-pub fn local_rename(from: String, to: String) -> Result<()> {
-    ops::local_rename(&from, &to)
+pub async fn local_rename(from: String, to: String) -> Result<()> {
+    blocking(move || ops::local_rename(&from, &to)).await
 }
 
 #[tauri::command]
-pub fn local_trash(paths: Vec<String>, permanent: Option<bool>) -> Result<bool> {
-    ops::local_trash(&paths, permanent.unwrap_or(false))
+pub async fn local_trash(paths: Vec<String>, permanent: Option<bool>) -> Result<bool> {
+    blocking(move || ops::local_trash(&paths, permanent.unwrap_or(false))).await
 }
 
 #[tauri::command]
-pub fn local_create_file(path: String) -> Result<()> {
-    ops::local_create_file(&path)
+pub async fn local_create_file(path: String) -> Result<()> {
+    blocking(move || ops::local_create_file(&path)).await
 }
 
 #[tauri::command]
-pub fn local_copy(sources: Vec<String>, dest_dir: String) -> Result<usize> {
-    ops::local_copy(&sources, &dest_dir)
+pub async fn local_copy(sources: Vec<String>, dest_dir: String) -> Result<usize> {
+    blocking(move || ops::local_copy(&sources, &dest_dir)).await
+}
+
+/// Saves UTF-8 text to a local file (atomic, owner-only), e.g. terminal output.
+#[tauri::command]
+pub async fn local_write_text(path: String, content: String) -> Result<()> {
+    blocking(move || ops::local_write_text(&path, &content)).await
 }
 
 /// Development smoke test hook. Inert unless WATERMELON_SMOKE=1 is set in the
@@ -714,13 +836,15 @@ pub fn tunnels_list(s: S<'_>) -> Result<TunnelsView> {
 }
 
 #[tauri::command]
-pub fn tunnel_save(s: S<'_>, tunnel: Tunnel) -> Result<Tunnel> {
-    s.core().tunnel_save(tunnel)
+pub async fn tunnel_save(s: S<'_>, tunnel: Tunnel) -> Result<Tunnel> {
+    let core = s.core().clone();
+    blocking(move || core.tunnel_save(tunnel)).await
 }
 
 #[tauri::command]
-pub fn tunnel_delete(s: S<'_>, id: String) -> Result<()> {
-    s.core().tunnel_delete(&id)
+pub async fn tunnel_delete(s: S<'_>, id: String) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || core.tunnel_delete(&id)).await
 }
 
 #[tauri::command]
@@ -756,25 +880,34 @@ pub async fn service_logs(s: S<'_>, host_id: String, name: String) -> Result<Str
 
 // ------------------------------------------------------------------ agents
 
+/// Scans processes: off the main thread.
 #[tauri::command]
-pub fn agents_list(s: S<'_>) -> Vec<wm_core::events::AgentSession> {
-    let mut prev = s.agents_prev.lock().unwrap();
-    ops::agents_tick(&s.core, &mut prev)
+pub async fn agents_list(s: S<'_>) -> Result<Vec<wm_core::events::AgentSession>> {
+    let core = s.core.clone();
+    let prev = s.agents_prev.clone();
+    blocking(move || {
+        let mut prev = prev.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(ops::agents_tick(&core, &mut prev))
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn agent_attach_image(s: S<'_>, data: String, ext: String) -> Result<String> {
-    ops::attach_image(s.core(), &data, &ext)
+pub async fn agent_attach_image(s: S<'_>, data: String, ext: String) -> Result<String> {
+    let core = s.core().clone();
+    blocking(move || ops::attach_image(&core, &data, &ext)).await
 }
 
 #[tauri::command]
-pub fn project_remember(s: S<'_>, path: String, name: Option<String>, pinned: Option<bool>) -> Result<()> {
-    ops::remember_project(s.core(), &path, name, pinned)
+pub async fn project_remember(s: S<'_>, path: String, name: Option<String>, pinned: Option<bool>) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || ops::remember_project(&core, &path, name, pinned)).await
 }
 
 #[tauri::command]
-pub fn project_forget(s: S<'_>, path: String) -> Result<()> {
-    ops::forget_project(s.core(), &path)
+pub async fn project_forget(s: S<'_>, path: String) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || ops::forget_project(&core, &path)).await
 }
 
 // ------------------------------------------------------------------ sync
@@ -785,8 +918,9 @@ pub fn sync_status(s: S<'_>) -> Result<ops::SyncStatus> {
 }
 
 #[tauri::command]
-pub fn sync_configure(s: S<'_>, enabled: bool, folder: Option<String>, what: Option<SyncWhat>) -> Result<ops::SyncStatus> {
-    ops::sync_configure(s.core(), enabled, folder, what)
+pub async fn sync_configure(s: S<'_>, enabled: bool, folder: Option<String>, what: Option<SyncWhat>) -> Result<ops::SyncStatus> {
+    let core = s.core().clone();
+    blocking(move || ops::sync_configure(&core, enabled, folder, what)).await
 }
 
 #[tauri::command]
@@ -796,8 +930,9 @@ pub async fn sync_now(s: S<'_>) -> Result<wm_core::sync::MergeReport> {
 }
 
 #[tauri::command]
-pub fn sync_pairing(s: S<'_>) -> Result<ops::Pairing> {
-    ops::sync_pairing(s.core())
+pub async fn sync_pairing(s: S<'_>) -> Result<ops::Pairing> {
+    let core = s.core().clone();
+    blocking(move || ops::sync_pairing(&core)).await
 }
 
 #[tauri::command]
@@ -806,14 +941,17 @@ pub async fn sync_join(s: S<'_>, code: String, folder: String) -> Result<wm_core
     tokio::task::spawn_blocking(move || ops::sync_join(&core, &code, &folder)).await.map_err(|e| Error::Other(e.to_string()))?
 }
 
+/// The other devices must be paired again afterwards (a notice explains it).
 #[tauri::command]
-pub fn device_revoke(s: S<'_>, id: String) -> Result<()> {
-    ops::device_revoke(s.core(), &id)
+pub async fn device_revoke(s: S<'_>, id: String) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || ops::device_revoke(&core, &id)).await
 }
 
 #[tauri::command]
-pub fn device_rename(s: S<'_>, name: String) -> Result<()> {
-    ops::device_rename(s.core(), &name)
+pub async fn device_rename(s: S<'_>, name: String) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || ops::device_rename(&core, &name)).await
 }
 
 // ------------------------------------------------------------------ import / export
@@ -831,13 +969,15 @@ pub async fn import_apply(s: S<'_>, selection: ops::ImportSelection) -> Result<o
 }
 
 #[tauri::command]
-pub fn hosts_import_file(s: S<'_>, path: String) -> Result<usize> {
-    ops::import_hosts_file(s.core(), &path)
+pub async fn hosts_import_file(s: S<'_>, path: String) -> Result<usize> {
+    let core = s.core().clone();
+    blocking(move || ops::import_hosts_file(&core, &path)).await
 }
 
 #[tauri::command]
-pub fn hosts_export_file(s: S<'_>, path: String) -> Result<usize> {
-    ops::export_hosts_file(s.core(), &path)
+pub async fn hosts_export_file(s: S<'_>, path: String) -> Result<usize> {
+    let core = s.core().clone();
+    blocking(move || ops::export_hosts_file(&core, &path)).await
 }
 
 #[tauri::command]
@@ -853,6 +993,7 @@ pub async fn backup_import(s: S<'_>, path: String) -> Result<ops::ImportReport> 
 }
 
 #[tauri::command]
-pub fn onboarding_done(s: S<'_>) -> Result<()> {
-    s.core().update_settings(|st| st.onboarded = true)
+pub async fn onboarding_done(s: S<'_>) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || core.update_settings(|st| st.onboarded = true)).await
 }

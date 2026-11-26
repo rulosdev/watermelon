@@ -9,9 +9,11 @@
   import { api, copyText, errorKind, errorMessage, isTauri, pickFile, pickFiles } from '../lib/api';
   import { store, fmtBytes, fmtDate, type MenuItem } from '../lib/state.svelte';
   import type { FileEntry, TransferRequest } from '../lib/types';
+  import { bookmarksOf, toggleBookmark } from '../lib/bookmarks.svelte';
   import {
     WM_MIME, drag, nextPaneId, parsePayload, joinPath, parentPath, baseName, crumbs, isRoot, sepOf,
-    isDirLike, fileIcon, isTextLike, isArchive, shownName, hasUnsafeChars, nameError, octal, kindLabel,
+    isDirLike, fileIcon, isTextLike, isArchive, shownName, entryName, hasUnsafeChars, nameError, octal, kindLabel,
+    dirChanged, onDirChanged, sameDir,
   } from '../sections/parts/SftpFiles';
 
   interface Peer {
@@ -30,6 +32,7 @@
     onselect,
     active = true,
     onlabel,
+    onfilter,
   }: {
     hostId: string | null;
     path?: string | null;
@@ -42,6 +45,8 @@
     active?: boolean;
     /** makes the label a button (the SFTP section uses it to switch hosts) */
     onlabel?: (e: MouseEvent) => void;
+    /** the pane's own filter changed (typed, cleared with Escape…) */
+    onfilter?: (f: string) => void;
   } = $props();
 
   const paneId = nextPaneId();
@@ -49,6 +54,8 @@
   const NONE = -1;
   const OVERSCAN = 10;
   const NO_FALLBACK = new Set(['connection', 'auth', 'hostKey', 'cancelled', 'timeout', 'ssh', 'locked']);
+  /** The editor opens text files up to this size (bigger ones load in part first). */
+  const EDITOR_MAX = 50 * 1024 * 1024;
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
   type SortKey = 'name' | 'size' | 'mtime' | 'perm';
@@ -163,6 +170,8 @@
 
   const canSend = $derived(!!peer);
   const peerName = $derived(peer ? (peer.hostId ? (store.hostById(peer.hostId)?.label ?? 'the server') : 'this computer') : '');
+  const bookmarks = $derived(bookmarksOf(hostId));
+  const bookmarked = $derived(!!cwd && bookmarks.includes(cwd));
 
   // ------------------------------------------------------------ helpers
 
@@ -323,7 +332,7 @@
     queueMicrotask(() => ensureVisible(i));
   }
 
-  function open(e: FileEntry) {
+  async function open(e: FileEntry) {
     if (isDirLike(e)) {
       load(full(e.name));
       return;
@@ -331,9 +340,23 @@
     const h = hostId;
     if (h === null) return; // local files: nothing special
     const p = full(e.name);
-    if (isTextLike(e)) store.openEditor(h, p);
-    else if (canSend) sendToPeer([p]);
-    else downloadTo([p]);
+    if (isTextLike(e, EDITOR_MAX)) {
+      store.openEditor(h, p);
+      return;
+    }
+    if (!peer) {
+      downloadTo([p]); // asks where, which is the confirmation
+      return;
+    }
+    // never start a transfer from a double-click without asking
+    const dst = peer;
+    const toLocal = dst.hostId === null;
+    const ok = await store.confirm(
+      toLocal ? `Download ${entryName(e)}?` : `Copy ${entryName(e)} to ${peerName}?`,
+      `This ${fmtBytes(e.size)} file isn't text the editor can open. It will be ${toLocal ? 'downloaded' : 'copied'} to ${shownName(dst.path)}.`,
+      toLocal ? 'Download' : 'Copy',
+    );
+    if (ok) startTransfer(h, [p], { hostId: dst.hostId, path: dst.path });
   }
 
   // ------------------------------------------------------------ effects
@@ -380,6 +403,12 @@
     if (hit) untrack(scheduleRefresh);
   });
 
+  // tell the parent when the filter changes from inside the pane
+  $effect(() => {
+    const f = filter;
+    untrack(() => onfilter?.(f));
+  });
+
   // keep the end of a long path visible
   $effect(() => {
     void cwd;
@@ -399,17 +428,23 @@
   });
 
   onMount(() => {
-    if (!isTauri) return;
+    // another pane changed a folder this one shows (a local copy, a move…)
+    const offDir = onDirChanged((h, dir, from) => {
+      if (from !== paneId && h === hostId && sameDir(dir, cwd)) scheduleRefresh();
+    });
     let unlisten: (() => void) | undefined;
     let gone = false;
-    (async () => {
-      const { getCurrentWebview } = await import('@tauri-apps/api/webview');
-      const u = await getCurrentWebview().onDragDropEvent((ev) => onOsDrag(ev.payload));
-      if (gone) u();
-      else unlisten = u;
-    })().catch(() => {});
+    if (isTauri) {
+      (async () => {
+        const { getCurrentWebview } = await import('@tauri-apps/api/webview');
+        const u = await getCurrentWebview().onDragDropEvent((ev) => onOsDrag(ev.payload));
+        if (gone) u();
+        else unlisten = u;
+      })().catch(() => {});
+    }
     return () => {
       gone = true;
+      offDir();
       unlisten?.();
       clearTimeout(refreshTimer);
       clearTimeout(dragTimer);
@@ -531,13 +566,16 @@
         done();
         const s = selectedEntries();
         if (s.length === 1 && !isDirLike(s[0]) && hostId) store.openEditor(hostId, full(s[0].name));
-      } else if (k === 'd' && selected.size) {
+      } else if (k === 'd' && selected.size && !ev.shiftKey) {
         done();
         if (canSend) sendToPeer(selectedPaths());
         else if (remote) downloadTo(selectedPaths());
       } else if (k === 'r') {
         done();
         refresh();
+      } else if (k === 'l' && !ev.shiftKey) {
+        done();
+        startEdit();
       }
       return;
     }
@@ -577,9 +615,12 @@
       const p = pathText.trim();
       editing = false;
       if (p && p !== cwd) load(p);
+      queueMicrotask(() => scrollEl?.focus());
     } else if (ev.key === 'Escape') {
       ev.preventDefault();
+      ev.stopPropagation();
       editing = false;
+      queueMicrotask(() => scrollEl?.focus());
     } else if (ev.key === 'Tab') {
       // complete a folder name from the current listing
       const s = sepOf(cwd);
@@ -617,7 +658,8 @@
       try {
         const n = await api.localCopy(paths, dst.path);
         store.toast('success', `Copied ${n} file${n === 1 ? '' : 's'}`, `To ${dst.path}`);
-        if (dst.path === cwd) await load(cwd, { push: false });
+        dirChanged(null, dst.path, paneId);
+        if (sameDir(dst.path, cwd)) await load(cwd, { push: false });
       } catch (e) {
         store.error('Could not copy', e);
       }
@@ -654,6 +696,33 @@
 
   // ------------------------------------------------------------ file operations
 
+  /** Other panes showing `dir` on the same side refresh too. */
+  function changed(dir: string) {
+    if (dir) dirChanged(hostId, dir, paneId);
+  }
+
+  // ------------------------------------------------------------ bookmarks
+
+  async function toggleBm() {
+    const p = cwd;
+    if (!p) return;
+    const on = await toggleBookmark(hostId, p);
+    // the full pane shows it on the star; the compact one only has the menu
+    if (compact) store.toast('success', on ? 'Folder bookmarked' : 'Bookmark removed', shownName(p));
+  }
+
+  function bookmarkItems(): MenuItem[] {
+    const items: MenuItem[] = [{ header: 'Bookmarks' }];
+    if (!bookmarks.length) items.push({ label: 'No bookmarks yet', disabled: true });
+    for (const b of bookmarks) items.push({ label: shownName(b), icon: sameDir(b, cwd) ? 'check' : 'star', run: () => { if (!sameDir(b, cwd)) load(b); } });
+    items.push({ separator: true }, { label: bookmarked ? 'Remove this folder' : 'Bookmark this folder', icon: 'star', disabled: !cwd, run: toggleBm });
+    return items;
+  }
+
+  function bookmarkMenu(ev: MouseEvent) {
+    store.openMenuBelow(ev, bookmarkItems());
+  }
+
   async function copyPaths(paths: string[]) {
     try {
       await copyText(paths.join('\n'));
@@ -685,6 +754,7 @@
       if (hostId) await api.sftpMkdir(hostId, p);
       else await api.localMkdir(p);
       await load(cwd, { push: false, select: name });
+      changed(cwd);
     } catch (e) {
       store.error('Could not create the folder', e);
     }
@@ -698,6 +768,7 @@
       if (h === null) await api.localCreateFile(full(name));
       else await api.sftpCreateFile(h, full(name));
       await load(cwd, { push: false, select: name });
+      changed(cwd);
     } catch (e) {
       store.error('Could not create the file', e);
     }
@@ -712,6 +783,7 @@
       if (hostId) await api.sftpRename(hostId, from, to);
       else await api.localRename(from, to);
       await load(cwd, { push: false, select: name });
+      changed(cwd);
     } catch (err) {
       store.error('Could not rename', err);
     }
@@ -734,6 +806,8 @@
     }
     if (!moved.length) return;
     await load(cwd, { push: false });
+    changed(cwd);
+    changed(dir);
     store.toast('success', moved.length === 1 ? `Moved ${shownName(baseName(moved[0][0]))}` : `Moved ${moved.length} items`, `Into ${dir}`, {
       label: 'Undo',
       run: async () => {
@@ -789,6 +863,7 @@
       }
     }
     await load(cwd, { push: false });
+    changed(cwd);
   }
 
   function askChmod(sel: FileEntry[]) {
@@ -937,6 +1012,7 @@
       ...(h ? [{ label: 'Disk usage of this folder', icon: 'chart', run: () => diskUsage(cwd) }] : []),
       ...(h ? [] : [{ label: 'Open a terminal here', icon: 'term', run: () => store.openLocal({ cwd, title: baseName(cwd) || 'Local' }) }]),
       ...(h && compact ? [{ label: 'Open in a full SFTP tab', icon: 'external', run: () => store.openSftp(h, cwd) }] : []),
+      ...(compact ? [{ separator: true }, ...bookmarkItems()] : []),
     ];
     store.openMenu(ev, items);
   }
@@ -1032,6 +1108,7 @@
 
   function onOsDrag(p: DragDropEvent) {
     if (drag.current) return; // a drag between panes, not from the OS
+    if (!store.unlocked) return; // under the lock screen nothing takes drops
     if (p.type === 'leave') {
       osOver = false;
       if (dropRow !== NONE) dropRow = NONE;
@@ -1144,7 +1221,7 @@
         aria-label="Folder path"
       />
     {:else}
-      <div class="crumbs" bind:this={crumbEl} onclick={startEdit} role="button" tabindex="-1" onkeydown={() => {}} title="Click to type a path">
+      <div class="crumbs" bind:this={crumbEl} onclick={startEdit} role="button" tabindex="-1" onkeydown={() => {}} title="Click or press Ctrl+L to type a path">
         {#each crumbList as c, i (c.path)}
           {#if i > 0}<i>›</i>{/if}
           <button
@@ -1156,6 +1233,14 @@
             }}>{shownName(c.label)}</button
           >
         {/each}
+      </div>
+    {/if}
+    {#if !compact}
+      <div class="bm">
+        <button class="iconbtn" class:on={bookmarked} title={bookmarked ? 'Remove this folder from bookmarks' : 'Bookmark this folder'} aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark this folder'} aria-pressed={bookmarked} disabled={!cwd} onclick={toggleBm}>
+          <Icon name="star" size={14} class={bookmarked ? 'filled' : ''} />
+        </button>
+        <button class="iconbtn bmlist" title="Bookmarks" aria-label="Bookmarks" aria-haspopup="menu" onclick={bookmarkMenu}><Icon name="chevd" size={12} /></button>
       </div>
     {/if}
     <div class="tools">
@@ -1238,9 +1323,11 @@
         <thead bind:offsetHeight={headH}>
           <tr>
             {#each cols as k (k)}
-              <th onclick={() => sortBy(k)} class:sorted={sortKey === k} aria-sort={sortKey === k ? (sortDir > 0 ? 'ascending' : 'descending') : 'none'}>
-                {k === 'name' ? 'Name' : k === 'size' ? 'Size' : k === 'mtime' ? 'Modified' : 'Permissions'}
-                {#if sortKey === k}<span class="arrow">{sortDir > 0 ? '▲' : '▼'}</span>{/if}
+              <th class:sorted={sortKey === k} aria-sort={sortKey === k ? (sortDir > 0 ? 'ascending' : 'descending') : 'none'}>
+                <button class="sorth" onclick={() => sortBy(k)} title="Sort by {k === 'name' ? 'name' : k === 'size' ? 'size' : k === 'mtime' ? 'date modified' : 'permissions'}">
+                  {k === 'name' ? 'Name' : k === 'size' ? 'Size' : k === 'mtime' ? 'Modified' : 'Permissions'}
+                  {#if sortKey === k}<span class="arrow">{sortDir > 0 ? '▲' : '▼'}</span>{/if}
+                </button>
               </th>
             {/each}
           </tr>
@@ -1276,7 +1363,7 @@
               <td>
                 <span class="nm" class:sus title={sus ? 'This name contains unusual or invisible characters (shown escaped). It may be trying to look like another file.' : undefined}>
                   <Icon name={fileIcon(e)} size={15} />
-                  <span class="n">{shownName(e.name)}</span>
+                  <span class="n">{entryName(e)}</span>
                   {#if e.kind === 'symlink' && e.linkTarget}<span class="lt">→ {shownName(e.linkTarget)}</span>{/if}
                   {#if sus}<Icon name="alert" size={13} />{/if}
                 </span>
@@ -1362,7 +1449,7 @@
   {@const e = p.entry}
   <Modal title="Properties" icon="info" width={520} onclose={() => (info = null)}>
     <div class="kv selectable">
-      <span>Name</span><code class:sus={e.suspiciousName || hasUnsafeChars(e.name)}>{shownName(e.name)}</code>
+      <span>Name</span><code class:sus={e.suspiciousName || hasUnsafeChars(e.name)}>{entryName(e)}</code>
       <span>Path</span><code>{shownName(p.path)}</code>
       <span>Location</span><span>{remote ? (host?.label ?? 'Server') : 'This computer'}</span>
       <span>Type</span><span>{kindLabel(e)}</span>
@@ -1406,6 +1493,10 @@
   .crumb:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 8%, transparent); }
   .crumb.last { color: var(--fg); font-weight: 600; }
   .pathin { flex: 1; height: 28px; }
+  .bm { display: flex; align-items: center; flex: none; margin-left: -2px; }
+  .bm .iconbtn { width: 24px; }
+  .bm .bmlist { width: 16px; margin-left: -3px; }
+  .bm :global(.filled) { fill: currentColor; }
 
   .filter { display: flex; align-items: center; gap: 8px; height: 32px; flex: none; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
   .finput { flex: 1; min-width: 0; background: none; border: none; outline: none; color: var(--fg); font-size: 12.5px; user-select: text; -webkit-user-select: text; }
@@ -1415,6 +1506,8 @@
   .list:focus-visible { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
   .fl th { user-select: none; white-space: nowrap; }
   .fl th:hover { color: var(--fg); }
+  .sorth { width: 100%; min-width: 0; background: none; border: none; padding: 0; margin: 0; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; display: inline-flex; align-items: center; border-radius: 3px; }
+  .sorth:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
   .fl th.sorted { color: var(--fg); }
   .fl th .arrow { font-size: 8px; margin-left: 4px; color: var(--accent); vertical-align: 1px; }
   .fl tbody td { height: var(--rh); padding-top: 0; padding-bottom: 0; }
