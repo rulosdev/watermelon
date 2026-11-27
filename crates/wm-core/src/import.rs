@@ -33,7 +33,7 @@ pub struct ImportScan {
 }
 
 /// Size limit for any file read during an import.
-const MAX_IMPORT_FILE: u64 = 16 * 1024 * 1024;
+pub const MAX_IMPORT_FILE: u64 = 16 * 1024 * 1024;
 /// Upper bound on records taken from one import.
 const MAX_RECORDS: usize = 10_000;
 
@@ -177,17 +177,56 @@ pub fn scan_with(paths: &ImportPaths) -> ImportScan {
     out
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
+pub(crate) fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
 fn read_limited(path: &Path) -> Option<String> {
-    let meta = std::fs::metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > MAX_IMPORT_FILE {
-        return None;
-    }
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = read_file_limited(path, MAX_IMPORT_FILE).ok()?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Reads a regular file of at most `limit` bytes. The size reported on disk can't be
+/// trusted (files in /proc report 0 and stream gigabytes), so the read itself is bounded
+/// too. The file is opened non-blocking, so a FIFO is refused instead of hanging the
+/// import; symlinks are followed, as ssh does.
+pub fn read_file_limited(path: &Path, limit: u64) -> crate::Result<Vec<u8>> {
+    use std::io::Read;
+    let too_large = || invalid(format!("{} is too large (the limit is {} KiB)", path.display(), limit / 1024));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // Only changes how FIFOs and devices open; reads of regular files are unaffected.
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let mut file = opts.open(path)?;
+    // Checked on the open file, so it can't be swapped after the check.
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(invalid(format!("{} is not a regular file", path.display())));
+    }
+    if meta.len() > limit {
+        return Err(too_large());
+    }
+    // Fixed-size chunks rather than `take(limit + 1)`: some /proc files refuse reads of odd
+    // sizes, which would hide "too large" behind an I/O error.
+    let mut buf = Vec::with_capacity(meta.len() as usize);
+    let mut chunk = vec![0u8; 64 * 1024];
+    loop {
+        let n = match file.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.into()),
+        };
+        if (buf.len() + n) as u64 > limit {
+            return Err(too_large());
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    Ok(buf)
 }
 
 /// `[user@]host[:port]`, `[v6]:port`, with an optional `ssh://` prefix.
@@ -240,8 +279,13 @@ pub fn hosts_from_ssh_config(entries: &[SshConfigHost], existing: &[Host]) -> Ve
             continue;
         }
         let mut notes: Vec<String> = e.identity_files.iter().map(|f| format!("IdentityFile: {f}")).collect();
+        if e.identities_only == Some(true) {
+            // Honoured once the key above is linked: then only agent keys matching it are
+            // offered. Without it every agent key would be tried.
+            notes.push("IdentitiesOnly: yes (import the key above so only it is offered)".into());
+        }
         notes.extend(e.unsupported.iter().map(|u| format!("Not imported: {u}")));
-        let host = Host {
+        let mut host = Host {
             id: new_id(),
             label: e.alias.clone(),
             address: address.to_string(),
@@ -253,6 +297,11 @@ pub fn hosts_from_ssh_config(entries: &[SshConfigHost], existing: &[Host]) -> Ve
             updated_at: now,
             ..Default::default()
         };
+        if e.proxy_command {
+            archive_unroutable(&mut host, "it connects through a ProxyCommand, which Watermelon doesn't run");
+        } else if e.proxy_in_match {
+            archive_unroutable(&mut host, "a Match block of the config may send it through a proxy, and Match blocks aren't imported");
+        }
         alias_ids.insert(e.alias.to_lowercase(), host.id.clone());
         created.push((ei, out.len()));
         out.push(host);
@@ -269,15 +318,30 @@ pub fn hosts_from_ssh_config(entries: &[SshConfigHost], existing: &[Host]) -> Ve
         if resolved.iter().all(Option::is_some) {
             out[oi].jump_chain = resolved.into_iter().flatten().collect();
         } else {
-            let note = format!("ProxyJump: {} (jump host not found, set it up manually)", e.proxy_jump.join(","));
             let host = &mut out[oi];
-            if !host.notes.is_empty() {
-                host.notes.push('\n');
-            }
-            host.notes.push_str(&note);
+            push_note(host, &format!("ProxyJump: {} (jump host not found, set it up manually)", e.proxy_jump.join(",")));
+            archive_unroutable(host, "its jump host wasn't found");
         }
     }
     out
+}
+
+fn push_note(h: &mut Host, line: &str) {
+    if !h.notes.is_empty() {
+        h.notes.push('\n');
+    }
+    h.notes.push_str(line);
+}
+
+/// A host whose original reaches the server through a proxy or jump host that couldn't be
+/// imported is archived with a note: used as it is, it would connect directly, skipping
+/// the proxy, and possibly reach another machine that answers to the same name.
+/// True when the host wasn't archived before (the import archived it).
+pub fn archive_unroutable(h: &mut Host, why: &str) -> bool {
+    let newly = !h.archived;
+    h.archived = true;
+    push_note(h, &format!("Archived on import: {why}. Set a jump host, then unarchive it."));
+    newly
 }
 
 fn resolve_jump(hop: &str, alias_ids: &HashMap<String, String>, existing: &[Host], created: &[Host]) -> Option<String> {
@@ -411,11 +475,12 @@ pub fn parse_putty_session(name: &str, text: &str) -> Option<Host> {
     if kv.get("PortForwardings").is_some_and(|f| !f.is_empty()) {
         notes.push("Not imported: PuTTY port forwardings".to_string());
     }
-    if kv.get("ProxyMethod").is_some_and(|m| *m != "0") {
+    let proxied = kv.get("ProxyMethod").is_some_and(|m| *m != "0");
+    if proxied {
         notes.push("Not imported: PuTTY proxy settings".to_string());
     }
     let now = now_ms();
-    Some(Host {
+    let mut host = Host {
         id: new_id(),
         label: name.to_string(),
         address,
@@ -427,7 +492,11 @@ pub fn parse_putty_session(name: &str, text: &str) -> Option<Host> {
         created_at: now,
         updated_at: now,
         ..Default::default()
-    })
+    };
+    if proxied {
+        archive_unroutable(&mut host, "it connects through a proxy, which wasn't imported");
+    }
+    Some(host)
 }
 
 // ----------------------------------------------------------------- FileZilla
@@ -741,7 +810,7 @@ pub fn hosts_from_csv(text: &str) -> crate::Result<Vec<Host>> {
     let c_user = col(&["user", "username", "login"]);
     let c_tags = col(&["tags", "tag", "groups"]);
     let c_notes = col(&["notes", "note", "comment", "comments", "description"]);
-    let get = |row: &[String], c: Option<usize>| c.and_then(|i| row.get(i)).map(|s| s.trim().to_string()).unwrap_or_default();
+    let get = |row: &[String], c: Option<usize>| c.and_then(|i| row.get(i)).map(|s| unescape_cell(s.trim()).trim().to_string()).unwrap_or_default();
     let now = now_ms();
     let mut out = Vec::new();
     for (i, row) in body.iter().enumerate() {
@@ -774,6 +843,38 @@ pub fn hosts_from_csv(text: &str) -> crate::Result<Vec<Host>> {
         });
     }
     Ok(out)
+}
+
+/// A cell starting with one of these runs as a formula when the file is opened in a
+/// spreadsheet (`=HYPERLINK(…)`, `=cmd|…`, `@SUM(…)`).
+const FORMULA_START: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];
+
+/// One CSV cell. A leading `'` makes spreadsheets show a formula-like value as text (the
+/// usual defence against CSV injection), and the cell is quoted per RFC 4180 when it holds
+/// a delimiter (`;` too, which some locales use), a quote, a line break or edge spaces.
+fn csv_cell(s: &str) -> String {
+    let s = if s.starts_with(FORMULA_START) { format!("'{s}") } else { s.to_string() };
+    if s.contains([',', ';', '"', '\n', '\r']) || s.starts_with(' ') || s.ends_with(' ') { format!("\"{}\"", s.replace('"', "\"\"")) } else { s }
+}
+
+/// Undoes the `'` that [`csv_cell`] adds, so an export imports back unchanged.
+fn unescape_cell(s: &str) -> &str {
+    match s.strip_prefix('\'') {
+        Some(rest) if rest.starts_with(FORMULA_START) => rest,
+        _ => s,
+    }
+}
+
+/// The hosts as CSV with the columns [`hosts_from_csv`] reads, leaving out what
+/// [`export_hosts_json`] leaves out (the CSV has no keys or environment variables at all).
+pub fn export_hosts_csv(library: &Library) -> String {
+    let mut out = String::from("label,address,port,user,tags,notes\r\n");
+    for h in &library.hosts {
+        let cells = [h.label.clone(), h.address.clone(), h.port.to_string(), h.user.clone(), h.tags.join(";"), strip_key_paths(&h.notes)];
+        out.push_str(&cells.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","));
+        out.push_str("\r\n");
+    }
+    out
 }
 
 // ----------------------------------------------------------------- JSON
@@ -843,6 +944,11 @@ pub fn import_hosts_json(text: &str) -> crate::Result<(Vec<Folder>, Vec<Host>)> 
         return Err(invalid("too many records"));
     }
     let now = now_ms();
+    let hosts_in: Vec<Host> = doc.hosts.into_iter().filter(|h| !h.address.trim().is_empty()).collect();
+    let host_ids: HashMap<String, String> = hosts_in.iter().filter(|h| !h.id.is_empty()).map(|h| (h.id.clone(), new_id())).collect();
+    // A jump host that isn't in the file gets an id nothing has, never one that could name a
+    // host of this vault: the import then archives what would otherwise connect directly.
+    let remap_chain = |chain: &[String]| -> Vec<String> { chain.iter().map(|j| host_ids.get(j).cloned().unwrap_or_else(new_id)).collect() };
     let folder_ids: HashMap<String, String> = doc.folders.iter().map(|f| (f.id.clone(), new_id())).collect();
     let mut folders: Vec<Folder> = doc
         .folders
@@ -851,15 +957,13 @@ pub fn import_hosts_json(text: &str) -> crate::Result<(Vec<Folder>, Vec<Host>)> 
             f.id = folder_ids[&f.id].clone();
             f.parent_id = f.parent_id.as_ref().and_then(|p| folder_ids.get(p).cloned());
             f.defaults.identity_id = None;
-            f.defaults.jump_chain = None;
+            f.defaults.jump_chain = f.defaults.jump_chain.as_deref().map(remap_chain);
             f.updated_at = now;
             f
         })
         .collect();
     break_folder_cycles(&mut folders);
 
-    let hosts_in: Vec<Host> = doc.hosts.into_iter().filter(|h| !h.address.trim().is_empty()).collect();
-    let host_ids: HashMap<String, String> = hosts_in.iter().filter(|h| !h.id.is_empty()).map(|h| (h.id.clone(), new_id())).collect();
     let hosts = hosts_in
         .into_iter()
         .map(|mut h| {
@@ -867,8 +971,7 @@ pub fn import_hosts_json(text: &str) -> crate::Result<(Vec<Folder>, Vec<Host>)> 
             h.folder_id = h.folder_id.as_ref().and_then(|f| folder_ids.get(f).cloned());
             h.auth.identity_id = None;
             h.auth.key_id = None;
-            let chain: Vec<Option<String>> = h.jump_chain.iter().map(|j| host_ids.get(j).cloned()).collect();
-            h.jump_chain = if chain.iter().all(Option::is_some) { chain.into_iter().flatten().collect() } else { Vec::new() };
+            h.jump_chain = remap_chain(&h.jump_chain);
             if h.port == 0 {
                 h.port = 22;
             }
@@ -884,7 +987,7 @@ pub fn import_hosts_json(text: &str) -> crate::Result<(Vec<Folder>, Vec<Host>)> 
     Ok((folders, hosts))
 }
 
-fn break_folder_cycles(folders: &mut [Folder]) {
+pub(crate) fn break_folder_cycles(folders: &mut [Folder]) {
     let parents: HashMap<String, Option<String>> = folders.iter().map(|f| (f.id.clone(), f.parent_id.clone())).collect();
     for f in folders.iter_mut() {
         let mut seen = HashSet::new();
@@ -914,11 +1017,18 @@ pub fn known_hosts_from_file(path: &std::path::Path) -> Vec<KnownHost> {
         .unwrap_or_else(now_ms);
     let mut out: Vec<KnownHost> = Vec::new();
     let mut seen = HashSet::new();
-    for entry in crate::sshconfig::parse_known_hosts(&text) {
+    let entries = crate::sshconfig::parse_known_hosts(&text);
+    // A key marked @revoked anywhere in the file (hashed lines too) is never trusted, even
+    // when a plain line also lists it.
+    let revoked: HashSet<Vec<u8>> = entries.iter().filter(|e| e.marker.as_deref() == Some("@revoked")).filter_map(|e| crate::crypto::unb64(&e.key_b64).ok()).collect();
+    for entry in entries {
         if entry.hashed.is_some() || entry.marker.is_some() {
             continue;
         }
         let Ok(blob) = crate::crypto::unb64(&entry.key_b64) else { continue };
+        if revoked.contains(&blob) {
+            continue;
+        }
         let fingerprint = crate::keys::fingerprint_of_blob(&blob);
         for pattern in &entry.patterns {
             if pattern.starts_with('!') || pattern.contains(['*', '?']) {
@@ -1184,9 +1294,25 @@ db,deploy@db.example.com:2200,,,\"a, b\",\"say \"\"hi\"\"\",\r\n\
         let cyclic = r#"{"format":"watermelon-hosts","version":1,"folders":[{"id":"a","name":"A","parentId":"b"},{"id":"b","name":"B","parentId":"a"}],"hosts":[{"id":"h","address":"x","jumpChain":["missing"]}]}"#;
         let (folders, hosts) = import_hosts_json(cyclic).unwrap();
         assert!(folders.iter().any(|f| f.parent_id.is_none()), "cycles are broken");
-        assert!(hosts[0].jump_chain.is_empty());
+        // A jump host missing from the file becomes an id nothing has (the import archives it).
+        assert_eq!(hosts[0].jump_chain.len(), 1);
+        assert!(hosts[0].jump_chain[0] != "missing" && hosts[0].jump_chain[0] != hosts[0].id);
         assert_eq!(hosts[0].label, "x");
         assert_eq!(hosts[0].port, 22);
+    }
+
+    #[test]
+    fn folder_jump_hosts_are_remapped() {
+        let json = r#"{"format":"watermelon-hosts","version":1,
+          "folders":[{"id":"prod","name":"Prod","defaults":{"jumpChain":["bastion"]}},{"id":"far","name":"Far","defaults":{"jumpChain":["elsewhere"]}}],
+          "hosts":[{"id":"bastion","address":"bastion.example"},{"id":"web","address":"web.example","folderId":"prod"}]}"#;
+        let (folders, hosts) = import_hosts_json(json).unwrap();
+        let bastion = hosts.iter().find(|h| h.address == "bastion.example").unwrap();
+        let prod = folders.iter().find(|f| f.name == "Prod").unwrap();
+        assert_eq!(prod.defaults.jump_chain.as_deref(), Some(std::slice::from_ref(&bastion.id)), "kept, through the new id");
+        let far = folders.iter().find(|f| f.name == "Far").unwrap();
+        let chain = far.defaults.jump_chain.clone().unwrap();
+        assert!(chain.len() == 1 && chain[0] != "elsewhere" && !hosts.iter().any(|h| h.id == chain[0]));
     }
 
     #[test]
@@ -1258,5 +1384,99 @@ db,deploy@db.example.com:2200,,,\"a, b\",\"say \"\"hi\"\"\",\r\n\
         assert_eq!(split_target("::1"), (None, "::1".into(), None));
         assert_eq!(percent_decode("a%20b%2Fc%zz%%4"), "a b/c%zz%%4");
         assert_eq!(percent_decode("caf%C3%A9 ñ%"), "café ñ%");
+    }
+
+    #[test]
+    fn csv_export_neutralizes_formulas_and_round_trips() {
+        let mut evil = existing("=HYPERLINK(\"http://x\",\"y\")", "a.example", 2200, "@SUM(1)");
+        evil.tags = vec!["+1".into(), "-2+3".into()];
+        evil.notes = "IdentityFile: /home/me/.ssh/id\n\tlooks, \"quoted\"".into();
+        let plain = existing("web", "web.example", 22, "root");
+        let lib = Library { hosts: vec![evil.clone(), plain], folders: vec![], identities: vec![], saved_passwords: vec![] };
+        let csv = export_hosts_csv(&lib);
+        let rows = parse_csv(&csv).unwrap();
+        assert_eq!(rows[0], vec!["label", "address", "port", "user", "tags", "notes"]);
+        for cell in &rows[1] {
+            assert!(!cell.starts_with(FORMULA_START), "a spreadsheet would run {cell:?}");
+        }
+        assert_eq!(rows[1][0], "'=HYPERLINK(\"http://x\",\"y\")");
+        assert_eq!(rows[1][3], "'@SUM(1)");
+        assert_eq!(rows[1][4], "'+1;-2+3");
+        assert!(!csv.contains("/home/me/.ssh/id"), "key paths are left out");
+        assert_eq!(rows[2], vec!["web", "web.example", "22", "root", "", ""]);
+
+        let back = hosts_from_csv(&csv).unwrap();
+        assert_eq!(back.len(), 2);
+        assert_eq!((back[0].label.as_str(), back[0].user.as_str(), back[0].port), (evil.label.as_str(), "@SUM(1)", 2200));
+        assert_eq!(back[0].tags, vec!["+1", "-2+3"]);
+        assert_eq!(back[0].notes, "looks, \"quoted\"", "trimmed like any cell");
+        assert_eq!(unescape_cell("'it's"), "'it's", "only the export's own prefix is removed");
+    }
+
+    #[test]
+    fn hosts_that_would_skip_their_proxy_are_archived() {
+        let cfg = "Host pc\n  HostName 10.1.0.1\n  ProxyCommand nc -X 5 -x proxy:1080 %h %p\nHost lost\n  HostName 10.1.0.2\n  ProxyJump nowhere\nHost fine\n  HostName fine.example\n  IdentitiesOnly yes\n  IdentityFile ~/.ssh/id_fine\n";
+        let hosts = hosts_from_ssh_config(&parse_str(cfg, Path::new("/")), &[]);
+        let get = |label: &str| hosts.iter().find(|h| h.label == label).unwrap();
+        for label in ["pc", "lost"] {
+            let h = get(label);
+            assert!(h.archived, "{label}");
+            assert!(h.notes.contains("Archived on import"), "{}", h.notes);
+            assert!(h.jump_chain.is_empty());
+        }
+        let fine = get("fine");
+        assert!(!fine.archived);
+        assert!(fine.notes.contains("IdentitiesOnly: yes"));
+
+        // A Match block that may set a proxy, and a ProxyCommand hidden behind full notes.
+        let mut cfg = String::from("Host m\n  HostName m.example\nMatch exec \"on-vpn\"\n  ProxyJump gw\nHost *\n");
+        for i in 0..70 {
+            cfg.push_str(&format!("  LocalForward junk{i}\n"));
+        }
+        cfg.push_str("  ProxyCommand nc %h %p\nHost n\n");
+        let hosts = hosts_from_ssh_config(&parse_str(&cfg, Path::new("/")), &[]);
+        assert!(hosts.iter().all(|h| h.archived), "{hosts:?}");
+        assert!(hosts.iter().find(|h| h.label == "n").unwrap().notes.contains("ProxyCommand"));
+
+        let putty = parse_putty_session("proxied", "HostName=p.example\nProtocol=ssh\nProxyMethod=2\n").unwrap();
+        assert!(putty.archived && putty.notes.contains("proxy"));
+        assert!(!parse_putty_session("direct", "HostName=d.example\nProtocol=ssh\nProxyMethod=0\n").unwrap().archived);
+    }
+
+    #[test]
+    fn revoked_keys_are_not_imported() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("known_hosts");
+        let revoked = "AAAAC3NzaC1lZDI1NTE5AAAAIOl0WgVKMFPtd549dlAB0ThEp2PvSdsl2g/diCNRz0cT";
+        let good = crate::keys::public_line(&crate::keys::generate("ed25519", "k").unwrap());
+        let good = good.split_whitespace().nth(1).unwrap();
+        std::fs::write(&path, format!("bad.example ssh-ed25519 {revoked}\n@revoked * ssh-ed25519 {revoked}\nok.example ssh-ed25519 {good}\n")).unwrap();
+        let records = known_hosts_from_file(&path);
+        assert_eq!(records.iter().map(|r| r.host.as_str()).collect::<Vec<_>>(), vec!["ok.example"]);
+    }
+
+    #[test]
+    fn bounded_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let small = dir.path().join("small");
+        std::fs::write(&small, "abc").unwrap();
+        assert_eq!(read_file_limited(&small, 3).unwrap(), b"abc");
+        assert!(read_file_limited(&small, 2).unwrap_err().to_string().contains("too large"));
+        assert!(read_file_limited(dir.path(), 1024).is_err(), "a folder");
+        assert!(read_file_limited(&dir.path().join("missing"), 1024).is_err());
+        #[cfg(unix)]
+        {
+            // A FIFO nobody writes to would block a plain open forever.
+            let fifo = dir.path().join("fifo");
+            let c = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+            assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+            assert!(read_file_limited(&fifo, 1024).unwrap_err().to_string().contains("not a regular file"));
+        }
+        // Reports a size of 0 and streams far more than any limit.
+        #[cfg(target_os = "linux")]
+        if std::fs::File::open("/proc/self/pagemap").is_ok() {
+            let err = read_file_limited(Path::new("/proc/self/pagemap"), 1024 * 1024).unwrap_err();
+            assert!(err.to_string().contains("too large"), "{err}");
+        }
     }
 }

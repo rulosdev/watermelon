@@ -26,6 +26,8 @@ struct AutoSink {
     host_key_prompts: Mutex<Vec<String>>,
     /// How many trusted keys each host-key prompt listed.
     host_key_known: Mutex<Vec<usize>>,
+    /// Answers the core refused (Trust on a changed key…).
+    host_key_refused: std::sync::atomic::AtomicUsize,
 }
 
 impl EventSink for AutoSink {
@@ -35,7 +37,12 @@ impl EventSink for AutoSink {
             Event::HostKeyPrompt(p) => {
                 self.host_key_prompts.lock().unwrap().push(p.kind.clone());
                 self.host_key_known.lock().unwrap().push(p.known.len());
-                let _ = core.prompts.respond_host_key(&p.prompt_id, *self.decision.lock().unwrap());
+                // Answers like a user who typed the host name and compared the fingerprint. An
+                // answer the core refuses leaves the prompt open; the user then keeps it blocked.
+                if core.prompts.respond_host_key(&p.prompt_id, *self.decision.lock().unwrap(), Some(p.host.as_str()), true).is_err() {
+                    self.host_key_refused.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let _ = core.prompts.respond_host_key(&p.prompt_id, HostKeyDecision::Reject, None, false);
+                }
             }
             Event::AuthPrompt(p) => {
                 let pass = self.passphrase.lock().unwrap().clone();
@@ -94,6 +101,35 @@ async fn wait_for(what: &str, secs: u64, mut ok: impl FnMut() -> bool) {
     }
 }
 
+/// Opens a remote terminal whose output is collected in a buffer, and answers the
+/// device-attributes query (ESC[c) the way a terminal emulator would. Without an answer,
+/// fish waits 10 s and then runs with its terminal features turned off, which isn't how
+/// it runs in the app (xterm.js answers at once).
+async fn open_term(core: &Arc<Core>, host_id: &str, cols: u32, rows: u32) -> (String, Arc<Mutex<Vec<u8>>>) {
+    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let b2 = buf.clone();
+    let sid = terminal::open_remote(core, host_id, cols, rows, Arc::new(move |d| b2.lock().unwrap().extend(d))).await.unwrap();
+    let (core2, sid2, b3) = (core.clone(), sid.clone(), buf.clone());
+    tokio::spawn(async move {
+        let mut answered = 0;
+        loop {
+            let asked = {
+                let b = b3.lock().unwrap();
+                let count = |q: &[u8]| b.windows(q.len()).filter(|w| *w == q).count();
+                count(b"\x1b[c") + count(b"\x1b[0c")
+            };
+            while answered < asked {
+                if core2.terminals.reply(&sid2, b"\x1b[?62;22c".to_vec()).is_err() {
+                    return;
+                }
+                answered += 1;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    (sid, buf)
+}
+
 fn text_of(buf: &Arc<Mutex<Vec<u8>>>) -> String {
     String::from_utf8_lossy(&buf.lock().unwrap()).to_string()
 }
@@ -140,6 +176,7 @@ async fn roundtrip(port: u16, msg: &[u8]) -> Vec<u8> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn end_to_end() {
+    let e2e_t0 = Instant::now();
     if std::env::var("WM_E2E").as_deref() != Ok("1") {
         eprintln!("skipped: set WM_E2E=1 and run scripts/e2e-sshd.sh");
         return;
@@ -154,6 +191,7 @@ async fn end_to_end() {
         choice: Mutex::new("overwrite".into()),
         host_key_prompts: Mutex::new(vec![]),
         host_key_known: Mutex::new(vec![]),
+        host_key_refused: Default::default(),
     });
     let core = Core::new(Paths::at(tmp.path()), sink.clone()).unwrap();
     sink.core.set(Arc::downgrade(&core)).ok();
@@ -169,6 +207,7 @@ async fn end_to_end() {
 
     let h = core.host_save(host("e2e", &plain.id)).unwrap();
 
+    println!("e2e {:>6.1}s  connect", e2e_t0.elapsed().as_secs_f32());
     // ---- connect: strict TOFU prompt, post-quantum kex, modern cipher
     let conn = core.ssh.get(&core, &h.id).await.expect("connect");
     let d = conn.details.lock().unwrap().clone();
@@ -178,14 +217,14 @@ async fn end_to_end() {
     assert_eq!(sink.host_key_prompts.lock().unwrap().as_slice(), ["new"]);
     assert_eq!(core.known_hosts().unwrap().len(), 1);
 
+    println!("e2e {:>6.1}s  exec through POSIX sh even with a fish l", e2e_t0.elapsed().as_secs_f32());
     // ---- exec through POSIX sh even with a fish login shell
     let out = conn.exec_sh("x=40; echo \"hello-$((x+2))\"", None, Duration::from_secs(10), 1024).await.unwrap();
     assert_eq!(out.stdout_str().trim(), "hello-42");
 
+    println!("e2e {:>6.1}s  interactive terminal", e2e_t0.elapsed().as_secs_f32());
     // ---- interactive terminal
-    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
-    let b2 = buf.clone();
-    let sid = terminal::open_remote(&core, &h.id, 100, 30, Arc::new(move |d| b2.lock().unwrap().extend(d))).await.unwrap();
+    let (sid, buf) = open_term(&core, &h.id, 100, 30).await;
     core.terminals.resize(&sid, 120, 40).unwrap();
     core.terminals.write(&sid, b"echo wm-e2e-term-ok\r".to_vec()).unwrap();
     let start = Instant::now();
@@ -199,11 +238,10 @@ async fn end_to_end() {
     }
     core.terminals.close(&sid);
 
+    println!("e2e {:>6.1}s  logging a remote terminal to a file (pla", e2e_t0.elapsed().as_secs_f32());
     // ---- logging a remote terminal to a file (plain text)
     let log_path = tmp.path().join("session.log");
-    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
-    let b2 = buf.clone();
-    let sid = terminal::open_remote(&core, &h.id, 100, 30, Arc::new(move |d| b2.lock().unwrap().extend(d))).await.unwrap();
+    let (sid, buf) = open_term(&core, &h.id, 100, 30).await;
     core.terminals.log_start(&core, &sid, &log_path.display().to_string(), true).unwrap();
     // The output differs from the echoed input. (No quotes or brackets: an interactive
     // fish 4 auto-closes them while "typing".) The first prompt may take a while: fish
@@ -221,6 +259,7 @@ async fn end_to_end() {
     }
     core.terminals.close(&sid);
 
+    println!("e2e {:>6.1}s  tmux configured", e2e_t0.elapsed().as_secs_f32());
     // ---- tmux configured: without tmux on the server it falls back to the login shell, and
     // only then are shell integration and the startup command typed
     let has_tmux = conn.exec_sh("command -v tmux", None, Duration::from_secs(10), 256).await.unwrap().ok();
@@ -232,9 +271,7 @@ async fn end_to_end() {
             ..host("e2e-tmux", &plain.id)
         })
         .unwrap();
-    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
-    let b2 = buf.clone();
-    let tsid = terminal::open_remote(&core, &th.id, 100, 30, Arc::new(move |d| b2.lock().unwrap().extend(d))).await.unwrap();
+    let (tsid, buf) = open_term(&core, &th.id, 100, 30).await;
     if has_tmux {
         tokio::time::sleep(Duration::from_secs(2)).await;
         assert!(!text_of(&buf).contains("WM-STARTUP-OK"), "nothing is typed into tmux");
@@ -243,11 +280,13 @@ async fn end_to_end() {
     } else {
         wait_text(&buf, "WM-STARTUP-OK", 30).await;
         core.terminals.write(&tsid, b"true\r".to_vec()).unwrap();
-        // ours: the status right before the folder (fish 4 also sends 133 marks of its own)
-        wait_text(&buf, "\x1b]133;D;0\x07\x1b]7;file://", 30).await;
+        // ours: the status, a prompt mark, then the folder (fish 4 also sends 133 marks of
+        // its own, with ESC \ as terminator, so these BEL-terminated ones are the snippet's)
+        wait_text(&buf, "\x1b]133;D;0\x07\x1b]133;A\x07\x1b]7;file://", 30).await;
         core.terminals.close(&tsid);
     }
 
+    println!("e2e {:>6.1}s  local terminal", e2e_t0.elapsed().as_secs_f32());
     // ---- local terminal
     let lbuf = Arc::new(Mutex::new(Vec::<u8>::new()));
     let l2 = lbuf.clone();
@@ -262,6 +301,7 @@ async fn end_to_end() {
     // Closing hangs the shell up (and types nothing into it): the process goes away.
     wait_for("the local shell to exit", 10, || !std::path::Path::new(&format!("/proc/{pid}")).exists()).await;
 
+    println!("e2e {:>6.1}s  SFTP operations", e2e_t0.elapsed().as_secs_f32());
     // ---- SFTP operations
     let rdir = format!("/tmp/wm-e2e-{}", &wm_core::model::new_id()[..8]);
     sftp::mkdir(&core, &h.id, &rdir).await.unwrap();
@@ -321,6 +361,7 @@ async fn end_to_end() {
         assert!(matches!(sftp::delete(&core, &h.id, &[bad.to_string()]).await, Err(Error::Invalid(_))), "{bad} must be refused");
     }
 
+    println!("e2e {:>6.1}s  transfers", e2e_t0.elapsed().as_secs_f32());
     // ---- transfers: upload, download, server-to-server, conflicts, resume
     let local = tmp.path().join("payload.bin");
     let data: Vec<u8> = (0..24 * 1024 * 1024u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
@@ -368,9 +409,13 @@ async fn end_to_end() {
         let dir = tmp.path().join(name);
         std::fs::create_dir_all(&dir).unwrap();
         let dst = dir.join("payload.bin").display().to_string();
-        std::fs::write(transfers::part_name(&dst), part).unwrap();
+        // a part as an earlier attempt leaves it: private, and named by its marker
+        let part_path = transfers::part_name(&dst, "0123456789ab");
+        std::fs::write(&part_path, part).unwrap();
+        std::fs::set_permissions(&part_path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
         if let Some(m) = mark {
-            std::fs::write(transfers::part_marker_name(&dst), m).unwrap();
+            let text = transfers::marker_text(m, "payload.bin.0123456789ab.wm-part");
+            wm_core::paths::write_private(Path::new(&transfers::part_marker_name(&dst)), text.as_bytes()).unwrap();
         }
         let id = core
             .transfers
@@ -408,6 +453,7 @@ async fn end_to_end() {
     assert_eq!(wait_transfer(&core, &rr[0]).await.state, "done");
     assert_eq!(sftp::checksum(&core, &h2.id, &format!("{rdir2}/payload.bin")).await.unwrap(), want);
 
+    println!("e2e {:>6.1}s  tunnels", e2e_t0.elapsed().as_secs_f32());
     // ---- tunnels
     let echo = echo_server().await;
     let save = |name: &str, kind: TunnelKind, bind: &str| {
@@ -445,6 +491,12 @@ async fn end_to_end() {
     // error) and comes back with the next connection.
     core.ssh.existing(&h.id).await.expect("pooled connection").disconnect().await;
     wait_for("the remote tunnel to notice", 10, || !core.tunnels.is_running(&rt.id)).await;
+    // The local tunnel's next client reconnects the dropped host by itself, without asking
+    // anything (a vault key without passphrase, a known host key); that connection brings
+    // the remote tunnel back too.
+    let prompts_before = sink.host_key_prompts.lock().unwrap().len();
+    assert_eq!(roundtrip(st.bound_port.unwrap(), b"local-after-drop").await, b"local-after-drop");
+    assert_eq!(sink.host_key_prompts.lock().unwrap().len(), prompts_before);
     core.ssh.get(&core, &h.id).await.expect("reconnect");
     let start = Instant::now();
     let port = loop {
@@ -458,25 +510,27 @@ async fn end_to_end() {
     // After the user's "Disconnect" it stays stopped.
     core.ssh.close(&core, &h.id).await;
     wait_for("the remote tunnel to stop", 10, || !core.tunnels.is_running(&rt.id)).await;
+    assert!(!core.tunnels.is_running(&lt.id) && !core.tunnels.is_running(&dt.id), "Disconnect stops the host's local tunnels too");
     let conn = core.ssh.get(&core, &h.id).await.expect("reconnect");
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert!(!core.tunnels.is_running(&rt.id), "a disconnected tunnel doesn't come back by itself");
     core.tunnels.stop_all();
 
+    println!("e2e {:>6.1}s  Disconnect ends terminals instead of bei", e2e_t0.elapsed().as_secs_f32());
     // ---- "Disconnect" ends terminals instead of being undone by auto-reconnect
-    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
-    let b2 = buf.clone();
-    let dsid = terminal::open_remote(&core, &h2.id, 80, 24, Arc::new(move |d| b2.lock().unwrap().extend(d))).await.unwrap();
+    let (dsid, buf) = open_term(&core, &h2.id, 80, 24).await;
     core.ssh.close(&core, &h2.id).await;
     wait_for("the terminal to end", 10, || !core.terminals.list().iter().any(|s| s.id == dsid)).await;
     assert!(text_of(&buf).contains("disconnected") && !text_of(&buf).contains("reconnected"), "{}", text_of(&buf));
 
+    println!("e2e {:>6.1}s  jump host chain", e2e_t0.elapsed().as_secs_f32());
     // ---- jump host chain
     let jumped = core.host_save(Host { jump_chain: vec![h.id.clone()], ..host("e2e-jumped", &plain.id) }).unwrap();
     let jc = core.ssh.get(&core, &jumped.id).await.expect("connect through the jump host");
     assert_eq!(jc.details.lock().unwrap().via, vec!["e2e".to_string()]);
     assert_eq!(jc.exec_sh("echo jumped", None, Duration::from_secs(10), 100).await.unwrap().stdout_str().trim(), "jumped");
 
+    println!("e2e {:>6.1}s  passphrase-protected key (asked through ", e2e_t0.elapsed().as_secs_f32());
     // ---- passphrase-protected key (asked through the prompt, then cached)
     let eh = core.host_save(host("e2e-enc", &enc.id)).unwrap();
     core.ssh.get(&core, &eh.id).await.expect("login with the encrypted key");
@@ -484,6 +538,7 @@ async fn end_to_end() {
     core.ssh.close(&core, &eh.id).await;
     core.ssh.get(&core, &eh.id).await.expect("cached key");
 
+    println!("e2e {:>6.1}s  stats, snippets", e2e_t0.elapsed().as_secs_f32());
     // ---- stats, snippets
     let s1 = ops::server_stats(&core, &h.id).await.unwrap();
     assert!(s1.cores > 0 && s1.mem_total > 0, "{s1:?}");
@@ -495,6 +550,7 @@ async fn end_to_end() {
     let res = ops::run_on_hosts(&core, "echo {{word}}", &vars, &[h.id.clone(), h2.id.clone()], false).await.unwrap();
     assert!(res.iter().all(|r| r.stdout.trim() == "snippet-ok" && r.exit_code == Some(0)), "{res:?}");
 
+    println!("e2e {:>6.1}s  installing a key into authorized_keys (i", e2e_t0.elapsed().as_secs_f32());
     // ---- installing a key into authorized_keys (in a throwaway HOME)
     let fake_home = format!("{rdir}/home");
     let line = keys::public_line(&keys::generate("ed25519", "rotated").unwrap());
@@ -502,6 +558,7 @@ async fn end_to_end() {
     assert_eq!(conn.exec_sh(&cmd, None, Duration::from_secs(10), 100).await.unwrap().stdout_str().trim(), "added");
     assert_eq!(conn.exec_sh(&cmd, None, Duration::from_secs(10), 100).await.unwrap().stdout_str().trim(), "present");
 
+    println!("e2e {:>6.1}s  a changed host key blocks the connection", e2e_t0.elapsed().as_secs_f32());
     // ---- a changed host key blocks the connection
     core.mutate(|d| {
         for k in d.known_hosts.iter_mut() {
@@ -518,8 +575,10 @@ async fn end_to_end() {
     *sink.decision.lock().unwrap() = HostKeyDecision::Replace;
     core.ssh.get(&core, &h.id).await.expect("replaced key connects");
 
-    // ---- only another key type is trusted (the server doesn't offer it): "newType",
-    // listing what is trusted, and trusting it keeps the other key
+    println!("e2e {:>6.1}s  only another key type is trusted, one th", e2e_t0.elapsed().as_secs_f32());
+    // ---- only another key type is trusted, one this client asks for first: the server
+    // not using it means the trusted key is gone (or someone without it is answering).
+    // That is a change, listing what is trusted, not a first connection.
     core.mutate(|d| {
         for k in d.known_hosts.iter_mut() {
             k.algorithm = "ecdsa-sha2-nistp256".into();
@@ -530,12 +589,37 @@ async fn end_to_end() {
     .unwrap();
     core.ssh.close_all().await;
     *sink.decision.lock().unwrap() = HostKeyDecision::Trust;
+    let refused = sink.host_key_refused.load(std::sync::atomic::Ordering::SeqCst);
+    let blocked = core.ssh.get(&core, &h.id).await;
+    assert!(matches!(blocked, Err(Error::HostKey(_))), "a skipped trusted type can't just be trusted: {:?}", blocked.as_ref().err());
+    assert_eq!(sink.host_key_refused.load(std::sync::atomic::Ordering::SeqCst), refused + 1, "the core refused Trust for a changed key");
+    assert_eq!(sink.host_key_prompts.lock().unwrap().last().map(String::as_str), Some("changed"));
+    assert!(sink.host_key_known.lock().unwrap().last().is_some_and(|n| *n >= 1));
+    *sink.decision.lock().unwrap() = HostKeyDecision::Replace;
+    core.ssh.get(&core, &h.id).await.expect("replacing the trusted key connects");
+    let kh = core.known_hosts().unwrap();
+    assert!(!kh.is_empty() && kh.iter().all(|k| k.algorithm == "ssh-ed25519"), "the host's old keys were replaced: {kh:?}");
+
+    println!("e2e {:>6.1}s  a trusted key of a type this client can'", e2e_t0.elapsed().as_secs_f32());
+    // ---- a trusted key of a type this client can't use at all (DSA): "newType", and
+    // trusting the new key keeps the other one
+    core.mutate(|d| {
+        for k in d.known_hosts.iter_mut() {
+            k.algorithm = "ssh-dss".into();
+            k.fingerprint = "SHA256:CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC".into();
+        }
+        Ok(())
+    })
+    .unwrap();
+    core.ssh.close_all().await;
+    *sink.decision.lock().unwrap() = HostKeyDecision::Trust;
     core.ssh.get(&core, &h.id).await.expect("a new key type is trusted like a first connection");
     assert_eq!(sink.host_key_prompts.lock().unwrap().last().map(String::as_str), Some("newType"));
     assert!(sink.host_key_known.lock().unwrap().last().is_some_and(|n| *n >= 1));
     let kh = core.known_hosts().unwrap();
-    assert!(kh.iter().any(|k| k.algorithm == "ecdsa-sha2-nistp256") && kh.iter().any(|k| k.algorithm == "ssh-ed25519"), "{kh:?}");
+    assert!(kh.iter().any(|k| k.algorithm == "ssh-dss") && kh.iter().any(|k| k.algorithm == "ssh-ed25519"), "{kh:?}");
 
+    println!("e2e {:>6.1}s  clean up", e2e_t0.elapsed().as_secs_f32());
     // ---- clean up
     sftp::delete(&core, &h.id, &[rdir.clone(), rdir2.clone()]).await.unwrap();
     core.ssh.close_all().await;

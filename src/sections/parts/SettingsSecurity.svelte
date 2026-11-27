@@ -1,10 +1,9 @@
 <script lang="ts">
   // Vault, connection, terminal and privacy settings. Risky options are off by default.
   import Icon from '../../components/Icon.svelte';
-  import Modal from '../../components/Modal.svelte';
-  import RecoveryKeyDialog from '../../components/RecoveryKeyDialog.svelte';
-  import { api, errorKind, errorMessage } from '../../lib/api';
+  import { api, errorKind } from '../../lib/api';
   import { store } from '../../lib/state.svelte';
+  import { SecureFlow } from '../../lib/secureFlow.svelte';
   import type * as T from '../../lib/types';
 
   const sec = $derived(store.settings!.security);
@@ -31,54 +30,50 @@
     [0, 'Never'],
   ] as const;
 
-  // ------------------------------------------------------------ master password
+  // ------------------------------------------------------------ master password & recovery key
+  // Typed and shown in the secure prompt window (it asks for the current password first):
+  // these only open it and report how it went.
 
-  let pwOpen = $state(false);
-  let rkMode = $state<'create' | 'replace' | 'remove' | null>(null);
+  const flow = new SecureFlow<'password' | 'recovery'>(['change', 'confirm', 'secret']);
+  const pending = $derived(flow.active);
   const rkAt = $derived(store.app?.recoveryKeyCreatedAt ?? null);
-  let cur = $state('');
-  let next = $state('');
-  let again = $state('');
-  let pwBusy = $state(false);
-  let pwError = $state<string | null>(null);
-  let curEl: HTMLInputElement | undefined = $state();
+  /** Starts the conversation in progress again, if its window was lost. */
+  let restart: (() => void) | null = null;
 
-  function openPw() {
-    cur = next = again = '';
-    pwError = null;
-    pwOpen = true;
-    setTimeout(() => curEl?.focus(), 40);
+  function showWindow() {
+    void flow.show(() => restart?.());
   }
 
-  function closePw() {
-    cur = next = again = '';
-    pwOpen = false;
+  /** Runs one prompt-window conversation; closing the window is not an error. */
+  function inWindow(what: 'password' | 'recovery', failTitle: string, run: () => Promise<void>) {
+    if (flow.active) return showWindow();
+    restart = () => void flow.run(what, run, (err) => errorKind(err) !== 'cancelled' && store.error(failTitle, err));
+    restart();
   }
 
-  const pwProblem = $derived(
-    !cur ? 'Enter your current master password.' : next.length < 8 ? 'The new password needs at least 8 characters.' : next !== again ? "The new passwords don't match." : next === cur ? 'The new password is the same as the current one.' : null,
-  );
-
-  async function changePw(e: Event) {
-    e.preventDefault();
-    if (pwProblem || pwBusy) {
-      pwError = pwProblem;
-      return;
-    }
-    pwBusy = true;
-    pwError = null;
-    try {
-      await api.vaultChangePassword(cur, next);
-      closePw();
+  const changePw = () =>
+    inWindow('password', 'Could not change the master password', async () => {
+      await api.vaultChangePassword();
       store.toast('success', 'Master password changed', 'Use the new password next time you unlock.');
-    } catch (err) {
-      pwError = errorKind(err) === 'wrongPassword' ? 'The current password is wrong.' : errorMessage(err);
-      cur = '';
-      curEl?.focus();
-    } finally {
-      pwBusy = false;
-    }
-  }
+    });
+
+  // A new key takes effect only once the user confirms saving it: closing its window
+  // before that changes nothing.
+  const makeRecoveryKey = () =>
+    inWindow('recovery', 'Could not make a recovery key', async () => {
+      const replacing = !!rkAt;
+      const saved = await api.vaultRecoveryCreate();
+      await store.refreshApp();
+      if (saved) store.toast('success', replacing ? 'New recovery key saved' : 'Recovery key saved', replacing ? 'The old one no longer works.' : undefined);
+      else store.toast('info', 'No new recovery key', replacing ? 'Its window closed before you confirmed saving it, so nothing changed: your current key still works.' : 'Its window closed before you confirmed saving it, so it was not kept.');
+    });
+
+  const removeRecoveryKey = () =>
+    inWindow('recovery', 'Could not remove the recovery key', async () => {
+      await api.vaultRecoveryRemove();
+      await store.refreshApp();
+      store.toast('success', 'Recovery key removed', 'Only your master password opens this vault now.');
+    });
 </script>
 
 <div class="cols">
@@ -93,25 +88,38 @@
         </select>
       </div>
       <div class="opt">
-        <div class="t"><b>Lock when the computer sleeps</b><small>Also when the screen locks</small></div>
+        <div class="t"><b>Lock when the computer sleeps</b><small>Before it suspends or hibernates</small></div>
         <button class="toggle" class:on={sec.lockOnSleep} role="switch" aria-checked={sec.lockOnSleep} aria-label="Lock when the computer sleeps" onclick={() => setSec('lockOnSleep', !sec.lockOnSleep)}></button>
       </div>
       <div class="opt">
-        <div class="t"><b>Master password</b><small>Argon2id + XChaCha20-Poly1305 · can't be recovered if lost</small></div>
-        <button class="btn sm" onclick={openPw}>Change…</button>
+        <div class="t"><b>Lock when the screen locks</b><small>When you lock your desktop session</small></div>
+        <button class="toggle" class:on={sec.lockOnScreenLock} role="switch" aria-checked={sec.lockOnScreenLock} aria-label="Lock when the screen locks" onclick={() => setSec('lockOnScreenLock', !sec.lockOnScreenLock)}></button>
+      </div>
+      <div class="opt">
+        <div class="t"><b>Master password</b><small>{pending === 'password' ? 'Answer in the Watermelon window' : "Argon2id + XChaCha20-Poly1305 · can't be recovered if lost"}</small></div>
+        {#if pending === 'password'}
+          <button class="btn sm" onclick={showWindow}><span class="pulse"></span>Show window</button>
+        {:else}
+          <button class="btn sm" onclick={changePw} disabled={!!pending}>Change…</button>
+        {/if}
       </div>
       <div class="opt">
         <div class="t">
           <b>Recovery key</b>
-          <small>{rkAt ? `Made on ${new Date(rkAt).toLocaleDateString()} · opens the vault if you forget the password` : 'None · a forgotten password means starting over'}</small>
+          <small>{pending === 'recovery' ? 'Answer in the Watermelon window' : rkAt ? `Made on ${new Date(rkAt).toLocaleDateString()} · opens the vault if you forget the password` : 'None · a forgotten password means starting over'}</small>
         </div>
-        {#if rkAt}
-          <button class="btn sm" onclick={() => (rkMode = 'replace')}>Replace…</button>
-          <button class="btn sm ghost" onclick={() => (rkMode = 'remove')} aria-label="Remove the recovery key"><Icon name="trash" size={13} /></button>
+        {#if pending === 'recovery'}
+          <button class="btn sm" onclick={showWindow}><span class="pulse"></span>Show window</button>
+        {:else if rkAt}
+          <button class="btn sm" onclick={makeRecoveryKey} disabled={!!pending}>Replace…</button>
+          <button class="btn sm ghost" onclick={removeRecoveryKey} disabled={!!pending} aria-label="Remove the recovery key" title="Remove the recovery key"><Icon name="trash" size={13} /></button>
         {:else}
-          <button class="btn sm pri" onclick={() => (rkMode = 'create')}><Icon name="key" size={13} />Create…</button>
+          <button class="btn sm pri" onclick={makeRecoveryKey} disabled={!!pending}><Icon name="key" size={13} />Create…</button>
         {/if}
       </div>
+      {#if rkAt && store.app?.recoveryLegacy && pending !== 'recovery'}
+        <div class="warnrow"><div class="banner"><Icon name="key" class="acc" /><span>Your recovery key was made by an older version. Make a new one to finish securing your vault.</span><button class="btn sm" onclick={makeRecoveryKey} disabled={!!pending}>Make a new key…</button></div></div>
+      {/if}
       <div class="opt">
         <div class="t"><b>Clear copied passwords</b><small>Removes them from the clipboard after a while</small></div>
         <select class="input" value={sec.clearClipboardSeconds} onchange={(e) => setSec('clearClipboardSeconds', Number(e.currentTarget.value))} aria-label="Clear copied passwords after">
@@ -149,7 +157,7 @@
     <div class="card">
       <div class="hd">Terminal</div>
       <div class="opt">
-        <div class="t"><b>Warn before multi-line paste</b><small>Always on for production hosts</small></div>
+        <div class="t"><b>Warn before multi-line paste</b><small>Always on for production hosts, and when the shell would run each line at once</small></div>
         <select class="input" value={sec.pasteWarning} onchange={(e) => setSec('pasteWarning', e.currentTarget.value as T.SecuritySettings['pasteWarning'])} aria-label="Warn before multi-line paste">
           <option value="always">Always</option>
           <option value="production">Production hosts only</option>
@@ -197,38 +205,6 @@
     </div>
   </div>
 </div>
-
-{#if pwOpen}
-  <Modal title="Change master password" icon="lock" width={460} onclose={pwBusy ? null : closePw}>
-    <form id="pwform" class="col" onsubmit={changePw}>
-      <div class="field">
-        <label for="pw-cur">Current password</label>
-        <input id="pw-cur" bind:this={curEl} class="input" type="password" autocomplete="current-password" bind:value={cur} disabled={pwBusy} />
-      </div>
-      <div class="field">
-        <label for="pw-new">New password</label>
-        <input id="pw-new" class="input" type="password" autocomplete="new-password" bind:value={next} disabled={pwBusy} />
-        <span class="hint">At least 8 characters. A few random words are easy to remember and hard to guess.</span>
-      </div>
-      <div class="field">
-        <label for="pw-again">Repeat the new password</label>
-        <input id="pw-again" class="input" type="password" autocomplete="new-password" bind:value={again} disabled={pwBusy} />
-        {#if again && next !== again}<span class="err">The passwords don't match.</span>{/if}
-      </div>
-      {#if pwError}<div class="banner err"><Icon name="alert" />{pwError}</div>{/if}
-      <p class="mut">The vault is re-encrypted with the new password. There is no way to recover it if you forget it.</p>
-    </form>
-    {#snippet footer()}
-      <span class="grow"></span>
-      <button class="btn" type="button" onclick={closePw} disabled={pwBusy}>Cancel</button>
-      <button class="btn pri" type="submit" form="pwform" disabled={pwBusy || !!pwProblem}>{#if pwBusy}<span class="spinner"></span>{/if}Change password</button>
-    {/snippet}
-  </Modal>
-{/if}
-
-{#if rkMode}
-  <RecoveryKeyDialog mode={rkMode} onclose={() => (rkMode = null)} />
-{/if}
 
 <style>
   .cols { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }

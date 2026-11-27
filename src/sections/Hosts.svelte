@@ -34,10 +34,12 @@
     hostAddress,
     hostColor,
     hostsInFolder,
+    importDetail,
     isEmptyQuery,
     matchesQuery,
     parseHostQuery,
     plural,
+    safeColor,
     statusClass,
     statusText,
   } from './parts/HostsUtil';
@@ -497,8 +499,8 @@
     const path = await pickFile({ title: 'Import hosts', filters: [{ name: 'Hosts (JSON or CSV)', extensions: ['json', 'csv'] }] });
     if (!path) return;
     try {
-      const n = await api.hostsImportFile(path);
-      store.toast('success', n ? `Imported ${plural(n, 'host')}` : 'No new hosts in that file', 'Hosts that already exist were skipped.');
+      const r = await api.hostsImportFile(path);
+      store.toast(r.hostsAdded ? 'success' : 'info', r.hostsAdded ? `Imported ${plural(r.hostsAdded, 'host')}` : 'No new hosts in that file', importDetail(r) || undefined);
     } catch (e) {
       store.error('Import failed', e);
     }
@@ -570,7 +572,7 @@
           ondragleave={(e) => c.folder && leave(e, fid)}
           ondrop={(e) => c.folder && drop(e, fid, c.folder.name)}
         >
-          {#if c.env}<span class="envdot {c.env}"></span>{:else if c.folder?.defaults.color}<span class="fdot" style="background:{c.folder.defaults.color}"></span>{:else if c.icon && c.id !== 'all'}<Icon name={c.icon} size={12} />{/if}
+          {#if c.env}<span class="envdot {c.env}"></span>{:else if c.folder && safeColor(c.folder.defaults.color)}<span class="fdot" style="background:{safeColor(c.folder.defaults.color)}"></span>{:else if c.icon && c.id !== 'all'}<Icon name={c.icon} size={12} />{/if}
           {c.label}{#if c.n || c.id === 'all'}<span class="n">{c.n}</span>{/if}
         </button>
       {/each}
@@ -587,7 +589,7 @@
         </button>
         {#each tree as { folder: f, depth } (f.id)}
           <button class="dz" class:drop={dropOn === f.id} ondragover={(e) => over(e, f.id)} ondragleave={(e) => leave(e, f.id)} ondrop={(e) => drop(e, f.id, f.name)} title={folderPath(lib, f.id)}>
-            {#if f.defaults.color}<span class="fdot" style="background:{f.defaults.color}"></span>{:else}<Icon name="folder" size={12} />{/if}{depth ? `${folderById(lib, f.parentId)?.name} / ` : ''}{f.name}
+            {#if safeColor(f.defaults.color)}<span class="fdot" style="background:{safeColor(f.defaults.color)}"></span>{:else}<Icon name="folder" size={12} />{/if}{depth ? `${folderById(lib, f.parentId)?.name} / ` : ''}{f.name}
           </button>
         {/each}
       </div>

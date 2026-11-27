@@ -5,7 +5,7 @@
   import { untrack } from 'svelte';
   import { api, copyText, errorMessage, pickFile } from '../lib/api';
   import { store, type MenuItem } from '../lib/state.svelte';
-  import { isLiveTerminal, runInTerminal } from '../lib/run';
+  import { isLiveTerminal, runInTerminal, stripControls } from '../lib/run';
   import type * as T from '../lib/types';
   import HostsConfirm from './parts/HostsConfirm.svelte';
   import HostsPicker from './parts/HostsPicker.svelte';
@@ -274,7 +274,8 @@
     const ids = targetHosts.map((h) => h.id);
     const command = draft.command;
     const v = usedVars();
-    if (prodTargets.length) confirmRun = { hosts: prodTargets, command: rendered, go: () => runOn(command, v, ids, true) };
+    // the core drops the same characters before it runs the command
+    if (prodTargets.length) confirmRun = { hosts: prodTargets, command: stripControls(rendered), go: () => runOn(command, v, ids, true) };
     else await runOn(command, v, ids, false);
   }
 

@@ -40,8 +40,9 @@ export function droppedHosts(e: DragEvent): string[] {
 // ------------------------------------------------------------ copy
 
 export async function copySshCommand(h: T.Host): Promise<void> {
-  const cmd = sshCommand(store.library, h);
   try {
+    // throws when a user or address isn't safe on a command line
+    const cmd = sshCommand(store.library, h);
     await copyText(cmd);
     store.toast('success', 'SSH command copied', cmd);
   } catch (e) {

@@ -11,7 +11,7 @@
   import { api, errorKind, errorMessage, pickFile } from '../lib/api';
   import { store, fmtBytes, type Tab } from '../lib/state.svelte';
   import { eolOf } from '../lib/diff';
-  import { baseName, crumbs, shownName } from './parts/SftpFiles';
+  import { baseName, crumbs, extOf, shownName } from './parts/SftpFiles';
 
   let { tab }: { tab: Tab } = $props();
 
@@ -21,6 +21,9 @@
   const hostId = untrack(() => tab.hostId ?? '');
   const path = untrack(() => tab.path ?? '');
   const name = baseName(path) || path;
+  /** The name as shown: control, bidi and invisible characters escaped. */
+  const shown = shownName(name);
+  const ext = extOf(name);
   const BIG = 50 * 1024 * 1024;
 
   let status = $state<'loading' | 'ready' | 'binary' | 'error'>('loading');
@@ -32,7 +35,8 @@
   let sudo = $state(false);
   let offline = $state<string | null>(null);
   let denied = $state(false);
-  let conflict = $state<{ server: string; serverMtime: number; mine: string; lossy: boolean } | null>(null);
+  /** `truncated`: the server's copy is larger than BIG, so `server` is empty and nothing is merged. */
+  let conflict = $state<{ server: string; serverMtime: number; mine: string; lossy: boolean; truncated: boolean; size: number } | null>(null);
   let langName = $state('Plain text');
   let pos = $state({ line: 1, col: 1, lines: 1, sel: 0 });
   /** The bytes weren't valid UTF-8: shown read-only, never saved from here. */
@@ -267,7 +271,7 @@
   }
 
   async function reload() {
-    if (dirty && !(await store.confirm('Reload from the server?', `Your unsaved changes to ${name} will be lost.`, 'Discard and reload', true))) return;
+    if (dirty && !(await store.confirm('Reload from the server?', `Your unsaved changes to ${shown} will be lost.`, 'Discard and reload', true))) return;
     await load(truncated && size <= BIG ? BIG : undefined);
   }
 
@@ -307,7 +311,7 @@
       size = new TextEncoder().encode(content).length;
       conflict = null;
       dirty = !sameAsBaseline();
-      store.toast('success', `Saved ${name}`, sudo ? 'Written with sudo' : undefined);
+      store.toast('success', `Saved ${shown}`, sudo ? 'Written with sudo' : undefined);
     } catch (e) {
       if (errorKind(e) === 'conflict') await showConflict(content);
       else if (connectionLost(e)) offline = errorMessage(e);
@@ -329,7 +333,8 @@
         store.toast('warning', 'The file on the server is now binary', 'Save yours to replace it, or reload.');
         return;
       }
-      conflict = { server: f.content, serverMtime: f.mtime, mine, lossy: !!f.lossy };
+      // a copy cut off at BIG can't be compared or merged: half of it would look deleted
+      conflict = { server: f.truncated ? '' : f.content, serverMtime: f.mtime, mine, lossy: !!f.lossy, truncated: f.truncated, size: f.size };
     } catch (e) {
       if (connectionLost(e)) offline = errorMessage(e);
       else store.error('The file changed on the server, but it could not be read', e);
@@ -347,8 +352,8 @@
     if (!c || !view) return;
     if (c.mine !== c.server && !(await store.confirm('Discard your changes?', 'Your edits are replaced by the server version, and this can\'t be undone.', 'Use server version', true))) return;
     conflict = null;
-    if (c.lossy) {
-      // not valid UTF-8 any more: open it the way a fresh load would (read-only)
+    if (c.lossy || c.truncated) {
+      // not valid UTF-8 any more, or too large: open it the way a fresh load would (read-only)
       await load(BIG);
       return;
     }
@@ -363,9 +368,10 @@
   /** Back to the editor with what was reviewed: the server's copy is now the base, so the
    *  next save only fails if the file changes again. */
   /** Lines from a server copy that isn't valid UTF-8 would be saved with replacement characters. */
-  function lossyMerge(c: { lossy: boolean }, merged: string | null): boolean {
-    if (!c.lossy || merged === null) return false;
-    store.toast('warning', "Changes can't be taken from the server's copy", "It isn't valid UTF-8 text any more. Keep yours, or take the whole server version.");
+  function lossyMerge(c: { lossy: boolean; truncated: boolean }, merged: string | null): boolean {
+    if (!(c.lossy || c.truncated) || merged === null) return false;
+    const why = c.lossy ? "It isn't valid UTF-8 text any more." : 'It is too large to compare.';
+    store.toast('warning', "Changes can't be taken from the server's copy", `${why} Keep yours, or take the whole server version.`);
     return true;
   }
 
@@ -374,8 +380,12 @@
     if (!c || lossyMerge(c, merged)) return;
     if (merged !== null) setDoc(merged);
     mtime = c.serverMtime;
-    baseline = c.server;
-    size = new TextEncoder().encode(c.server).length;
+    // a truncated copy was never loaded (server is ''): keep the last baseline and size,
+    // so "unsaved" still means changed since the last load or save
+    if (!c.truncated) {
+      baseline = c.server;
+      size = new TextEncoder().encode(c.server).length;
+    }
     conflict = null;
     dirty = !sameAsBaseline();
     view?.focus();
@@ -398,16 +408,21 @@
     if (!dir) return;
     try {
       await api.transferStart({ hostId, direction: 'download', sources: [path], destDir: dir });
-      store.toast('info', `Downloading ${name}`, `To ${dir}`, { label: 'Transfers', run: () => store.openSection('transfers') });
+      store.toast('info', `Downloading ${shown}`, `To ${shownName(dir)}`, { label: 'Transfers', run: () => store.openSection('transfers') });
     } catch (e) {
       store.error('The download could not start', e);
     }
   }
 
+  /** Only documents, images, audio and video open: the core refuses programs and scripts. */
   async function openLocalApp() {
     try {
-      await api.sftpOpenLocal(hostId, path);
-      store.toast('success', `Opened ${name}`, 'Changes are uploaded when you save the file in the other app.');
+      const r = await api.sftpOpenLocal(hostId, path);
+      if (r.refused) {
+        if (await store.confirm(`Not opened: ${shown}`, `${r.refused} Download it instead?`, 'Download…')) downloadCopy();
+        return;
+      }
+      store.toast('success', `Opened ${shown}`, 'Changes are uploaded when you save the file in the other app.');
     } catch (e) {
       store.error('Could not open the file', e);
     }
@@ -425,7 +440,7 @@
   // ------------------------------------------------------------ effects
 
   $effect(() => {
-    const t = (dirty ? '● ' : '') + name;
+    const t = (dirty ? '● ' : '') + shown;
     const live = untrack(self);
     if (live.title !== t) live.title = t;
   });
@@ -469,7 +484,7 @@
   <div class="ed">
     <div class="empty">
       <Icon name="fileCode" size={28} />
-      <h3>{name}</h3>
+      <h3>{shown}</h3>
       <p>Restored from your last session · {host?.label ?? 'server'}:{shownName(path)}</p>
       <button class="btn pri" onclick={() => store.updateTab(tab.id, { deferred: false })}><Icon name="bolt" size={14} />Open</button>
     </div>
@@ -537,7 +552,18 @@
   {/if}
 
   <div class="main">
-    {#if conflict}
+    {#if conflict?.truncated}
+      <div class="empty">
+        <Icon name="alert" size={26} />
+        <h3>The file changed on the server</h3>
+        <p>Its copy there is {fmtBytes(conflict.size)}, too large to compare with yours, so changes can't be merged.</p>
+        <div class="row">
+          <button class="btn" onclick={takeServer} disabled={saving}>Use the server version</button>
+          <button class="btn" onclick={() => keepEditing(null)} disabled={saving}>Back to editing</button>
+          <button class="btn pri" onclick={() => saveMine(null)} disabled={saving}>{#if saving}<span class="spinner"></span>{/if}Replace it with mine</button>
+        </div>
+      </div>
+    {:else if conflict}
       <!-- a new conflict starts fresh: earlier hunk picks belong to the old diff -->
       {#key conflict.serverMtime}
       <EditorDiff
@@ -554,11 +580,11 @@
     {/if}
     <div class="cm selectable" class:hidden={!!conflict || status !== 'ready'} bind:this={cmHost}></div>
     {#if status === 'loading'}
-      <div class="empty"><span class="spinner"></span><p>Opening {name}…</p></div>
+      <div class="empty"><span class="spinner"></span><p>Opening {shown}…</p></div>
     {:else if status === 'error'}
       <div class="empty">
         <Icon name="alert" size={26} class="errico" />
-        <h3>Could not open {name}</h3>
+        <h3>Could not open {shown}</h3>
         <p class="selectable">{loadError}</p>
         <button class="btn pri" onclick={() => load()}><Icon name="refresh" size={14} />Retry</button>
       </div>
@@ -566,10 +592,12 @@
       <div class="empty">
         <Icon name="file" size={28} />
         <h3>This file looks binary</h3>
-        <p>The built-in editor only opens text. {fmtBytes(size)} on {host?.label ?? 'the server'}.</p>
+        <!-- the full name and extension, so a disguised one (report.pdf.exe) shows -->
+        <p class="fullname selectable" title={path}>{shown}</p>
+        <p>{ext ? `A .${shownName(ext)} file` : 'No extension'}, {fmtBytes(size)} on {host?.label ?? 'the server'}. The built-in editor only opens text.</p>
         <div class="row">
-          <button class="btn pri" onclick={openLocalApp}><Icon name="external" size={14} />Open with local app</button>
-          <button class="btn" onclick={downloadCopy}><Icon name="download" size={14} />Download…</button>
+          <button class="btn pri" onclick={downloadCopy}><Icon name="download" size={14} />Download…</button>
+          <button class="btn" onclick={openLocalApp} title="Documents, images, audio and video only"><Icon name="external" size={14} />Open with local app</button>
         </div>
       </div>
     {/if}
@@ -612,4 +640,5 @@
   .foot { height: 26px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-top: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; }
   .foot .kbd { margin-right: -10px; }
   .warnc { color: var(--warn); }
+  .fullname { font: 12.5px var(--mono); color: var(--fg); word-break: break-all; }
 </style>

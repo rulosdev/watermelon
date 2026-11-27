@@ -3,7 +3,7 @@
   import Icon from '../../components/Icon.svelte';
   import { api, copyText, pickFile, revealPath } from '../../lib/api';
   import { store } from '../../lib/state.svelte';
-  import { plural } from './HostsUtil';
+  import { importDetail, plural } from './HostsUtil';
 
   let busy = $state<string | null>(null);
 
@@ -33,8 +33,8 @@
       const path = await pickFile({ title: 'Import hosts', filters: [{ name: 'Hosts (JSON or CSV)', extensions: ['json', 'csv'] }] });
       if (!path) return;
       try {
-        const n = await api.hostsImportFile(path);
-        store.toast('success', n ? `Imported ${plural(n, 'host')}` : 'No new hosts in that file', 'Hosts that already exist were skipped.');
+        const r = await api.hostsImportFile(path);
+        store.toast(r.hostsAdded ? 'success' : 'info', r.hostsAdded ? `Imported ${plural(r.hostsAdded, 'host')}` : 'No new hosts in that file', importDetail(r) || undefined);
       } catch (e) {
         store.error('Import failed', e);
       }
@@ -59,7 +59,7 @@
       if (!path) return;
       try {
         const r = await api.backupImport(path);
-        store.toast('success', 'Backup restored', `${plural(r.hostsAdded, 'host')}, ${plural(r.keysAdded, 'key')} and ${plural(r.knownHostsAdded, 'host key')} added${r.skipped.length ? `, ${r.skipped.length} skipped` : ''}.`);
+        store.toast('success', 'Backup restored', `${plural(r.hostsAdded, 'host')}, ${plural(r.keysAdded, 'key')} and ${plural(r.knownHostsAdded, 'host key')} added. ${importDetail(r)}`.trim());
       } catch (e) {
         store.error('Backup not restored', e);
       }
@@ -79,11 +79,11 @@
 <div class="card">
   <div class="hd">Hosts</div>
   <div class="opt">
-    <div class="t"><b>Export hosts</b><small>Hosts, folders, ports, users and colors as JSON or CSV. Keys, key paths and passwords are left out.</small></div>
+    <div class="t"><b>Export hosts</b><small>Hosts, folders, ports, users and colors as JSON, or a CSV for spreadsheets. Keys, key paths and passwords are left out.</small></div>
     <button class="btn sm" onclick={exportHosts} disabled={!!busy}><Icon name="upload" size={13} />Export…</button>
   </div>
   <div class="opt">
-    <div class="t"><b>Import hosts</b><small>From a Watermelon export or a CSV file. Existing hosts are skipped.</small></div>
+    <div class="t"><b>Import hosts</b><small>From a Watermelon export or a CSV file. Startup commands, environment variables and agent forwarding are turned off on the way in.</small></div>
     <button class="btn sm" onclick={importHosts} disabled={!!busy}><Icon name="download" size={13} />Import…</button>
   </div>
   <div class="opt">

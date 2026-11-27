@@ -31,10 +31,19 @@
   const prodCount = $derived(targets.filter((p) => store.envOf(store.hostById(p.hostId)) === 'production').length);
   const cols = $derived(panes.length <= 1 ? 1 : panes.length <= 4 ? 2 : 3);
 
+  /** Keys typed in `source` (the terminal never hands over its own replies to a program:
+   *  each pane answers its own). */
   function fanout(source: Tab, data: string): boolean {
     if (!enabled || !on[source.id]) return false;
     for (const p of targets) api.terminalWrite(p.sessionId!, data).catch(() => {});
     return true;
+  }
+
+  /** Whether every pane a paste from `source` reaches takes it as one block: one without
+   *  bracketed paste runs it line by line, so the source pane always asks first. */
+  function allBracketed(source: Tab): boolean {
+    const reach = enabled && on[source.id] ? targets : [source];
+    return reach.every((p) => refs[p.id]?.bracketed() ?? false);
   }
 
   /** Pastes go to every pane through the sanitizing paste path, each with its own
@@ -129,6 +138,7 @@
             production={prod || (enabled && !!on[p.id] && prodCount > 0)}
             oninput={(d) => fanout(p, d)}
             onpaste={(t) => fanoutPaste(p, t)}
+            bracketedTargets={() => allBracketed(p)}
             onclosepane={() => remove(p)}
           />
         </div>

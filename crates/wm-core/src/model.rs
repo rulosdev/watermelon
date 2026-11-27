@@ -287,6 +287,33 @@ pub struct DeviceInfo {
     pub app_version: String,
     pub last_seen: i64,
     pub revoked: bool,
+    /// Short fingerprint of its sync keys, from the roster ("ABCD-EFGH-JKMN").
+    pub fingerprint: String,
+    /// The device that added it to the sync, if known.
+    pub added_by: Option<Id>,
+    /// The sync key generation its latest file was written with (0: not seen yet).
+    pub epoch: u64,
+}
+
+/// A server account a saved password belongs to: where it may be sent without asking.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SecretBinding {
+    /// Lowercased, as the host record has it (a name or an IP).
+    pub address: String,
+    pub port: u16,
+    pub user: String,
+}
+
+impl SecretBinding {
+    /// "user@address:port", with brackets around IPv6 addresses.
+    pub fn describe(&self) -> String {
+        if self.address.contains(':') {
+            format!("{}@[{}]:{}", self.user, self.address, self.port)
+        } else {
+            format!("{}@{}:{}", self.user, self.address, self.port)
+        }
+    }
 }
 
 /// Everything inside the encrypted vault.
@@ -299,20 +326,180 @@ pub struct VaultData {
     pub identities: Vec<Identity>,
     pub keys: Vec<KeyRecord>,
     /// key id -> OpenSSH private key PEM (encrypted with its passphrase when it has one).
-    pub key_material: BTreeMap<Id, String>,
+    pub key_material: BTreeMap<Id, Secret>,
     pub known_hosts: Vec<KnownHost>,
     pub snippets: Vec<Snippet>,
     pub tunnels: Vec<Tunnel>,
     pub workspaces: Vec<Workspace>,
-    /// "host:<id>" / "identity:<id>" -> saved password.
-    pub secrets: BTreeMap<String, String>,
+    /// "host:<id>" / "identity:<id>" -> saved password. Forgetting one leaves a tombstone
+    /// (`forget_secret`) so sync doesn't bring it back.
+    pub secrets: BTreeMap<String, Secret>,
+    /// Owner (as in `secrets`) -> the server accounts its saved password was confirmed
+    /// for. A saved password is only sent by itself to one of these, so editing a host's
+    /// address (or a sync that does) can't make it go somewhere else. Passwords saved
+    /// before this existed have no entry and are bound on their next use.
+    #[serde(default)]
+    pub secret_bindings: BTreeMap<String, Vec<SecretBinding>>,
     /// Per-host command history (most recent last), used for suggestions.
     pub history: BTreeMap<Id, Vec<String>>,
     /// Deleted item ids -> deletion time, so sync can propagate deletions.
     pub tombstones: BTreeMap<Id, i64>,
     pub devices: Vec<DeviceInfo>,
-    /// Secret used to encrypt sync snapshots (base64, 32 bytes). Created on first sync.
-    pub sync_key: Option<String>,
+    /// This device's sync membership (its keys, the group key, the roster). Never
+    /// serialized with the rest: the vault seals it on its own, so a backup or a sync
+    /// snapshot of `VaultData` can't carry it. (v1 vaults had a `syncKey` here; it is
+    /// ignored.)
+    #[serde(skip)]
+    pub sync: Option<crate::sync::SyncState>,
+}
+
+impl VaultData {
+    /// Forgets the saved secret of `owner` ("host:<id>", "identity:<id>") and records when,
+    /// so a sync doesn't bring it back from another device.
+    pub fn forget_secret(&mut self, owner: &str) -> Option<Secret> {
+        self.tombstones.insert(secret_tombstone_id(owner), now_ms());
+        self.secrets.remove(owner)
+    }
+}
+
+/// Tombstone id of a forgotten secret.
+pub fn secret_tombstone_id(owner: &str) -> String {
+    format!("secret:{owner}")
+}
+
+/// A saved password or private key: wiped from memory when dropped, never printed by
+/// `Debug`, and stamped with the time it was set, so sync can tell a newer one from an
+/// older one and from a later "forget".
+///
+/// JSON: `{ "b64": <base64 of the value>, "at": <ms> }`. Base64 has nothing to escape, so
+/// the JSON parser hands the value over without copying it through its own scratch buffer
+/// (which is never wiped). A plain string, as vaults and backups held before, reads as a
+/// secret set at time 0.
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct Secret {
+    value: String,
+    updated_at: i64,
+}
+
+impl Secret {
+    /// A secret set now.
+    pub fn new(value: impl Into<String>) -> Self {
+        Secret { value: value.into(), updated_at: now_ms() }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.value
+    }
+
+    pub fn updated_at(&self) -> i64 {
+        self.updated_at
+    }
+
+    #[cfg(test)]
+    pub fn at(value: &str, updated_at: i64) -> Self {
+        Secret { value: value.into(), updated_at }
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.value);
+    }
+}
+
+impl std::ops::Deref for Secret {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.value
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
+
+impl From<String> for Secret {
+    fn from(value: String) -> Self {
+        Secret::new(value)
+    }
+}
+
+impl From<&str> for Secret {
+    fn from(value: &str) -> Self {
+        Secret::new(value)
+    }
+}
+
+impl Serialize for Secret {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let enc = zeroize::Zeroizing::new(crate::crypto::b64(self.value.as_bytes()));
+        let mut st = s.serialize_struct("Secret", 2)?;
+        st.serialize_field("b64", enc.as_str())?;
+        st.serialize_field("at", &self.updated_at)?;
+        st.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for Secret {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::{Error, IgnoredAny, MapAccess, Visitor};
+
+        /// The base64 field, decoded straight into the secret's own buffer.
+        struct B64Value(Secret);
+        impl<'de> Deserialize<'de> for B64Value {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                struct V;
+                impl Visitor<'_> for V {
+                    type Value = B64Value;
+                    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                        f.write_str("base64")
+                    }
+                    fn visit_str<E: Error>(self, v: &str) -> Result<B64Value, E> {
+                        let bytes = crate::crypto::unb64(v).map_err(|_| E::custom("invalid base64 in a secret"))?;
+                        let value = String::from_utf8(bytes).map_err(|e| {
+                            zeroize::Zeroize::zeroize(&mut e.into_bytes());
+                            E::custom("a secret must be UTF-8")
+                        })?;
+                        Ok(B64Value(Secret { value, updated_at: 0 }))
+                    }
+                }
+                d.deserialize_str(V)
+            }
+        }
+
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Secret;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a secret")
+            }
+            fn visit_str<E: Error>(self, v: &str) -> Result<Secret, E> {
+                Ok(Secret { value: v.to_owned(), updated_at: 0 })
+            }
+            fn visit_string<E: Error>(self, v: String) -> Result<Secret, E> {
+                Ok(Secret { value: v, updated_at: 0 })
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut m: A) -> Result<Secret, A::Error> {
+                let (mut value, mut at) = (None, 0i64);
+                while let Some(k) = m.next_key::<String>()? {
+                    match k.as_str() {
+                        "b64" => value = Some(m.next_value::<B64Value>()?.0),
+                        "at" => at = m.next_value()?,
+                        _ => {
+                            m.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                let mut s = value.ok_or_else(|| A::Error::missing_field("b64"))?;
+                s.updated_at = at;
+                Ok(s)
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 // ----------------------------------------------------------------- settings
@@ -357,6 +544,8 @@ pub struct SecuritySettings {
     /// 0 = never.
     pub auto_lock_minutes: u32,
     pub lock_on_sleep: bool,
+    /// Lock when the desktop's screen locks (logind Lock, the screen saver turning on).
+    pub lock_on_screen_lock: bool,
     /// "always" | "production" | "never"
     pub paste_warning: String,
     /// "ask" | "allow" | "deny"
@@ -377,6 +566,7 @@ impl Default for SecuritySettings {
         SecuritySettings {
             auto_lock_minutes: 15,
             lock_on_sleep: true,
+            lock_on_screen_lock: true,
             paste_warning: "always".into(),
             osc52_write: "ask".into(),
             link_open: "ask".into(),
@@ -401,6 +591,9 @@ pub struct TransferSettings {
     pub bandwidth_limit_kbps: u32,
     pub keep_awake: bool,
     pub exclude: Vec<String>,
+    /// Downloads keep the server's execute bits. Off by default: a server must not be
+    /// able to make a file on this computer run on a double-click.
+    pub keep_exec: bool,
 }
 
 impl Default for TransferSettings {
@@ -412,6 +605,7 @@ impl Default for TransferSettings {
             bandwidth_limit_kbps: 0,
             keep_awake: true,
             exclude: vec![".git".into(), "node_modules".into()],
+            keep_exec: false,
         }
     }
 }
@@ -560,6 +754,10 @@ pub struct AppState {
     pub data_dir: String,
     /// The vault has a recovery key (when it was made, ms).
     pub recovery_key_created_at: Option<i64>,
+    /// That recovery key was made before vault format v2. It still works, but until it is
+    /// replaced (or used), an old copy of the vault file together with the master password
+    /// of that time also opens today's data: the UI suggests making a new one.
+    pub recovery_legacy: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

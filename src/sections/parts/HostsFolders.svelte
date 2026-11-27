@@ -7,7 +7,7 @@
   import type * as T from '../../lib/types';
   import HostsConfirm from './HostsConfirm.svelte';
   import HostsFolderEditor from './HostsFolderEditor.svelte';
-  import { ENV_BADGE, folderById, folderTree, hostsInFolder, plural } from './HostsUtil';
+  import { ENV_BADGE, folderById, folderTree, hostsInFolder, plural, safeColor } from './HostsUtil';
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -47,7 +47,7 @@
       <div class="lr" style="padding-left:{14 + depth * 20}px">
         <Icon name="folder" class="acc" />
         <div class="grow">
-          <b class="row">{f.name}{#if env && env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}{#if f.defaults.color}<span class="swatch" style="background:{f.defaults.color}"></span>{/if}</b>
+          <b class="row">{f.name}{#if env && env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}{#if safeColor(f.defaults.color)}<span class="swatch" style="background:{safeColor(f.defaults.color)}"></span>{/if}</b>
           <small>{plural(n, 'host')}{summary(f) ? ` · ${summary(f)}` : ''}</small>
         </div>
         <button class="iconbtn" title="New subfolder" aria-label="New subfolder in {f.name}" onclick={() => (editing = { folder: null, parentId: f.id })}><Icon name="plus" size={14} /></button>

@@ -3,8 +3,12 @@
   import Icon from '../../components/Icon.svelte';
   import { store } from '../../lib/state.svelte';
   import type * as T from '../../lib/types';
+  import { safeColor } from './HostsUtil';
 
   const term = $derived(store.settings!.terminal);
+  /** Settings can come from another device: only a known shape becomes a class name. */
+  const CURSORS = ['block', 'bar', 'underline'] as const;
+  const cursorClass = $derived(CURSORS.find((c) => c === term.cursorStyle) ?? 'block');
   const rules = $derived(store.settings!.highlightRules);
   let ruleErrors = $state<Record<number, string>>({});
 
@@ -75,7 +79,7 @@
           if (!m[0]) break;
           const at = m.index ?? 0;
           if (at > last) next.push({ text: s.text.slice(last, at), color: null });
-          next.push({ text: m[0], color: r.color });
+          next.push({ text: m[0], color: safeColor(r.color) });
           last = at + m[0].length;
         }
         if (last < s.text.length) next.push({ text: s.text.slice(last), color: null });
@@ -106,8 +110,8 @@
   </div>
   <div class="pvw">
     {#each SAMPLE as line, i (i)}
-      <div class="ln" style="font-family:{term.fontFamily}; font-size:{term.fontSize}px; line-height:{term.lineHeight}">
-        {#each highlight(line) as s, j (j)}{#if s.color}<span style="color:{s.color}">{s.text}</span>{:else}{s.text}{/if}{/each}{#if i === SAMPLE.length - 1}<span class="cur {term.cursorStyle}" class:blink={term.cursorBlink}></span>{/if}
+      <div class="ln" style:font-family={term.fontFamily} style:font-size="{term.fontSize}px" style:line-height={term.lineHeight}>
+        {#each highlight(line) as s, j (j)}{#if s.color}<span style="color:{s.color}">{s.text}</span>{:else}{s.text}{/if}{/each}{#if i === SAMPLE.length - 1}<span class="cur {cursorClass}" class:blink={term.cursorBlink}></span>{/if}
       </div>
     {/each}
   </div>
@@ -118,7 +122,7 @@
   <div class="opt">
     <div class="t"><b>Cursor</b></div>
     <div class="seg" role="radiogroup" aria-label="Cursor style">
-      {#each ['block', 'bar', 'underline'] as const as c (c)}
+      {#each CURSORS as c (c)}
         <button class:on={term.cursorStyle === c} role="radio" aria-checked={term.cursorStyle === c} onclick={() => setTerm('cursorStyle', c)}>{c[0].toUpperCase() + c.slice(1)}</button>
       {/each}
     </div>
@@ -160,7 +164,7 @@
       {#each rules as r, i (i)}
         <div class="rule">
           <input class="input mono" value={r.pattern} onchange={(e) => setRule(i, { pattern: e.currentTarget.value })} aria-label="Pattern" aria-invalid={!!ruleErrors[i]} spellcheck="false" />
-          <label class="cp" style="background:{r.color}" title="Color">
+          <label class="cp" style="background:{safeColor(r.color) ?? 'transparent'}" title="Color">
             <input type="color" value={r.color} onchange={(e) => setRule(i, { color: e.currentTarget.value })} aria-label="Highlight color" />
           </label>
           <button class="toggle" class:on={r.enabled} role="switch" aria-checked={r.enabled} aria-label="Rule enabled" onclick={() => setRule(i, { enabled: !r.enabled })}></button>

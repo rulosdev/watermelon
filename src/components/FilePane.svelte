@@ -7,7 +7,7 @@
   import Modal from './Modal.svelte';
   import SftpChmod from '../sections/parts/SftpChmod.svelte';
   import { api, copyText, errorKind, errorMessage, isTauri, pickFile, pickFiles } from '../lib/api';
-  import { store, fmtBytes, fmtDate, type MenuItem } from '../lib/state.svelte';
+  import { profileKey, store, fmtBytes, fmtDate, type MenuItem } from '../lib/state.svelte';
   import type { FileEntry, TransferRequest } from '../lib/types';
   import { bookmarksOf, toggleBookmark } from '../lib/bookmarks.svelte';
   import {
@@ -180,7 +180,7 @@
     return new RegExp(`^${s}$`);
   }
 
-  const storageKey = (h: string | null) => `wm.lastDir.${h ?? 'local'}`;
+  const storageKey = (h: string | null) => profileKey(`lastDir.${h ?? 'local'}`);
   const hostName = (h: string | null) => (h ? (store.hostById(h)?.label ?? 'server') : 'this computer');
   const full = (name: string) => joinPath(cwd, name);
 
@@ -929,10 +929,10 @@
     const h = hostId;
     if (!h) return;
     try {
-      store.toast('info', `Extracting ${shownName(baseName(p))}…`, `Into ${parentPath(p)}`);
+      store.toast('info', `Extracting ${shownName(baseName(p))}…`, `Into ${shownName(parentPath(p))}. Files that already exist are kept.`);
       await api.sftpExtract(h, p);
       await load(cwd, { push: false });
-      store.toast('success', `Extracted ${shownName(baseName(p))}`);
+      store.toast('success', `Extracted ${shownName(baseName(p))}`, 'Files that already existed were kept.');
     } catch (e) {
       store.error('Could not extract', e);
     }
@@ -942,7 +942,13 @@
     const h = hostId;
     if (!h) return;
     try {
-      await api.sftpOpenLocal(h, p);
+      const r = await api.sftpOpenLocal(h, p);
+      if (r.refused) {
+        // the full name, so a disguised extension (report.pdf.exe) shows
+        const ok = await store.confirm(`Not opened: ${shownName(baseName(p))}`, `${r.refused} Download it instead?`, 'Download…');
+        if (ok) downloadTo([p]);
+        return;
+      }
       store.toast('success', `Opened ${shownName(baseName(p))}`, 'Changes are uploaded when you save the file in the other app.');
     } catch (e) {
       store.error('Could not open the file', e);

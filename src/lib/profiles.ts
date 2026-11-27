@@ -2,7 +2,7 @@
 // into the other profile (see profile_switch), so each one confirms what will close.
 
 import { api, errorMessage } from './api';
-import { store } from './state.svelte';
+import { clearProfileStorage, store } from './state.svelte';
 import type { ProfileInfo } from './types';
 
 /** These run from the lock screen too, where ordinary toasts wait for the unlock. */
@@ -78,6 +78,7 @@ export async function removeProfile(p: ProfileInfo): Promise<boolean> {
   if (name === null) return false;
   try {
     await api.profileRemove(p.id);
+    clearProfileStorage(p.id);
     store.toastNow('success', `“${p.name}” is in the trash`);
     return true;
   } catch (e) {

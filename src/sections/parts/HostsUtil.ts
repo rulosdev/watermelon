@@ -122,9 +122,20 @@ export function effectiveJumpChain(lib: T.Library, h: T.Host): string[] {
   return chain.filter((id) => id !== h.id);
 }
 
+/**
+ * `#rgb` or `#rrggbb`, else null. Colors come from imports, backups and other devices,
+ * and are bound into inline styles, where anything more (`#000;position:fixed;inset:0`)
+ * would restyle the page, for example to cover the host-key prompt. Every color sink
+ * goes through this.
+ */
+export function safeColor(c: string | null | undefined): string | null {
+  const v = typeof c === 'string' ? c.trim() : '';
+  return /^#(?:[0-9a-f]{3}){1,2}$/i.test(v) ? v : null;
+}
+
 /** The host's color, else the nearest folder's default color. */
 export function hostColor(lib: T.Library, h: T.Host): string | null {
-  return h.color || inherited(lib, h.folderId, 'color')?.value || null;
+  return safeColor(h.color) ?? safeColor(inherited(lib, h.folderId, 'color')?.value);
 }
 
 /** The environment a host has or inherits from its folders. */
@@ -139,8 +150,43 @@ export function userAtHost(lib: T.Library, h: T.Host): string {
   return `${u ? `${u}@` : ''}${h.address}`;
 }
 
-/** An `ssh` command line that reaches the host the way Watermelon does (user, port, jump hosts). */
+// What OpenSSH itself refuses in host and user names on its command line (the backend
+// applies the same rules when records are saved), plus '@' in an address, whitespace, and
+// control and invisible formatting characters.
+const ADDRESS_UNSAFE = /[\s'`"$\\;&<>|(){},@\p{Cc}\p{Cf}]/u;
+// A user name may hold plain spaces (Windows accounts like "John Smith"), as OpenSSH allows.
+const USER_UNSAFE = /[^\S ]|['`";&<>|(){}\p{Cc}\p{Cf}]/u;
+
+/** Why an address or user can't go on an `ssh` command line, or null when it can. */
+export function unsafeSshPart(kind: 'address' | 'user', s: string): string | null {
+  const what = kind === 'address' ? 'The address' : 'The user name';
+  if (s.startsWith('-')) return `${what} starts with '-', which ssh would read as an option.`;
+  if (kind === 'user') {
+    if (s.startsWith(' ') || s.endsWith(' ')) return `${what} starts or ends with a space.`;
+    if (s.includes(' -')) return `${what} has '-' right after a space, which ssh would read as an option.`;
+  }
+  const bad = (kind === 'address' ? ADDRESS_UNSAFE : USER_UNSAFE).exec(s);
+  if (bad) {
+    const c = bad[0];
+    const shown = /[\s\p{Cc}\p{Cf}]/u.test(c) ? `U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}` : `“${c}”`;
+    return `${what} contains ${shown}.`;
+  }
+  if (kind === 'user' && s.endsWith('\\')) return `${what} ends with “\\”.`;
+  return null;
+}
+
+/**
+ * An `ssh` command line that reaches the host the way Watermelon does (user, port, jump
+ * hosts). Throws a readable error instead of building one when a user or address of the
+ * host or a jump host isn't safe there (`-oProxyCommand=…`, shell characters): it is
+ * meant to be pasted into a local shell.
+ */
 export function sshCommand(lib: T.Library, h: T.Host): string {
+  const check = (x: T.Host) => {
+    const u = effectiveUser(lib, x).user;
+    const why = unsafeSshPart('address', x.address) ?? (u ? unsafeSshPart('user', u) : null);
+    if (why) throw new Error(`${x.label || 'A host'}: ${why}`);
+  };
   const hop = (x: T.Host) => {
     const p = effectivePort(lib, x);
     const a = x.address.includes(':') && p !== 22 ? `[${x.address}]` : x.address;
@@ -151,12 +197,13 @@ export function sshCommand(lib: T.Library, h: T.Host): string {
   const jumps = effectiveJumpChain(lib, h)
     .map((id) => lib.hosts.find((x) => x.id === id))
     .filter((x): x is T.Host => !!x);
-  // every piece is quoted: addresses and users come from imports and sync, and this is
-  // pasted into a local shell
+  for (const x of [...jumps, h]) check(x);
+  // every piece is quoted too: addresses and users come from imports and sync
   if (jumps.length) parts.push('-J', shellQuote(jumps.map(hop).join(',')));
   const port = effectivePort(lib, h);
   if (port !== 22) parts.push('-p', String(port));
-  parts.push(shellQuote(userAtHost(lib, h)));
+  // `--` ends the options, so the destination is never read as one
+  parts.push('--', shellQuote(userAtHost(lib, h)));
   return parts.join(' ');
 }
 
@@ -505,6 +552,13 @@ export function fmtDay(ms: number | null | undefined): string {
 
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Toast text for an import or restore: what changed on the way in, then what was left out. */
+export function importDetail(r: T.ImportReport): string {
+  const parts = [...r.notes];
+  if (r.skipped.length) parts.push(`Skipped ${plural(r.skipped.length, 'item')}: ${r.skipped.slice(0, 3).join('; ')}${r.skipped.length > 3 ? '…' : '.'}`);
+  return parts.join(' ');
 }
 
 export function isValidPort(n: unknown): boolean {

@@ -4,7 +4,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
-  import { api, copyText, errorMessage, pickFile } from '../lib/api';
+  import { api, errorMessage, pickFile } from '../lib/api';
   import { fmtAgo, store } from '../lib/state.svelte';
   import type * as T from '../lib/types';
   import HostsConfirm from './parts/HostsConfirm.svelte';
@@ -15,15 +15,18 @@
   let loadError = $state<string | null>(null);
   let busy = $state<string | null>(null);
 
-  let pairing = $state<T.Pairing | null>(null);
   let renaming = $state(false);
   let newName = $state('');
   let revoking = $state<T.DeviceInfo | null>(null);
+  /** Revoke the devices it added too (on by default). */
+  let revokeAdded = $state(true);
+  let leaving = $state(false);
   let choosingKeys = $state(false);
   const keyPick = new SvelteSet<string>();
 
-  let joinCode = $state('');
   let joinFolder = $state<string | null>(null);
+  /** Sync was just turned off: offer to delete this device's file from the folder. */
+  let offerRemove = $state(false);
 
   const cfg = $derived(status?.settings ?? null);
   const enabled = $derived(!!cfg?.enabled);
@@ -73,8 +76,8 @@
       if (!cfg) return;
       if (cfg.enabled) {
         status = await api.syncConfigure(false, null, null);
-        pairing = null;
-        store.toast('info', 'Sync is off', 'Everything stays on this device. The synced folder keeps its encrypted files until you delete them.');
+        offerRemove = !!cfg.folderPath;
+        store.toast('info', 'Sync is off', 'Everything stays on this device.');
       } else {
         let folder = cfg.folderPath;
         if (!folder) {
@@ -82,6 +85,7 @@
           if (!folder) return;
         }
         status = await api.syncConfigure(true, folder, cfg.what);
+        offerRemove = false;
         store.toast('success', 'Sync is on', `Encrypted files go to ${folder}`);
       }
       await refreshSettings();
@@ -113,9 +117,20 @@
       await refreshSettings();
     });
 
+  // The code, and the check of the device that asks to join, happen in the Watermelon
+  // (secure) window: nothing here ever holds the code.
   const addDevice = () =>
     act('pair', async () => {
-      pairing = await api.syncPairing();
+      const r = await api.syncPair();
+      store.toast('success', `${r.name} added`, 'It syncs with this device from now on.');
+      await load();
+    });
+
+  const removeOwnFile = () =>
+    act('remove', async () => {
+      const removed = await api.syncRemoveSnapshot();
+      offerRemove = false;
+      store.toast('success', removed ? "This device's file was deleted" : 'There was no file to delete', removed ? 'What your other devices already merged stays on them.' : undefined);
     });
 
   const saveName = () =>
@@ -128,10 +143,36 @@
       await load();
     });
 
+  /** The devices `id` added, the ones those added, and so on (this device excepted). */
+  function addedBy(id: string): T.DeviceInfo[] {
+    const out: T.DeviceInfo[] = [];
+    const frontier = [id];
+    while (frontier.length) {
+      const cur = frontier.pop()!;
+      for (const d of status?.devices ?? []) {
+        if (d.addedBy === cur && !d.revoked && d.id !== status?.thisDevice && d.id !== id && !out.includes(d)) {
+          out.push(d);
+          frontier.push(d.id);
+        }
+      }
+    }
+    return out;
+  }
+
+  const nameOf = (id: string | null) => (id ? status?.devices.find((d) => d.id === id)?.name : undefined);
+  /** On an older key than this device: it hasn't synced since the key changed. */
+  const oldKey = (d: T.DeviceInfo) => !!status && d.epoch > 0 && d.epoch < status.epoch;
+
+  function startRevoke(d: T.DeviceInfo) {
+    revokeAdded = true;
+    revoking = d;
+  }
+
   async function revoke(d: T.DeviceInfo) {
     try {
-      await api.deviceRevoke(d.id);
-      store.toast('success', `${d.name} revoked`, 'The sync key was rotated.');
+      const also = revokeAdded ? addedBy(d.id) : [];
+      await api.deviceRevoke(d.id, revokeAdded);
+      store.toast('success', also.length ? `${d.name} and ${plural(also.length, 'device')} it added revoked` : `${d.name} revoked`, 'The sync key was rotated. Your other devices switch to the new one on their next sync.');
       revoking = null;
       await load();
     } catch (e) {
@@ -139,30 +180,32 @@
     }
   }
 
+  const leave = () =>
+    act('leave', async () => {
+      await api.syncLeave();
+      leaving = false;
+      store.toast('info', 'Left the sync', "This device's files were deleted from the folder. Everything synced so far stays here.");
+      await load();
+      await refreshSettings();
+    });
+
   const pickJoinFolder = async () => {
     const f = await pickFile({ directory: true, title: 'Choose the folder the other device syncs to' });
     if (f) joinFolder = f;
   };
 
+  // The code is typed in the Watermelon window, which then shows this device's code to
+  // compare with the other device.
   const join = () =>
     act('join', async () => {
-      if (!joinCode.trim() || !joinFolder) return;
-      const r = await api.syncJoin(joinCode.trim(), joinFolder);
+      if (!joinFolder) return;
+      const r = await api.syncJoin(joinFolder);
       store.toast('success', 'Joined the sync', `${r.added} added · ${r.updated} updated`);
-      joinCode = '';
+      if (r.warning) store.toast('warning', 'Some devices were skipped', r.warning);
       joinFolder = null;
       await load();
       await refreshSettings();
     });
-
-  async function copyCode(code: string) {
-    try {
-      await copyText(code);
-      store.toast('success', 'Code copied', 'It is only valid for a short time.');
-    } catch (e) {
-      store.error('Could not copy', e);
-    }
-  }
 
   function openKeys() {
     keyPick.clear();
@@ -208,12 +251,30 @@
         <Icon name="lock" />
         <span>Everything is encrypted on this device before it leaves. The storage only ever sees encrypted files. {cfg.lastSync ? `Last sync ${fmtAgo(cfg.lastSync)}.` : 'Not synced yet.'}</span>
       </div>
-      {#if !status.hasKey}<div class="banner warn"><Icon name="alert" />This device has no sync key yet. Sync once, or join from a device that already syncs.</div>{/if}
+      {#if status.removed}
+        <div class="banner warn">
+          <Icon name="alert" />
+          <span class="grow">{status.removedBy ? `“${status.removedBy}”` : 'Another device'} removed this one from sync, so it no longer syncs. Everything stays on this device. To sync again, leave this sync, then join from a device that syncs.</span>
+          <button class="btn sm" onclick={() => (leaving = true)} disabled={!!busy}>Leave this sync</button>
+        </div>
+      {:else if status.waiting}
+        <div class="banner warn"><Icon name="alert" /><span>This device doesn't have the newest sync key yet, so it keeps its changes to itself until one of your other devices gives it the key (on their next sync).</span></div>
+      {:else if !status.hasKey}
+        <div class="banner warn"><Icon name="alert" />This device isn't in a sync yet. Sync now starts one, or join from a device that already syncs.</div>
+      {/if}
     {:else}
       <div class="banner">
         <Icon name="shield" class="acc" />
         <span>Sync is off and nothing leaves this computer. Turn it on to keep hosts, the keys you choose, snippets and settings the same on all your devices, through storage you already own. No account needed.</span>
       </div>
+      {#if offerRemove}
+        <div class="banner">
+          <Icon name="trash" />
+          <span class="grow">The sync folder still holds this device's encrypted file. Delete it? Your other devices keep what they already merged.</span>
+          <button class="btn sm" onclick={removeOwnFile} disabled={!!busy}>{#if busy === 'remove'}<span class="spinner"></span>{/if}Delete it</button>
+          <button class="btn sm ghost" onclick={() => (offerRemove = false)}>Keep it</button>
+        </div>
+      {/if}
     {/if}
 
     <div class="cols">
@@ -237,20 +298,19 @@
           {/each}
         </div>
 
-        {#if !enabled}
+        {#if !enabled || !status.hasKey}
           <div class="card">
             <div class="hd">Join an existing sync</div>
             <div class="bd">
-              <p class="mut">On a device that already syncs, open Sync &amp; devices and choose “Add a device”. Then type its code here and pick the same synced folder.</p>
-              <div class="field">
-                <label for="sy-code">Pairing code</label>
-                <input id="sy-code" class="input mono" bind:value={joinCode} placeholder="WM1-XXXX-XXXX-XXXX-XXXX-XXXX" spellcheck="false" autocomplete="off" />
-              </div>
+              <p class="mut">On a device that already syncs, open Sync &amp; devices and choose “Add a device”. Here, pick the same synced folder and choose Join: you type the code in the Watermelon window, which then shows a code to compare with the other device.</p>
               <div class="field">
                 <span class="label">Synced folder</span>
-                <div class="row"><code class="grow ellipsis selectable fpj">{joinFolder ?? 'Not chosen'}</code><button class="btn sm" onclick={pickJoinFolder}><Icon name="folder" size={13} />Choose…</button></div>
+                <div class="row"><code class="grow ellipsis selectable fpj">{joinFolder ?? 'Not chosen'}</code><button class="btn sm" onclick={pickJoinFolder} disabled={!!busy}><Icon name="folder" size={13} />Choose…</button></div>
               </div>
-              <div class="row"><span class="grow"></span><button class="btn pri" onclick={join} disabled={!joinCode.trim() || !joinFolder || !!busy}>{#if busy === 'join'}<span class="spinner"></span>{/if}Join</button></div>
+              {#if busy === 'join'}
+                <div class="row mut wait"><span class="spinner"></span><span>Type the code in the Watermelon window, then check that both devices show the same code.</span></div>
+              {/if}
+              <div class="row"><span class="grow"></span><button class="btn pri" onclick={join} disabled={!joinFolder || !!busy}>{#if busy === 'join'}<span class="spinner"></span>{/if}Join</button></div>
             </div>
           </div>
         {/if}
@@ -286,6 +346,9 @@
                   <b>{d.name}</b>
                 {/if}
                 <small>{platformName(d.platform)} · Watermelon {d.appVersion}{me ? '' : ` · ${d.revoked ? 'revoked' : `seen ${fmtAgo(d.lastSeen)}`}`}</small>
+                {#if !d.revoked && (me ? status.fingerprint : d.fingerprint)}
+                  <small class="fpr" title="Fingerprint of its sync keys"><code class="selectable">{me ? status.fingerprint : d.fingerprint}</code>{#if nameOf(d.addedBy)} · added by {nameOf(d.addedBy)}{/if}</small>
+                {/if}
               </div>
               {#if me}
                 <span class="chip ok">this device</span>
@@ -297,8 +360,8 @@
               {:else if d.revoked}
                 <span class="chip off">revoked</span>
               {:else}
-                {#if stale(d)}<span class="chip warn">stale</span>{/if}
-                <button class="btn sm ghost danger" onclick={() => (revoking = d)}>Revoke</button>
+                {#if oldKey(d)}<span class="chip warn" title="It hasn't synced since the sync key changed">old key</span>{:else if stale(d)}<span class="chip warn">stale</span>{/if}
+                <button class="btn sm ghost danger" onclick={() => startRevoke(d)}>Revoke</button>
               {/if}
             </div>
           {:else}
@@ -306,22 +369,19 @@
           {/each}
         </div>
         <div class="add">
-          {#if pairing}
-            <div class="pair">
-              <div class="qr" aria-label="Pairing QR code">{@html pairing.qrSvg}</div>
-              <div class="pinfo">
-                <b>Scan or type this code on the new device</b>
-                <div class="row code"><code class="selectable">{pairing.code}</code><button class="iconbtn" onclick={() => copyCode(pairing!.code)} aria-label="Copy pairing code" title="Copy"><Icon name="copy" size={14} /></button></div>
-                <small class="mut">Then check that it shows the same confirmation code:</small>
-                <span class="confirm selectable">{pairing.confirmation}</span>
-                <button class="btn sm ghost" onclick={() => (pairing = null)}>Done</button>
-              </div>
+          {#if busy === 'pair'}
+            <div class="row wait">
+              <span class="spinner"></span>
+              <div class="grow"><b>Waiting for the new device</b><small class="mut">The code is in the Watermelon window. Keep it open until the new device asks to join; you confirm it there.</small></div>
             </div>
           {:else}
             <div class="row">
-              <div class="grow"><b>Add a device</b><small class="mut">{enabled ? 'Shows a QR code and a code to type on the new device' : 'Turn sync on first'}</small></div>
-              <button class="btn sm" onclick={addDevice} disabled={!enabled || !!busy}>{#if busy === 'pair'}<span class="spinner"></span>{:else}<Icon name="plus" size={13} />{/if}Add a device</button>
+              <div class="grow"><b>Add a device</b><small class="mut">{enabled ? 'Asks for your master password, then shows a code and a QR code in the Watermelon window' : 'Turn sync on first'}</small></div>
+              <button class="btn sm" onclick={addDevice} disabled={!enabled || status.removed || !!busy}><Icon name="plus" size={13} />Add a device</button>
             </div>
+          {/if}
+          {#if status.hasKey && !status.removed}
+            <div class="row leave"><span class="grow"></span><button class="btn sm ghost" onclick={() => (leaving = true)} disabled={!!busy}>Leave this sync</button></div>
           {/if}
         </div>
       </div>
@@ -353,9 +413,23 @@
 
 {#if revoking}
   {@const d = revoking}
+  {@const also = addedBy(d.id)}
   <HostsConfirm title="Revoke {d.name}?" confirmLabel="Revoke device" typeToConfirm={d.name} onconfirm={() => revoke(d)} oncancel={() => (revoking = null)}>
-    <p>{d.name} stops syncing. The sync key is rotated, so that device can't read anything synced from now on, and your other devices pick up the new key on their next sync.</p>
-    <p>What is already on {d.name} stays there. If the device was lost or stolen, also change your master password and rotate the keys it held.</p>
+    <p>{d.name} stops syncing. A new sync key is made for your other devices, which switch to it on their next sync. {d.name} can't read anything synced from then on, and nothing it writes is merged.</p>
+    {#if also.length}
+      <button class="lr also" role="checkbox" aria-checked={revokeAdded} onclick={() => (revokeAdded = !revokeAdded)}>
+        <span class="check" class:on={revokeAdded}></span>
+        <span class="grow">Also revoke the {also.length === 1 ? 'device' : 'devices'} it added: {also.map((x) => x.name).join(', ')}</span>
+      </button>
+    {/if}
+    <p>What is already on {d.name} stays there. Once every device shows the new key here (no “old key” left), change the saved passwords and rotate the private keys it had, especially if it was lost or stolen. Also stop sharing the sync folder with it.</p>
+  </HostsConfirm>
+{/if}
+
+{#if leaving}
+  <HostsConfirm title="Leave this sync?" confirmLabel="Leave" onconfirm={leave} oncancel={() => (leaving = false)}>
+    <p>This device stops syncing and its encrypted files are deleted from the sync folder. Everything synced so far stays on this device, and your other devices keep what they have.</p>
+    <p>To sync again, join from a device that syncs (Add a device there).</p>
   </HostsConfirm>
 {/if}
 
@@ -378,12 +452,12 @@
   .input.nm { height: 26px; width: 100%; }
   .add { padding: 12px 14px; border-top: 1px solid var(--line2); font-size: 12.5px; }
   .add small { display: block; font-size: 11.5px; }
-  .pair { display: flex; gap: 14px; align-items: flex-start; }
-  .qr { width: 132px; height: 132px; flex: none; border-radius: 8px; overflow: hidden; background: #fff; padding: 6px; }
-  .qr :global(svg) { width: 100%; height: 100%; display: block; }
-  .pinfo { display: flex; flex-direction: column; gap: 6px; min-width: 0; align-items: flex-start; }
-  .code code { font: 600 12px var(--mono); word-break: break-all; }
-  .confirm { font: 600 17px var(--mono); letter-spacing: 0.12em; color: var(--fg); }
+  .wait { gap: 10px; align-items: flex-start; }
+  .leave { margin-top: 8px; }
+  .fpr { display: block; font-size: 11px; color: var(--muted); }
+  .fpr code { font: 11px var(--mono); }
+  .lr.also { width: 100%; background: none; border: 1px solid var(--line2); border-radius: var(--rad-s); color: var(--fg); text-align: left; cursor: pointer; margin: 4px 0 8px; }
+  .wait .spinner { margin-top: 2px; flex: none; }
   .kl { border: 1px solid var(--line); border-radius: var(--rad-s); max-height: 340px; overflow: auto; }
   .kl .lr { width: 100%; background: none; border: none; border-bottom: 1px solid var(--line2); color: var(--fg); text-align: left; cursor: pointer; }
 </style>

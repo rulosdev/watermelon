@@ -130,6 +130,12 @@
           Added {plural(report.hostsAdded, 'host')}, {plural(report.keysAdded, 'key')} and {plural(report.knownHostsAdded, 'trusted host key')}.
         </span>
       </div>
+      {#if report.notes.length}
+        <div class="label">Changed on import</div>
+        <ul class="skipped scroll selectable">
+          {#each report.notes as s, i (i)}<li>{s}</li>{/each}
+        </ul>
+      {/if}
       {#if report.skipped.length}
         <div class="label">Skipped</div>
         <ul class="skipped scroll selectable">

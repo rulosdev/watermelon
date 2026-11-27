@@ -10,7 +10,7 @@
   import { isLiveTerminal, runInTerminal } from '../lib/run';
   import type * as T from '../lib/types';
   import { copyAddress, copySshCommand, disconnect, newTunnelThrough, setFavorite } from '../sections/parts/HostsActions';
-  import { effectivePort, hostColor, hostScore, isEmptyQuery, matchesQuery, parseHostQuery, placeholders, userAtHost } from '../sections/parts/HostsUtil';
+  import { effectivePort, hostColor, hostScore, isEmptyQuery, matchesQuery, parseHostQuery, placeholders, safeColor, userAtHost } from '../sections/parts/HostsUtil';
   import { SETTINGS_PAGES } from '../sections/parts/SettingsPages';
 
   interface Item {
@@ -464,7 +464,7 @@
             onmousedown={(e) => e.preventDefault()}
             onclick={(e) => run(i, e.ctrlKey || e.metaKey)}
           >
-            <span class="ico" style={it.color ? `--hc:${it.color}` : ''} class:hc={!!it.color}><Icon name={it.icon} size={15} /></span>
+            <span class="ico" style={safeColor(it.color) ? `--hc:${safeColor(it.color)}` : ''} class:hc={!!safeColor(it.color)}><Icon name={it.icon} size={15} /></span>
             <span class="lbl ellipsis">{@html mark(it.label, markQ)}</span>
             {#if it.badge}<span class="badge {it.badge}">{it.badge === 'production' ? 'prod' : it.badge}</span>{/if}
             {#if it.detail}<span class="det ellipsis mono">{it.detail}</span>{/if}

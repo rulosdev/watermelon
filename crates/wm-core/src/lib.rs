@@ -1,6 +1,7 @@
 //! Watermelon core: everything that is not UI. No Tauri dependency, so it can be
 //! shared with mobile builds and a future CLI.
 
+pub(crate) mod agentfwd;
 pub mod agents;
 pub mod core;
 pub mod crypto;
@@ -9,6 +10,7 @@ pub mod events;
 pub mod import;
 pub mod keys;
 pub mod model;
+pub mod openwith;
 pub mod ops;
 pub mod paths;
 pub mod profiles;
@@ -23,7 +25,9 @@ pub mod terminal;
 pub mod termlog;
 pub mod transfers;
 pub mod tunnels;
+pub mod validate;
 pub mod vault;
+pub mod vault_flows;
 
 pub use crate::core::Core;
 pub use error::{Error, Result};

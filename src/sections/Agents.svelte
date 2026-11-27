@@ -4,7 +4,7 @@
   import type { DragDropEvent } from '@tauri-apps/api/webview';
   import Icon from '../components/Icon.svelte';
   import { api, copyText, errorMessage, isTauri, pickFile } from '../lib/api';
-  import { store, fmtBytes, fmtDuration, type MenuItem } from '../lib/state.svelte';
+  import { profileKey, store, fmtBytes, fmtDuration, type MenuItem } from '../lib/state.svelte';
   import type { AgentProject, AgentSession } from '../lib/types';
   import { baseName, extOf, parentPath, joinPath, shellQuote } from './parts/SftpFiles';
 
@@ -17,7 +17,7 @@
     { id: 'custom', label: 'Custom…', command: '' },
   ] as const;
   type AgentId = (typeof AGENTS)[number]['id'];
-  const PREFS = 'wm.agentLauncher';
+  const PREFS = profileKey('agentLauncher');
   const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
   const MAX_IMAGE = 25 * 1024 * 1024;
 
@@ -44,7 +44,10 @@
   const projects = $derived([...(store.settings?.agentProjects ?? [])].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.lastUsed - a.lastUsed));
   const myTab = $derived(store.tabs.find((t) => t.kind === 'section' && t.section === 'agents'));
   const isActive = $derived(!!myTab && store.activeTabId === myTab.id);
-  const target = $derived(agents.find((a) => a.sessionId === targetId) ?? [...agents].sort((a, b) => b.lastActivity - a.lastActivity)[0] ?? null);
+  /** Agents still running in an open terminal: the only ones a path is typed into (once one
+   *  finishes, its terminal is back at the shell). */
+  const running = $derived(agents.filter((a) => a.state !== 'finished' && !store.exitedSessions[a.sessionId]));
+  const target = $derived(running.find((a) => a.sessionId === targetId) ?? [...running].sort((a, b) => b.lastActivity - a.lastActivity)[0] ?? null);
   const notif = $derived(store.settings?.notifications);
 
   function loadPrefs(): { agent: AgentId; shell: string; custom: string } {
@@ -214,17 +217,23 @@
   // ------------------------------------------------------------ attachments
 
   function insertPath(path: string, what: string) {
+    // After a line break the rest of a name would be sent as a prompt (or run): such names
+    // are never typed, nor copied.
+    // eslint-disable-next-line no-control-regex
+    if (/[\u0000-\u001f\u007f-\u009f]/.test(path)) {
+      store.toast('error', `${what} not attached`, 'Its file name has a line break or another control character in it.');
+      return;
+    }
     const t = target;
     const fn = t ? store.termInsert[t.sessionId] : undefined;
-    if (t && fn) {
-      fn(shellQuote(path) + ' ');
+    if (t && fn?.(shellQuote(path) + ' ')) {
       store.toast('success', `${what} attached`, `Its path was typed into ${t.displayName}${t.cwd ? ` (${baseName(t.cwd)})` : ''}. Send it from there.`, {
         label: 'Open',
         run: () => openAgent(t),
       });
     } else {
       copyText(path).catch(() => {});
-      store.toast('info', `${what} saved`, 'No agent terminal is open, so its path was copied to the clipboard.');
+      store.toast('info', `${what} saved`, 'No agent is running in a terminal, so its path was copied to the clipboard.');
     }
   }
 
@@ -493,12 +502,12 @@
         <span class="mut small">It is saved to a private temp file, and only its path goes into the prompt.</span>
         <button class="btn sm" onclick={chooseImage}><Icon name="image" size={13} />Choose image…</button>
       </div>
-      {#if agents.length > 1}
+      {#if running.length > 1}
         <div class="tgt">
           <label for="wm-ag-target" class="label">Insert into</label>
           <select id="wm-ag-target" class="input" bind:value={targetId}>
             <option value="">Most recent ({target ? `${target.displayName}${target.cwd ? ' · ' + baseName(target.cwd) : ''}` : 'none'})</option>
-            {#each agents as a (a.sessionId)}<option value={a.sessionId}>{a.displayName}{a.cwd ? ' · ' + baseName(a.cwd) : ''}</option>{/each}
+            {#each running as a (a.sessionId)}<option value={a.sessionId}>{a.displayName}{a.cwd ? ' · ' + baseName(a.cwd) : ''}</option>{/each}
           </select>
         </div>
       {/if}

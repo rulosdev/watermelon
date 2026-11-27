@@ -1,0 +1,95 @@
+/* The secure prompt window. Same tokens as the main window (app.css): its accent, dark or
+   light, and its motion setting come in with the window's address. */
+
+.pw { min-height: 100vh; display: flex; flex-direction: column; background: var(--card); animation: wm-fade var(--t-base) var(--ease-out); }
+.pw-head { display: flex; align-items: center; gap: 12px; padding: 16px 20px 14px; border-bottom: 1px solid var(--line); flex: none; }
+.pw-ico { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; background: var(--soft); color: var(--accent); flex: none; }
+.pw-titles { flex: 1; min-width: 0; }
+.pw-titles h1 { font-size: 14px; font-weight: 680; letter-spacing: -0.01em; line-height: 1.3; overflow-wrap: anywhere; }
+.pw-titles small { display: block; margin-top: 1px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pw-prof { display: flex; align-items: center; gap: 7px; max-width: 150px; padding: 3px 10px 3px 3px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-size: 12px; flex: none; }
+.pw-prof .av { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-fg); font-size: 10.5px; font-weight: 700; flex: none; }
+
+/* A changed host key: the header turns into the warning, like the main window's danger dialogs. */
+.pw.danger .pw-head { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.pw.danger .pw-ico { background: color-mix(in srgb, var(--accent-fg) 16%, transparent); color: var(--accent-fg); }
+.pw.danger .pw-titles small { color: color-mix(in srgb, var(--accent-fg) 78%, transparent); }
+
+.pw-body { flex: 1; padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+/* Content settles in once, in order; with reduced motion the tokens collapse to ~0. */
+.pw-body > * { animation: wm-rise var(--t-slow) var(--ease-out) backwards; }
+.pw-body > :nth-child(2) { animation-delay: var(--stagger); }
+.pw-body > :nth-child(3) { animation-delay: calc(var(--stagger) * 2); }
+.pw-body > :nth-child(n + 4) { animation-delay: calc(var(--stagger) * 3); }
+.pw-body > .hidden { animation: none; }
+.pw-foot { display: flex; gap: 8px; align-items: center; padding: 12px 20px; border-top: 1px solid var(--line); flex: none; flex-wrap: wrap; }
+.pw-link { padding-left: 4px; padding-right: 6px; font-size: 12px; }
+.pw-foot .btn { transition: opacity var(--t-slow) var(--ease-out), background-color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out), transform var(--t-fast) var(--ease-out); }
+/* The first moments of a new question: buttons don't react yet (see GUARD_MS). */
+.arming .pw-foot .btn, .arming .pw-acts .btn { opacity: 0.55; }
+
+.pw-msg { color: var(--muted); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.pw-pre { white-space: pre-wrap; color: var(--fg); }
+.pw-err { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: var(--rad-s); color: var(--danger); font-size: 12.5px; line-height: 1.45; background: color-mix(in srgb, var(--danger) 9%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent); }
+.pw-err svg { flex: none; margin-top: 1px; }
+.pw-big { height: 40px; font-size: 15px; letter-spacing: 0.08em; }
+.pw-rk { letter-spacing: 0.06em; text-transform: uppercase; }
+.pw-rk::placeholder { letter-spacing: 0.04em; }
+.pw-caps { display: inline-flex; align-items: center; gap: 5px; color: var(--warn); font-size: 11.5px; }
+.pw-gone { padding: 40px 24px; text-align: center; color: var(--muted); font-size: 12.5px; }
+
+/* password strength (same look as setup used to have) */
+.pw-meter-wrap { display: flex; flex-direction: column; gap: 5px; }
+.meter { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 2px; }
+.meter i { height: 4px; border-radius: 4px; background: var(--line); transition: background-color var(--t-base) var(--ease-out); }
+.meter i.on.s1 { background: var(--danger); }
+.meter i.on.s2 { background: var(--warn); }
+.meter i.on.s3, .meter i.on.s4 { background: var(--ok); }
+.sl.s1 { color: var(--danger); }
+.sl.s2 { color: var(--warn); }
+.sl.s3, .sl.s4 { color: var(--ok); }
+
+/* what a server wrote (keyboard-interactive): boxed and labelled as its words */
+.pw-server { border: 1px solid var(--line); border-radius: var(--rad-s); background: var(--inp); padding: 9px 12px 10px; }
+.pw-server h2 { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 10.5px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+.pw-server p { font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 168px; overflow: auto; color: var(--fg); }
+.pw-server .field { margin-top: 10px; }
+.pw-asked { display: flex; flex-direction: column; gap: 2px; }
+.pw-asked .by { font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; color: var(--faint); }
+.pw-asked .q { font: 12px/1.4 var(--mono); font-weight: 400; color: var(--fg); overflow-wrap: anywhere; }
+
+/* a tick box, drawn like the main window's confirmations */
+.pw-toggle { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--rad-s); border: 1px solid var(--line); background: none; color: var(--fg); font-size: 12.5px; text-align: left; cursor: pointer; transition: border-color var(--t-base) var(--ease-out), background-color var(--t-base) var(--ease-out); }
+.pw-toggle:hover { background: color-mix(in srgb, var(--fg) 3%, transparent); }
+.pw-toggle[aria-pressed='true'] { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--soft2); }
+.pw-toggle .check { pointer-events: none; }
+
+/* a secret shown once: big monospace groups */
+.pw-code { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 8px; padding: 14px; border-radius: var(--rad); background: var(--inp); border: 1px solid var(--line); font: 600 17px/1 var(--mono); letter-spacing: 0.08em; text-align: center; }
+.pw-code span { padding: 8px 0; border-radius: 6px; background: var(--soft2); animation: wm-rise var(--t-slow) var(--ease-out) backwards; }
+.pw-code span:nth-child(n + 2) { animation-delay: calc(var(--stagger) * 0.5); }
+.pw-code span:nth-child(n + 3) { animation-delay: var(--stagger); }
+.pw-code span:nth-child(n + 4) { animation-delay: calc(var(--stagger) * 1.5); }
+.pw-code span:nth-child(n + 5) { animation-delay: calc(var(--stagger) * 2); }
+.pw-code span:nth-child(n + 6) { animation-delay: calc(var(--stagger) * 2.5); }
+.pw-code span:nth-child(n + 7) { animation-delay: calc(var(--stagger) * 3); }
+.pw-code span:nth-child(n + 8) { animation-delay: calc(var(--stagger) * 3.5); }
+.pw-acts { gap: 10px; }
+.pw-acts .hint, .pw-body .hint { color: var(--muted); font-size: 11.5px; }
+.pw-qr { align-self: center; }
+.pw-qr img { display: block; width: 176px; height: 176px; padding: 8px; border-radius: var(--rad-s); background: #fff; image-rendering: pixelated; }
+
+/* host keys */
+.pw-kv { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 7px 12px; font-size: 12.5px; align-items: baseline; }
+.pw-kv > span { color: var(--muted); }
+.pw-kv code { font: 11.5px var(--mono); overflow-wrap: anywhere; }
+.pw-sect { display: flex; flex-direction: column; gap: 5px; }
+.pw-keys { display: flex; flex-direction: column; gap: 5px; }
+.pw-key { display: flex; flex-direction: column; gap: 3px; padding: 7px 10px; border-radius: var(--rad-s); border: 1px solid var(--line); background: var(--inp); }
+.pw-key .alg { font-size: 11px; color: var(--muted); font-weight: 600; }
+.pw-key.bad { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--soft2); }
+.pw-key.bad .pw-fp { color: var(--accent); }
+.pw-fp { font: 12px/1.5 var(--mono); display: flex; flex-wrap: wrap; }
+.pw-fp span { margin-right: 0.45em; }
+.pw-fp .pfx { color: var(--muted); margin-right: 0.3em; }
+.pw-art { align-self: flex-start; }

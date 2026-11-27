@@ -2,9 +2,9 @@
 // they sync with it); this computer's are kept in localStorage.
 
 import { api } from './api';
-import { store } from './state.svelte';
+import { profileKey, store } from './state.svelte';
 
-const LOCAL_KEY = 'wm.localBookmarks';
+const LOCAL_KEY = profileKey('localBookmarks');
 
 function readLocal(): string[] {
   try {
@@ -16,6 +16,12 @@ function readLocal(): string[] {
 }
 
 const local = $state<{ list: string[] }>({ list: typeof localStorage === 'undefined' ? [] : readLocal() });
+
+/** Reads this computer's bookmarks again (after "start over" moved them away with the
+ *  old vault). */
+export function reloadLocalBookmarks(): void {
+  local.list = readLocal();
+}
 
 /** Bookmarked folders, in the order they were added. */
 export function bookmarksOf(hostId: string | null): string[] {

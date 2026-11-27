@@ -22,6 +22,12 @@ pub enum Error {
     Auth(String),
     #[error("Cancelled")]
     Cancelled,
+    /// The secure prompt window for a question could not be opened.
+    #[error("The Watermelon prompt window could not open: {0}")]
+    PromptWindow(String),
+    /// The user chose "Forgot your password?" in the unlock window.
+    #[error("Forgot the master password")]
+    ForgotPassword,
     #[error("The remote file changed since it was opened")]
     Conflict,
     #[error("Connection failed: {0}")]
@@ -61,6 +67,8 @@ impl Error {
             Error::HostKey(_) => "hostKey",
             Error::Auth(_) => "auth",
             Error::Cancelled => "cancelled",
+            Error::PromptWindow(_) => "promptWindow",
+            Error::ForgotPassword => "forgotPassword",
             Error::Conflict => "conflict",
             Error::Connection(_) => "connection",
             Error::Sftp(_) => "sftp",

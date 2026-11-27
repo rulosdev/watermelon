@@ -35,27 +35,58 @@ Linux first; built with Rust and [Tauri 2](https://v2.tauri.app) so macOS, Windo
 - **Command palette** (Ctrl+K, or Ctrl+Shift+P inside a terminal): hosts with their own actions (→), open tabs, settings pages and every main action.
 - **Server stats** over SSH with nothing installed on the server: CPU, memory, disks, network, processes and systemd services.
 - **AI coding agents** (Claude Code, Codex, Gemini CLI, Aider, OpenCode) in local terminals: status badges, notifications, a project launcher and image attachments.
-- **Sync** (optional): end-to-end encrypted through a folder you already sync. Devices pair with a QR or code and can be revoked.
+- **Sync** (optional): end-to-end encrypted through a folder you already sync. Devices pair with a code or QR and can be revoked; the others switch keys by themselves.
 - **Import** from `~/.ssh/config`, `known_hosts`, PuTTY, FileZilla, CSV and Watermelon JSON. Encrypted backups.
 - **Profiles:** separate vaults side by side (say, Personal and Work), each with its own master password, hosts and settings. Switching restarts the app, so nothing from one vault stays in memory next to the other.
 
 ## Security
 
 - **Isolation:** the Rust core owns every secret. The webview gets IDs and display data only.
-- **Passwords and passphrases** are typed in a separate prompt window. Its capability lets it read and answer its own prompt and nothing else.
-- **Vault:** Argon2id (t=3, p=4, 64 MiB) → XChaCha20-Poly1305. Files are written atomically with mode 0600. Auto-lock, and no core dumps.
+- **The secure prompt window:** secrets and trust decisions never go through the main window.
+  - Typed there: the master password (unlock, setup, change, and before exporting a private key or removing the recovery key), the recovery key, SSH passwords, passphrases and one-time codes.
+  - Shown there, once: the recovery key, with a Copy button that marks the copy as a password (clipboard managers like Klipper skip it) and clears it later if it is still ours.
+  - Decided there: host keys and other trust questions such as agent use. The core checks every answer itself.
+  - Each prompt window can read and answer its own prompt and nothing else: its capability allows only that, and every command checks the caller's window against the prompt.
+- **Vault:** Argon2id (t=3, p=4, 64 MiB) → XChaCha20-Poly1305, with the header (KDF parameters, salts, the recovery public key) bound into the encryption, so an edited header doesn't open. Changing the password, recovering, and replacing or removing the recovery key make a new data key: an old copy of the file with an old password or recovery key opens only that old copy (one exception, below). Each save binds the vault's two parts (data and sync membership) together, so they can't be mixed with older ones. The vault's keys stay out of swap, and saved passwords and keys are wiped from memory when the vault locks. Files are written atomically with mode 0600. Auto-lock after idle time (only your own input counts), before the computer sleeps and when the screen locks. No core dumps.
 - **Forgotten password:**
-  - A recovery key (160 random bits, shown once at setup) wraps the same data key a second time. It opens the vault and sets a new master password.
+  - A recovery key (160 random bits and a checksum, shown once at setup) derives a key pair, and every new data key is sealed to its public half. It opens the vault and sets a new master password. Making a new one takes effect only once it has been shown.
+  - Recovery keys made by earlier versions keep working, with one caveat until they are replaced (Settings suggests it) or used once: anyone with a copy of the vault file from before the upgrade *and* the master password of that time can also open the current data, however often the password changed since.
   - Without one, "start over" keeps the old vault, still locked, as its own profile, and begins with an empty one. Nothing is deleted.
+- **Backups** have their own format and are decrypted in memory. KDF parameters read from any file are bounded before they run.
+- **Sync:**
+  - Each device has its own signing and encryption keys, kept in its vault. A signed roster lists the members, the group key is sealed to each of them, and every device's file is encrypted with it and signed.
+  - A device merges only files signed by current members, and never an older copy than one it already merged. Merged records are validated like local edits.
+  - Revoking a device (and, unless you untick it, the devices it added) makes a new group key for the others, which switch to it on their next sync. The revoked device reads nothing written after that, and nothing it writes is merged. A device that knows of a newer key it doesn't have yet shares nothing until it gets it. Change the passwords a revoked device knew once every device shows the new key.
+  - Every device announces a device added elsewhere, and lists each device's fingerprint and who added it.
+  - Pairing: after the master password, the code and its QR are shown in the prompt window. The new device types the code in its own prompt window, and both show the same comparison code (from the code and both devices' keys) before you add it. Two requests for one code are refused.
+  - A forgotten password stays forgotten on every device. The sync folder is read without following links, with size and file-count limits.
 - **SSH policy:**
   - Post-quantum key exchange first (`mlkem768x25519-sha256`), strict kex (Terrapin), no SHA-1, compression off.
-  - Strict trust-on-first-use: a changed host key blocks the connection, and replacing it means typing the host name.
-- **Terminal:** OSC 52 clipboard reads are always refused and writes ask first. OSC 8 links show their real target, and only http(s) opens. Pastes are sanitized and multi-line pastes ask first.
+  - Strict trust-on-first-use: a changed host key blocks the connection, and replacing it means typing the host name (the core checks it). A server that skips every key type trusted for it counts as changed. A new key type for a known server needs an explicit "I compared the fingerprint".
+  - A key marked `@revoked` in `~/.ssh/known_hosts` or `/etc/ssh/ssh_known_hosts` never connects, and the vault stops trusting it.
+  - Saved passwords only go out by themselves to the account they were saved for (user, address and port), and only when the server's key was trusted before that connection. After an address change, a new host key or a replaced one, you type the password again.
+  - At most three public keys per login. With a vault key set, the agent may only offer that same key. RSA signatures never fall back to SHA-1 unless legacy algorithms are on.
+  - Agent forwarding goes through a filter: the server may list keys and ask for signatures, nothing else, and each signature is confirmed in the prompt window (or allowed for 10 minutes on that connection).
+  - Servers can't open shells, X11 or other channels toward the app. Imported keys with an extreme passphrase cost (KDF rounds or memory) are refused, and so is RSA under 1024 or over 16384 bits.
+  - Tunnels: a local client that falls far behind (64 MiB waiting, or a large backlog untouched for five minutes) is cut off instead of stalling the connection, each tunnel takes at most 256 connections, and a tunnel never asks for a password by itself (it stops and says to reconnect). Disconnect stops the host's tunnels.
+- **Terminal:**
+  - OSC 52 clipboard reads are always refused. Writes ask first, a few at a time, never over another dialog, and stop asking after three refusals.
+  - Links show the host they really open (punycode, and a warning for `user@` tricks). Only http(s) opens.
+  - Pastes are sanitized. A paste that would run a line (a CR or LF without bracketed paste) always asks first, and multi-line pastes ask as set.
+  - File names with control characters are never typed at a prompt. Broadcast sends only what you type, not the terminal's own replies.
 - **SFTP:**
-  - Server file names are validated before anything is written locally.
-  - Linked folders are never followed.
-  - Every write goes through a temp file and a rename.
-- **Tauri:** a strict CSP, the isolation pattern, and an allowlist of IPC commands per window. (`freezePrototype` is off: xterm.js isn't compatible with a frozen `Object.prototype`.)
+  - Server file names are validated before anything is written, locally or on the other server of a server-to-server copy: no `..` or separators, no control, bidi or invisible characters.
+  - Linked folders are never followed. Uploads skip links inside folders, and anything that isn't a regular file.
+  - Every write goes through a temp file and a rename. Temp files are created exclusively under unguessable names, owner-only and never through a link, and get their mode on the open file.
+  - Downloads lose execute bits unless "Keep executable permission" is on.
+  - "Open with local app" opens only documents, images, audio and video. It checks the type by name and by content, as the desktop sees it, and refuses programs and scripts. Copies are deleted at the next lock or start once nothing watches them for saves. Edits that never reached the server are never deleted: they are kept in "Watermelon recovered edits" in Downloads.
+  - Saving with sudo writes the file a link points to, never through a link, and refuses folders that other users can change.
+  - Recursive delete and permission changes use the server's GNU `rm` and `chmod` when they are there, so swapping a folder for a link mid-way can't redirect them.
+- **Imports and backups:**
+  - Every imported, restored or synced record is checked first: hex colors only, no control or invisible characters, and no user or address that ssh would read as an option.
+  - Host files and other people's backups don't bring startup commands, environment variables, agent forwarding or tunnels that start by themselves. A backup's server keys come in only when you confirm the backup is yours, and never for a server that already has a trusted key.
+  - Hosts that reach their server through a proxy that wasn't imported are archived instead of connecting directly. CSV exports are safe to open in a spreadsheet.
+- **Tauri:** a strict CSP, the isolation pattern, an allowlist of IPC commands per window, and no navigation away from the app's own pages. (`freezePrototype` is off: xterm.js isn't compatible with a frozen `Object.prototype`.)
 
 See [`../FEATURES.md`](../FEATURES.md) for the full specification.
 
@@ -68,6 +99,10 @@ npm ci --ignore-scripts
 npm run tauri dev       # the app, with hot reload
 npm run dev             # the UI alone in a browser, against an in-memory mock backend
 ```
+
+In the browser the mock answers the vault's questions itself (open `/?mockUnlock=manual` to see the lock screen first). The prompt window can be previewed on its own: `http://localhost:1420/prompt.html#demo=unlock` (also `create`, `change`, `recover`, `confirm`, `secret`, `text`, `password`, `keyboardInteractive`, `hostKeyNew`, `hostKeyNewType`, `hostKeyChanged`, `choice`).
+
+Smoke test of the real app (debug builds only, against `scripts/e2e-sshd.sh`): run it with `WATERMELON_SMOKE=1` (plus `WATERMELON_SMOKE_KEY` and `WATERMELON_SMOKE_PORT`). The backend then answers the prompt windows itself, with `WATERMELON_SMOKE_PASSWORD` (default `smoke master password`) as the master password. Use a throwaway profile or data directory. Release builds don't contain this.
 
 Checks:
 

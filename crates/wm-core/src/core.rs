@@ -41,7 +41,7 @@ struct DeletedBatch {
     jump_refs: Vec<ChainEdit<Vec<Id>>>,
     /// The same for folder defaults.
     folder_jump_refs: Vec<ChainEdit<Option<Vec<Id>>>>,
-    secrets: Vec<(String, Zeroizing<String>)>,
+    secrets: Vec<(String, Secret)>,
     history: Vec<(Id, Vec<String>)>,
 }
 
@@ -69,6 +69,9 @@ pub struct Core {
     /// The profile's write lock, once this process holds it (`Some(None)`: the file system
     /// can't lock, so writes go ahead without it).
     writer: Mutex<Option<Option<std::fs::File>>>,
+    /// The vault conversation open in the secure window, and the setup grace period
+    /// (see `vault_flows`).
+    pub(crate) vault_flow: crate::vault_flows::FlowState,
 }
 
 impl Core {
@@ -106,6 +109,7 @@ impl Core {
             history_dirty: AtomicBool::new(false),
             history_flush_scheduled: AtomicBool::new(false),
             writer: Mutex::new(None),
+            vault_flow: Default::default(),
         });
         if core.ensure_writer().is_ok() && dirty {
             core.persist_settings()?;
@@ -145,12 +149,16 @@ impl Core {
     // ------------------------------------------------------------ app & vault
 
     pub fn app_state(&self) -> AppState {
-        let recovery_key_created_at = match self.vault.read().unwrap().as_ref() {
-            Some(v) => v.unlocked.header.recovery.as_ref().map(|r| r.created_at),
-            None => vault::read_header(&self.paths.vault()).ok().and_then(|h| h.recovery).map(|r| r.created_at),
+        let (recovery_key_created_at, recovery_legacy) = match self.vault.read().unwrap().as_ref() {
+            Some(v) => (v.unlocked.header.recovery.as_ref().map(|r| r.created_at), v.unlocked.header.recovery_legacy()),
+            None => match vault::read_header(&self.paths.vault()) {
+                Ok(h) => (h.recovery.as_ref().map(|r| r.created_at), h.recovery_legacy()),
+                Err(_) => (None, false),
+            },
         };
         AppState {
             recovery_key_created_at,
+            recovery_legacy,
             version: crate::version().into(),
             platform: std::env::consts::OS.into(),
             vault_exists: vault::exists(&self.paths.vault()),
@@ -174,7 +182,7 @@ impl Core {
             platform: std::env::consts::OS.into(),
             app_version: crate::version().into(),
             last_seen: now_ms(),
-            revoked: false,
+            ..Default::default()
         });
         let unlocked = vault::create(&self.paths.vault(), password, &data)?;
         *self.vault.write().unwrap() = Some(OpenVault { data, unlocked });
@@ -183,8 +191,14 @@ impl Core {
     }
 
     pub fn vault_unlock(&self, password: &str) -> Result<()> {
-        let (data, unlocked) = vault::unlock(&self.paths.vault(), password)?;
+        // An old-format vault is upgraded only by the process that may write the profile.
+        let can_write = self.ensure_writer().is_ok();
+        let (data, unlocked) = vault::unlock_with(&self.paths.vault(), password, can_write)?;
+        if let Some(why) = unlocked.upgrade_problem() {
+            self.emit(Event::Notify { title: "Vault not upgraded yet".into(), body: why.to_string(), kind: "warning".into() });
+        }
         *self.vault.write().unwrap() = Some(OpenVault { data, unlocked });
+        self.bind_unbound_passwords();
         self.touch();
         self.emit(Event::LibraryChanged);
         Ok(())
@@ -214,8 +228,14 @@ impl Core {
             g.take().is_some()
         };
         self.key_cache.lock().unwrap().clear();
+        // Agent use allowed "for 10 minutes" ends with the lock, like unlocked keys.
+        self.ssh.revoke_agent_grants();
         self.deleted.lock().unwrap().clear();
+        self.vault_flow.end_setup();
         self.prompts.cancel_all(self.sink.as_ref());
+        // Server files copied for other apps go too, except those still being edited; any
+        // unsaved edits are kept aside (profile switches and starting over lock first).
+        crate::ops::clean_open_copies(self);
         if had {
             self.emit(Event::VaultLocked);
         }
@@ -237,18 +257,56 @@ impl Core {
     /// Makes (or replaces) the recovery key after checking the master password. The key
     /// is returned once, for the user to write down.
     pub fn vault_recovery_create(&self, password: &str) -> Result<zeroize::Zeroizing<String>> {
+        self.vault_check_password(password)?;
+        self.vault_recovery_make()
+    }
+
+    /// Makes (or replaces) the recovery key without asking: the caller made sure it is the
+    /// user (`vault_flows`: the master password, or setup right after creating the vault).
+    pub(crate) fn vault_recovery_make(&self) -> Result<zeroize::Zeroizing<String>> {
+        let prepared = self.vault_recovery_prepare()?;
+        let shown = prepared.display();
+        self.vault_recovery_commit(prepared)?;
+        Ok(shown)
+    }
+
+    /// Step one of a new recovery key: makes it (Argon2id, so call it off the async
+    /// workers) and changes nothing. Show `display()` to the user, then commit: until then
+    /// the current recovery key, if any, keeps working. Same trust rule as
+    /// `vault_recovery_make`: the caller made sure it is the user.
+    pub fn vault_recovery_prepare(&self) -> Result<vault::PreparedRecovery> {
+        // Before the key is made and shown: a session that couldn't commit it (still the
+        // old format, or opened without the writer lock) says so now, not after "I saved it".
+        self.vault_check_current()?;
+        vault::recovery_prepare(crate::crypto::KdfParams::recommended())
+    }
+
+    /// Fails unless this session can make changes that need vault format v2 and a save
+    /// (sync membership, a new recovery key): see `vault::Unlocked::check_current`.
+    pub fn vault_check_current(&self) -> Result<()> {
+        let g = self.vault.read().unwrap();
+        g.as_ref().ok_or(Error::Locked)?.unlocked.check_current()
+    }
+
+    /// Step two: puts a prepared recovery key in effect, replacing the current one, and
+    /// rotates the data key.
+    pub fn vault_recovery_commit(&self, prepared: vault::PreparedRecovery) -> Result<()> {
         self.ensure_writer()?;
         let mut g = self.vault.write().unwrap();
         let v = g.as_mut().ok_or(Error::Locked)?;
-        vault::check_password(&v.unlocked, password)?;
-        vault::set_recovery(&self.paths.vault(), &mut v.unlocked, &v.data, crate::crypto::KdfParams::recommended())
+        vault::recovery_commit(&self.paths.vault(), &mut v.unlocked, &v.data, prepared)
     }
 
     pub fn vault_recovery_remove(&self, password: &str) -> Result<()> {
+        self.vault_check_password(password)?;
+        self.vault_recovery_drop()
+    }
+
+    /// Removes the recovery key without asking (see `vault_recovery_make`).
+    pub(crate) fn vault_recovery_drop(&self) -> Result<()> {
         self.ensure_writer()?;
         let mut g = self.vault.write().unwrap();
         let v = g.as_mut().ok_or(Error::Locked)?;
-        vault::check_password(&v.unlocked, password)?;
         vault::remove_recovery(&self.paths.vault(), &mut v.unlocked, &v.data)
     }
 
@@ -257,6 +315,7 @@ impl Core {
         self.ensure_writer()?;
         let (data, unlocked) = vault::recover(&self.paths.vault(), recovery_key, new_password)?;
         *self.vault.write().unwrap() = Some(OpenVault { data, unlocked });
+        self.bind_unbound_passwords();
         self.touch();
         self.emit(Event::LibraryChanged);
         Ok(())
@@ -284,6 +343,12 @@ impl Core {
         self.deleted.lock().unwrap().retain(|_, b| b.at.elapsed() < UNDO_TTL);
         let minutes = self.settings.read().unwrap().security.auto_lock_minutes;
         if minutes == 0 || !self.is_unlocked() {
+            return;
+        }
+        // Not in the middle of a vault question or a shown recovery key: locking would
+        // close its window under the user's hands. Its idle time starts over afterwards.
+        if self.prompts.vault_prompt_open() {
+            self.touch();
             return;
         }
         let idle = self.last_activity.lock().unwrap().elapsed();
@@ -484,6 +549,9 @@ impl Core {
     }
 
     pub fn host_set_os(&self, id: &str, os: &str) {
+        // The server reports it, so it is reduced to a short token first.
+        let Some(os) = crate::validate::os_id(os) else { return };
+        let os = os.as_str();
         let _ = self.mutate(|d| {
             if let Some(h) = d.hosts.iter_mut().find(|h| h.id == id)
                 && h.os.as_deref() != Some(os)
@@ -495,10 +563,8 @@ impl Core {
     }
 
     pub fn folder_save(&self, mut f: Folder) -> Result<Folder> {
-        f.name = f.name.trim().to_string();
-        if f.name.is_empty() {
-            return Err(invalid("The folder needs a name"));
-        }
+        // Includes the default color, which is bound into inline styles.
+        crate::validate::folder(&mut f)?;
         f.updated_at = now_ms();
         self.mutate(|d| {
             if f.id.is_empty() {
@@ -515,13 +581,13 @@ impl Core {
                 guard += 1;
             }
             let backup = d.folders.clone();
-            let had_loop = jump_loop(d).is_some();
+            let loops_before = jump_loops(d);
             match d.folders.iter_mut().find(|x| x.id == f.id) {
                 Some(x) => *x = f.clone(),
                 None => d.folders.push(f.clone()),
             }
             // Default jump hosts apply to every host inside: they must not loop either.
-            if !had_loop && let Some(err) = jump_loop_error(d) {
+            if let Some(err) = new_jump_loop_error(d, &loops_before) {
                 d.folders = backup;
                 return Err(err);
             }
@@ -548,10 +614,7 @@ impl Core {
     }
 
     pub fn identity_save(&self, mut i: Identity) -> Result<Identity> {
-        i.name = i.name.trim().to_string();
-        if i.name.is_empty() {
-            return Err(invalid("The identity needs a name"));
-        }
+        crate::validate::identity(&mut i)?;
         i.updated_at = now_ms();
         self.mutate(|d| {
             if let Some(k) = &i.key_id
@@ -584,6 +647,7 @@ impl Core {
                 f.updated_at = now;
             }
             d.secrets.remove(&format!("identity:{id}"));
+            d.secret_bindings.remove(&format!("identity:{id}"));
             d.tombstones.insert(id.to_string(), now_ms());
             Ok(())
         })
@@ -592,18 +656,70 @@ impl Core {
     /// `owner` is "host:<id>" or "identity:<id>".
     pub fn forget_password(&self, owner: &str) -> Result<()> {
         self.mutate(|d| {
-            d.secrets.remove(owner);
+            d.forget_secret(owner);
+            d.secret_bindings.remove(owner);
             Ok(())
         })
     }
 
-    pub(crate) fn saved_password(&self, owner: &str) -> Option<String> {
-        self.read(|d| d.secrets.get(owner).cloned()).ok().flatten()
+    /// The saved password of `owner`, and whether it was confirmed for `target`.
+    pub(crate) fn saved_password(&self, owner: &str, target: &SecretBinding) -> Option<(Zeroizing<String>, SecretUse)> {
+        self.read(|d| {
+            let pw = d.secrets.get(owner)?.as_str();
+            let use_ = match d.secret_bindings.get(owner) {
+                None => SecretUse::Unbound,
+                Some(list) if list.contains(target) => SecretUse::Bound,
+                Some(list) => SecretUse::Elsewhere(list.clone()),
+            };
+            Some((Zeroizing::new(pw.to_owned()), use_))
+        })
+        .ok()
+        .flatten()
     }
 
-    pub(crate) fn save_password(&self, owner: &str, password: &str) {
+    /// Saves a password the user typed for `target` (and asked to remember) and binds it
+    /// there. A host's password belongs to one server account, so `target` replaces where
+    /// it was bound before; an identity's password is shared by its hosts, so an unchanged
+    /// one gains `target` and a new one starts over with it.
+    pub(crate) fn save_password(&self, owner: &str, password: &str, target: &SecretBinding) {
         let _ = self.mutate(|d| {
-            d.secrets.insert(owner.to_string(), password.to_string());
+            let unchanged = d.secrets.get(owner).is_some_and(|old| old.as_str() == password);
+            d.secrets.insert(owner.to_string(), password.to_string().into());
+            bind_secret(d, owner, target, unchanged && owner.starts_with("identity:"));
+            Ok(())
+        });
+    }
+
+    /// Binds every saved password that has no binding yet to where its owner logs in now:
+    /// a host's to that host's account, an identity's to the accounts of all the hosts that
+    /// use it. Runs on unlock, so the passwords saved before bindings existed are all bound
+    /// at the first unlock after the upgrade, before an edit or a sync can point a host
+    /// elsewhere. One no host logs in with stays unbound, and is bound on first use.
+    pub(crate) fn bind_unbound_passwords(&self) {
+        let todo = self.read(unbound_targets).unwrap_or_default();
+        if todo.is_empty() {
+            return;
+        }
+        if let Err(e) = self.mutate_quiet(|d| {
+            for (owner, targets) in todo {
+                if d.secrets.contains_key(&owner) && !d.secret_bindings.contains_key(&owner) {
+                    d.secret_bindings.insert(owner, targets);
+                }
+            }
+            Ok(())
+        }) {
+            log::warn!("could not bind the saved passwords: {e}");
+        }
+    }
+
+    /// Binds a password saved before bindings existed to the account it just worked for
+    /// (bind on first use, when `bind_unbound_passwords` found no host for it; see
+    /// `VaultData::secret_bindings`).
+    pub(crate) fn bind_password(&self, owner: &str, target: &SecretBinding) {
+        let _ = self.mutate_quiet(|d| {
+            if d.secrets.contains_key(owner) && !d.secret_bindings.contains_key(owner) {
+                bind_secret(d, owner, target, true);
+            }
             Ok(())
         });
     }
@@ -618,10 +734,7 @@ impl Core {
     }
 
     pub fn snippet_save(&self, mut s: Snippet) -> Result<Snippet> {
-        s.name = s.name.trim().to_string();
-        if s.name.is_empty() || s.command.trim().is_empty() {
-            return Err(invalid("A snippet needs a name and a command"));
-        }
+        crate::validate::snippet(&mut s)?;
         s.updated_at = now_ms();
         self.mutate(|d| {
             if s.id.is_empty() {
@@ -766,13 +879,15 @@ impl Core {
     pub(crate) fn key_record(&self, id: &str) -> Result<(KeyRecord, String)> {
         self.read(|d| {
             let r = d.keys.iter().find(|k| k.id == id).cloned();
-            let m = d.key_material.get(id).cloned();
+            let m = d.key_material.get(id).map(|m| m.as_str().to_owned());
             r.zip(m)
         })?
         .ok_or_else(|| Error::NotFound("Key".into()))
     }
 
     pub fn key_add(&self, key: &PrivateKey, name: &str, passphrase: Option<&str>, source: Option<String>) -> Result<KeyRecord> {
+        // Every new key comes through here (generated or imported): RSA sizes are bounded.
+        keys::check_import_size(key.public_key().key_data())?;
         let pass = passphrase.filter(|p| !p.is_empty());
         let pem = keys::encode_openssh(key, pass)?;
         let mut rec = keys::record_for(key, name, pass.is_some(), source);
@@ -783,7 +898,7 @@ impl Core {
             if let Some(existing) = d.keys.iter().find(|k| k.fingerprint == rec.fingerprint) {
                 return Err(invalid(format!("This key is already in the vault as “{}”", existing.name)));
             }
-            d.key_material.insert(rec.id.clone(), pem.to_string());
+            d.key_material.insert(rec.id.clone(), pem.to_string().into());
             d.keys.push(rec.clone());
             Ok(rec.clone())
         })
@@ -840,7 +955,7 @@ impl Core {
             let k = d.keys.iter_mut().find(|k| k.id == id).ok_or_else(|| Error::NotFound("Key".into()))?;
             k.has_passphrase = has_passphrase;
             k.updated_at = now_ms();
-            d.key_material.insert(id.to_string(), pem.to_string());
+            d.key_material.insert(id.to_string(), pem.into());
             Ok(())
         })
     }
@@ -850,19 +965,7 @@ impl Core {
     }
 
     pub fn tunnel_save(&self, mut t: Tunnel) -> Result<Tunnel> {
-        t.name = t.name.trim().to_string();
-        if t.host_id.is_empty() {
-            return Err(invalid("Pick the host the tunnel goes through"));
-        }
-        if t.kind != TunnelKind::Dynamic && (t.dest_host.trim().is_empty() || t.dest_port == 0) {
-            return Err(invalid("The destination host and port are required"));
-        }
-        if t.bind_address.trim().is_empty() {
-            t.bind_address = "127.0.0.1".into();
-        }
-        if t.name.is_empty() {
-            t.name = format!("{} → {}:{}", t.bind_port, t.dest_host, t.dest_port);
-        }
+        crate::validate::tunnel(&mut t)?;
         t.updated_at = now_ms();
         self.mutate(|d| {
             if !d.hosts.iter().any(|h| h.id == t.host_id) {
@@ -901,10 +1004,77 @@ pub struct ResolvedHost {
     pub secret_owner: String,
     pub jump_chain: Vec<Id>,
     pub environment: Environment,
+    /// Saved passwords and unlocked (cached) keys may be used. Off for a connection test
+    /// of settings that differ from the saved record: those may point anywhere.
+    pub use_saved_secrets: bool,
+}
+
+impl ResolvedHost {
+    /// The server account this login goes to, as saved passwords are bound to it.
+    pub fn secret_target(&self) -> SecretBinding {
+        SecretBinding { address: self.host.address.trim().to_ascii_lowercase(), port: self.host.port, user: self.user.clone() }
+    }
+}
+
+/// What the binding of a saved password says about the account it is about to go to.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum SecretUse {
+    /// It was confirmed for this account.
+    Bound,
+    /// It was saved before bindings existed: it gets bound to the first account it works for.
+    Unbound,
+    /// It was confirmed for other accounts only.
+    Elsewhere(Vec<SecretBinding>),
+}
+
+/// Most server accounts one saved password is bound to (an identity's, shared by hosts).
+const MAX_SECRET_BINDINGS: usize = 64;
+
+/// For each saved password without a binding, the accounts its owner logs in to now.
+fn unbound_targets(d: &VaultData) -> Vec<(String, Vec<SecretBinding>)> {
+    let pending: HashSet<&str> = d.secrets.keys().filter(|k| !d.secret_bindings.contains_key(*k)).map(String::as_str).collect();
+    if pending.is_empty() {
+        return Vec::new();
+    }
+    let mut out: std::collections::BTreeMap<String, Vec<SecretBinding>> = std::collections::BTreeMap::new();
+    for h in &d.hosts {
+        let Ok(r) = resolve_in(d, &h.id) else { continue };
+        if pending.contains(r.secret_owner.as_str()) {
+            let target = r.secret_target();
+            let list = out.entry(r.secret_owner).or_default();
+            if !list.contains(&target) && list.len() < MAX_SECRET_BINDINGS {
+                list.push(target);
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// Records that `owner`'s saved password may go to `target`. `keep` keeps the accounts it
+/// was already bound to; otherwise `target` replaces them.
+fn bind_secret(d: &mut VaultData, owner: &str, target: &SecretBinding, keep: bool) {
+    let list = d.secret_bindings.entry(owner.to_string()).or_default();
+    if !keep {
+        list.clear();
+    }
+    if !list.contains(target) {
+        list.push(target.clone());
+    }
+    if list.len() > MAX_SECRET_BINDINGS {
+        let extra = list.len() - MAX_SECRET_BINDINGS;
+        list.drain(..extra);
+    }
+    // Bindings of passwords that are gone (forgotten, or deleted with their host).
+    d.secret_bindings.retain(|k, _| d.secrets.contains_key(k));
 }
 
 pub fn resolve_in(d: &VaultData, host_id: &str) -> Result<ResolvedHost> {
-    let mut host = d.hosts.iter().find(|h| h.id == host_id).cloned().ok_or_else(|| Error::NotFound("Host".into()))?;
+    let host = d.hosts.iter().find(|h| h.id == host_id).cloned().ok_or_else(|| Error::NotFound("Host".into()))?;
+    resolve_host_in(d, host)
+}
+
+/// Like `resolve_in`, for a host record that may not be saved (a connection test).
+pub fn resolve_host_in(d: &VaultData, mut host: Host) -> Result<ResolvedHost> {
     // folder chain, nearest first
     let mut chain = Vec::new();
     let mut cur = host.folder_id.clone();
@@ -939,7 +1109,7 @@ pub fn resolve_in(d: &VaultData, host_id: &str) -> Result<ResolvedHost> {
     if user.is_empty() {
         user = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "root".into());
     }
-    let jump_chain = if host.jump_chain.is_empty() { chain.iter().find_map(|f| f.defaults.jump_chain.clone()).unwrap_or_default() } else { host.jump_chain.clone() };
+    let jump_chain = effective_jump_chain(&host, |id| d.folders.iter().find(|f| f.id == id));
     let environment =
         if host.environment == Environment::None { chain.iter().find_map(|f| f.defaults.environment).unwrap_or(Environment::None) } else { host.environment };
     let (key_id, use_agent, use_password, secret_owner) = match &identity {
@@ -953,37 +1123,16 @@ pub fn resolve_in(d: &VaultData, host_id: &str) -> Result<ResolvedHost> {
         use_password,
         use_keyboard_interactive: host.auth.use_keyboard_interactive,
         secret_owner,
-        jump_chain: jump_chain.into_iter().filter(|j| j != &host.id).collect(),
+        jump_chain,
         environment,
+        use_saved_secrets: true,
         host,
     })
 }
 
 /// Trims and checks one host before saving (everything that doesn't need the vault).
 fn normalize_host(mut host: Host, now: i64) -> Result<Host> {
-    host.address = host.address.trim().to_string();
-    host.user = host.user.trim().to_string();
-    host.label = host.label.trim().to_string();
-    if host.address.is_empty() {
-        return Err(invalid("The address is required"));
-    }
-    if host.address.contains(char::is_whitespace) {
-        return Err(invalid("The address can't contain spaces"));
-    }
-    if host.port == 0 {
-        host.port = 22;
-    }
-    if host.label.is_empty() {
-        host.label = host.address.clone();
-    }
-    if let Some(c) = &host.color
-        && !is_hex_color(c)
-    {
-        host.color = None;
-    }
-    host.tags = host.tags.into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
-    let mut seen = HashSet::new();
-    host.bookmarks = host.bookmarks.into_iter().map(|b| b.trim().to_string()).filter(|b| !b.is_empty() && b.len() <= 4096 && seen.insert(b.clone())).take(200).collect();
+    crate::validate::host(&mut host)?;
     host.updated_at = now;
     Ok(host)
 }
@@ -991,9 +1140,10 @@ fn normalize_host(mut host: Host, now: i64) -> Result<Host> {
 /// Inserts or updates hosts in `d`. On error `d.hosts` may be partly changed: the caller
 /// restores it.
 fn apply_hosts(d: &mut VaultData, hosts: Vec<Host>, now: i64, forward_default: bool) -> Result<Vec<Host>> {
-    // A loop saved before loops were checked must not block unrelated edits (connecting
-    // through it fails cleanly anyway); only new loops are refused.
-    let had_loop = jump_loop(d).is_some();
+    // A loop saved before loops were checked (or brought by a sync) must not block
+    // unrelated edits (connecting through it fails cleanly anyway), but a new loop is
+    // always refused, whatever loops already exist.
+    let loops_before = jump_loops(d);
     let mut out = Vec::with_capacity(hosts.len());
     for mut host in hosts {
         if !host.id.is_empty() && host.jump_chain.iter().any(|j| j == &host.id) {
@@ -1025,43 +1175,91 @@ fn apply_hosts(d: &mut VaultData, hosts: Vec<Host>, now: i64, forward_default: b
         }
         out.push(host);
     }
-    if !had_loop && let Some(err) = jump_loop_error(d) {
+    if let Some(err) = new_jump_loop_error(d, &loops_before) {
         return Err(err);
     }
     Ok(out)
 }
 
-/// A loop in the jump hosts (folder defaults included), as host ids: A, B, A. Only the
-/// first hop of a chain connects recursively (the later hops are reached through it), so
-/// that is what can loop.
+/// A loop in the jump hosts (folder defaults included), as host ids: A, B, A.
 pub fn jump_loop(d: &VaultData) -> Option<Vec<Id>> {
-    let first: HashMap<&str, Id> =
-        d.hosts.iter().filter_map(|h| resolve_in(d, &h.id).ok().and_then(|r| r.jump_chain.first().cloned()).map(|f| (h.id.as_str(), f))).collect();
+    jump_loops(d).into_iter().next().map(|mut c| {
+        c.push(c[0].clone());
+        c
+    })
+}
+
+/// Every loop in the jump hosts (folder defaults included), each as its host ids in jump
+/// order, starting with the smallest id (so the same loop compares equal however it was
+/// found). Only the first hop of a chain connects recursively (the later hops are reached
+/// through it), so that is what can loop. Linear in the number of hosts.
+pub fn jump_loops(d: &VaultData) -> Vec<Vec<Id>> {
+    // By id, so this stays linear: resolving each host on its own scans the host and folder
+    // lists, which is quadratic on a big library (and this runs inside a vault write).
+    let folders = folder_index(d);
+    let mut first: HashMap<&str, Id> = HashMap::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     for h in &d.hosts {
-        let mut path = vec![h.id.clone()];
-        let mut cur = h.id.as_str();
-        while let Some(next) = first.get(cur) {
-            if let Some(i) = path.iter().position(|p| p == next) {
-                let mut cycle = path[i..].to_vec();
-                cycle.push(next.clone());
-                return Some(cycle);
-            }
-            path.push(next.clone());
-            cur = next.as_str();
+        // Like `resolve_in`, a repeated id stands for its first record.
+        if seen.insert(h.id.as_str())
+            && let Some(hop) = effective_jump_chain(h, |id| folders.get(id).copied()).into_iter().next()
+        {
+            first.insert(h.id.as_str(), hop);
         }
     }
-    None
+    let mut done: HashSet<&str> = HashSet::new();
+    let mut loops = Vec::new();
+    for h in &d.hosts {
+        let mut path: Vec<&str> = Vec::new();
+        let mut on_path: HashMap<&str, usize> = HashMap::new();
+        let mut cur = h.id.as_str();
+        while !done.contains(cur) {
+            if let Some(&i) = on_path.get(cur) {
+                let mut cycle: Vec<Id> = path[i..].iter().map(|s| s.to_string()).collect();
+                let start = cycle.iter().enumerate().min_by(|a, b| a.1.cmp(b.1)).map_or(0, |(i, _)| i);
+                cycle.rotate_left(start);
+                loops.push(cycle);
+                break;
+            }
+            on_path.insert(cur, path.len());
+            path.push(cur);
+            match first.get(cur) {
+                Some(next) => cur = next.as_str(),
+                None => break,
+            }
+        }
+        done.extend(path);
+    }
+    loops
+}
+
+/// The first loop of `d` that isn't in `before`, as an error naming it.
+fn new_jump_loop_error(d: &VaultData, before: &[Vec<Id>]) -> Option<Error> {
+    let cycle = jump_loops(d).into_iter().find(|c| !before.contains(c))?;
+    let label = |id: &Id| d.hosts.iter().find(|h| &h.id == id).map(|h| h.label.clone()).unwrap_or_else(|| id.clone());
+    let mut names: Vec<String> = cycle.iter().map(label).collect();
+    names.push(label(&cycle[0]));
+    Some(invalid(format!("Jump hosts form a loop: {}", names.join(" → "))))
 }
 
 /// Hosts that connect through `host_id`, directly or through another such host (their
 /// effective jump chain, folder defaults included, contains it).
 pub fn jump_dependents(d: &VaultData, host_id: &str) -> Vec<Id> {
-    let chains: Vec<(Id, Vec<Id>)> = d.hosts.iter().filter_map(|h| resolve_in(d, &h.id).ok().map(|r| (h.id.clone(), r.jump_chain))).collect();
+    // jump host -> the hosts whose chain names it, in library order
+    let folders = folder_index(d);
+    let mut through: HashMap<Id, Vec<Id>> = HashMap::new();
+    let mut seen: HashSet<&str> = HashSet::new();
+    for h in d.hosts.iter().filter(|h| seen.insert(h.id.as_str())) {
+        for hop in effective_jump_chain(h, |id| folders.get(id).copied()) {
+            through.entry(hop).or_default().push(h.id.clone());
+        }
+    }
     let mut found: Vec<Id> = Vec::new();
+    let mut found_set: HashSet<Id> = HashSet::new();
     let mut frontier = vec![host_id.to_string()];
     while let Some(cur) = frontier.pop() {
-        for (id, chain) in &chains {
-            if id != host_id && !found.contains(id) && chain.contains(&cur) {
+        for id in through.get(&cur).into_iter().flatten() {
+            if id != host_id && found_set.insert(id.clone()) {
                 found.push(id.clone());
                 frontier.push(id.clone());
             }
@@ -1070,10 +1268,35 @@ pub fn jump_dependents(d: &VaultData, host_id: &str) -> Vec<Id> {
     found
 }
 
-fn jump_loop_error(d: &VaultData) -> Option<Error> {
-    let cycle = jump_loop(d)?;
-    let label = |id: &Id| d.hosts.iter().find(|h| &h.id == id).map(|h| h.label.clone()).unwrap_or_else(|| id.clone());
-    Some(invalid(format!("Jump hosts form a loop: {}", cycle.iter().map(label).collect::<Vec<_>>().join(" → "))))
+/// Folders by id; a repeated id stands for its first record, as in a scan.
+pub(crate) fn folder_index(d: &VaultData) -> HashMap<&str, &Folder> {
+    d.folders.iter().rev().map(|f| (f.id.as_str(), f)).collect()
+}
+
+/// The folder whose default jump hosts a host inherits when it has none of its own: the
+/// nearest one that sets them, looking at most 33 folders up (as `resolve_in` does).
+/// `folder` finds a folder by id, so code doing this for every host can use an index.
+pub(crate) fn inherited_jump_folder<'a>(host: &Host, folder: impl Fn(&str) -> Option<&'a Folder>) -> Option<&'a Folder> {
+    let mut cur = host.folder_id.as_deref().and_then(&folder);
+    for _ in 0..33 {
+        let f = cur?;
+        if f.defaults.jump_chain.is_some() {
+            return Some(f);
+        }
+        cur = f.parent_id.as_deref().and_then(&folder);
+    }
+    None
+}
+
+/// The jump hosts a host goes through, worked out as `resolve_in` does: its own chain, else
+/// the inherited one, without the host itself.
+fn effective_jump_chain<'a>(host: &Host, folder: impl Fn(&str) -> Option<&'a Folder>) -> Vec<Id> {
+    let chain = if host.jump_chain.is_empty() {
+        inherited_jump_folder(host, folder).and_then(|f| f.defaults.jump_chain.clone()).unwrap_or_default()
+    } else {
+        host.jump_chain.clone()
+    };
+    chain.into_iter().filter(|j| j != &host.id).collect()
 }
 
 /// Removes hosts with their tunnels, saved passwords and history, and drops them from
@@ -1119,7 +1342,7 @@ fn delete_hosts_in(d: &mut VaultData, ids: &HashSet<Id>, now: i64) -> DeletedBat
     for h in &b.hosts {
         let owner = format!("host:{}", h.id);
         if let Some(pw) = d.secrets.remove(&owner) {
-            b.secrets.push((owner, Zeroizing::new(pw)));
+            b.secrets.push((owner, pw));
         }
         if let Some(hist) = d.history.remove(&h.id) {
             b.history.push((h.id.clone(), hist));
@@ -1174,7 +1397,7 @@ fn restore_hosts_in(d: &mut VaultData, b: DeletedBatch, now: i64) -> u32 {
     }
     for (owner, pw) in b.secrets {
         if owner.strip_prefix("host:").is_some_and(|id| restored.contains(id)) {
-            d.secrets.entry(owner).or_insert_with(|| pw.to_string());
+            d.secrets.entry(owner).or_insert(pw);
         }
     }
     for (hid, hist) in b.history {
@@ -1185,9 +1408,10 @@ fn restore_hosts_in(d: &mut VaultData, b: DeletedBatch, now: i64) -> u32 {
     restored.len() as u32
 }
 
+/// Surrounding spaces are tolerated here (the accent setting); stored colors go through
+/// [`crate::validate::color`], which trims them.
 pub fn is_hex_color(s: &str) -> bool {
-    let s = s.trim();
-    (s.len() == 7 || s.len() == 4) && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+    crate::validate::is_hex_color(s.trim())
 }
 
 fn default_device_name() -> String {
@@ -1309,7 +1533,7 @@ mod tests {
         let via = core.host_save(Host { jump_chain: vec![j.id.clone(), x.id.clone()], ..new_host("via") }).unwrap();
         let f = core.folder_save(Folder { name: "f".into(), defaults: FolderDefaults { jump_chain: Some(vec![j.id.clone()]), ..Default::default() }, ..Default::default() }).unwrap();
         let t = core.tunnel_save(Tunnel { host_id: j.id.clone(), dest_host: "db".into(), dest_port: 5432, bind_port: 15432, ..Default::default() }).unwrap();
-        core.save_password(&format!("host:{}", j.id), "hunter2");
+        core.save_password(&format!("host:{}", j.id), "hunter2", &SecretBinding::default());
         core.history_add(&j.id, "uptime").unwrap();
 
         let token = core.hosts_delete_many(&[j.id.clone(), x.id.clone(), "missing".into()]).unwrap();
@@ -1329,7 +1553,7 @@ mod tests {
             assert_eq!(v.jump_chain, vec![j.id.clone(), x.id.clone()]);
             assert_eq!(d.folders.iter().find(|x| x.id == f.id).unwrap().defaults.jump_chain, Some(vec![j.id.clone()]));
             assert_eq!(d.tunnels.len(), 1);
-            assert_eq!(d.secrets.get(&format!("host:{}", j.id)).map(String::as_str), Some("hunter2"));
+            assert_eq!(d.secrets.get(&format!("host:{}", j.id)).map(|s| s.as_str()), Some("hunter2"));
             assert_eq!(d.history.get(&j.id).cloned(), Some(vec!["uptime".to_string()]));
             assert!(!d.tombstones.contains_key(&j.id) && !d.tombstones.contains_key(&t.id));
         })
@@ -1377,5 +1601,132 @@ mod tests {
         assert!(is_hex_color("#fff"));
         assert!(!is_hex_color("red"));
         assert!(!is_hex_color("#12345g"));
+    }
+
+    #[test]
+    fn a_new_jump_loop_is_refused_even_next_to_an_old_one() {
+        let (_dir, core) = test_core();
+        let [a, b, c, e] = ["a", "b", "c", "e"].map(|l| core.host_save(new_host(l)).unwrap());
+        // A loop saved before loops were checked (or brought by a sync): a ⇄ b.
+        core.mutate(|d| {
+            d.hosts.iter_mut().find(|h| h.id == a.id).unwrap().jump_chain = vec![b.id.clone()];
+            d.hosts.iter_mut().find(|h| h.id == b.id).unwrap().jump_chain = vec![a.id.clone()];
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(core.read(|d| jump_loops(d).len()).unwrap(), 1);
+        // Unrelated edits still save.
+        core.host_save(Host { label: "c renamed".into(), ..c.clone() }).unwrap();
+        // But a second loop doesn't, though one already exists.
+        let c_via_e = Host { jump_chain: vec![e.id.clone()], ..core.host(&c.id).unwrap() };
+        core.host_save(c_via_e).unwrap();
+        let err = core.host_save(Host { jump_chain: vec![c.id.clone()], ..e.clone() }).unwrap_err();
+        assert!(matches!(&err, Error::Invalid(m) if m.contains("loop") && m.contains("c renamed")), "{err}");
+        // Through a folder's default jump hosts too.
+        let f = core.folder_save(Folder { name: "f".into(), ..Default::default() }).unwrap();
+        core.host_save(Host { folder_id: Some(f.id.clone()), ..core.host(&e.id).unwrap() }).unwrap();
+        let err = core.folder_save(Folder { defaults: FolderDefaults { jump_chain: Some(vec![c.id.clone()]), ..Default::default() }, ..f }).unwrap_err();
+        assert!(err.to_string().contains("loop"), "{err}");
+        // Breaking the old loop is fine.
+        core.host_save(Host { jump_chain: vec![], ..core.host(&a.id).unwrap() }).unwrap();
+        assert!(core.read(jump_loop).unwrap().is_none());
+    }
+
+    #[test]
+    fn loops_are_found_once_whatever_the_entry() {
+        let mut d = VaultData::default();
+        for (id, next) in [("x", "y"), ("y", "z"), ("z", "x"), ("t", "x"), ("p", "q"), ("q", "p"), ("solo", "")] {
+            let chain = if next.is_empty() { vec![] } else { vec![next.to_string()] };
+            d.hosts.push(Host { id: id.into(), address: id.into(), jump_chain: chain, ..Default::default() });
+        }
+        let mut loops = jump_loops(&d);
+        loops.sort();
+        assert_eq!(loops, vec![vec!["p".to_string(), "q".into()], vec!["x".to_string(), "y".into(), "z".into()]]);
+        assert_eq!(jump_loop(&d).map(|c| c.len()), Some(4), "A → B → C → A");
+    }
+
+    #[test]
+    fn saved_passwords_are_bound_to_their_account() {
+        let (_dir, core) = test_core();
+        let h = core.host_save(new_host("web")).unwrap();
+        let owner = format!("host:{}", h.id);
+        let here = core.resolve(&h.id).unwrap().secret_target();
+        assert_eq!(here.address, "web.example");
+        let elsewhere = SecretBinding { address: "evil.example".into(), ..here.clone() };
+        assert!(core.saved_password(&owner, &here).is_none());
+
+        core.save_password(&owner, "pw", &here);
+        let (pw, use_) = core.saved_password(&owner, &here).unwrap();
+        assert_eq!((pw.as_str(), use_), ("pw", SecretUse::Bound));
+        assert_eq!(core.saved_password(&owner, &elsewhere).unwrap().1, SecretUse::Elsewhere(vec![here.clone()]));
+        // A host's password follows the account it was last confirmed for.
+        core.save_password(&owner, "pw", &elsewhere);
+        assert_eq!(core.saved_password(&owner, &here).unwrap().1, SecretUse::Elsewhere(vec![elsewhere.clone()]));
+
+        // An identity's unchanged password gains accounts; a new one starts over.
+        let iowner = "identity:i".to_string();
+        core.save_password(&iowner, "shared", &here);
+        core.save_password(&iowner, "shared", &elsewhere);
+        assert_eq!(core.saved_password(&iowner, &here).unwrap().1, SecretUse::Bound);
+        assert_eq!(core.saved_password(&iowner, &elsewhere).unwrap().1, SecretUse::Bound);
+        core.save_password(&iowner, "changed", &elsewhere);
+        assert_eq!(core.saved_password(&iowner, &here).unwrap().1, SecretUse::Elsewhere(vec![elsewhere.clone()]));
+
+        // Passwords saved before bindings existed: bound on first use, once.
+        core.mutate(|d| {
+            d.secrets.insert("host:old".into(), "legacy".to_string().into());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(core.saved_password("host:old", &here).unwrap().1, SecretUse::Unbound);
+        core.bind_password("host:old", &here);
+        core.bind_password("host:old", &elsewhere);
+        assert_eq!(core.saved_password("host:old", &here).unwrap().1, SecretUse::Bound);
+        assert_eq!(core.saved_password("host:old", &elsewhere).unwrap().1, SecretUse::Elsewhere(vec![here.clone()]));
+
+        // Forgetting drops the binding with the password.
+        core.forget_password(&owner).unwrap();
+        assert!(core.saved_password(&owner, &elsewhere).is_none());
+        assert!(core.read(|d| !d.secret_bindings.contains_key(&owner)).unwrap());
+    }
+
+    #[test]
+    fn passwords_saved_before_bindings_are_bound_at_unlock() {
+        let (_dir, core) = test_core();
+        let i = core.identity_save(Identity { name: "ops".into(), user: Some("ops".into()), use_password: true, ..Default::default() }).unwrap();
+        let with_identity = |label: &str| Host { auth: HostAuth { identity_id: Some(i.id.clone()), ..Default::default() }, ..new_host(label) };
+        let (a, b) = (core.host_save(with_identity("a")).unwrap(), core.host_save(with_identity("b")).unwrap());
+        let c = core.host_save(new_host("c")).unwrap();
+        // As an older version left them: passwords, no bindings.
+        core.mutate(|d| {
+            for owner in [format!("identity:{}", i.id), format!("host:{}", c.id), "host:gone".to_string()] {
+                d.secrets.insert(owner, "pw".to_string().into());
+            }
+            Ok(())
+        })
+        .unwrap();
+        core.vault_lock();
+        core.vault_unlock("test master password").unwrap();
+        let target = |id: &str| core.resolve(id).unwrap().secret_target();
+        // The shared identity password is bound to every host that uses it, not just to
+        // whichever connects first.
+        for h in [&a, &b] {
+            assert_eq!(core.saved_password(&format!("identity:{}", i.id), &target(&h.id)).unwrap().1, SecretUse::Bound, "{}", h.label);
+        }
+        assert_eq!(core.saved_password(&format!("host:{}", c.id), &target(&c.id)).unwrap().1, SecretUse::Bound);
+        assert_eq!(core.saved_password(&format!("host:{}", c.id), &target(&a.id)).unwrap().1, SecretUse::Elsewhere(vec![target(&c.id)]));
+        // Nothing logs in with this one: left for the first-use fallback.
+        assert_eq!(core.saved_password("host:gone", &target(&a.id)).unwrap().1, SecretUse::Unbound);
+    }
+
+    #[test]
+    fn a_test_of_other_settings_resolves_without_the_vault_copy() {
+        let mut d = data();
+        let unsaved = Host { id: "new".into(), address: "10.9.9.9".into(), folder_id: Some("f2".into()), ..Default::default() };
+        let r = resolve_host_in(&d, unsaved).unwrap();
+        assert_eq!((r.user.as_str(), r.jump_chain.clone()), ("deploy", vec!["j".to_string()]), "folder defaults apply");
+        assert!(r.use_saved_secrets);
+        d.hosts.clear();
+        assert!(resolve_in(&d, "h").is_err());
     }
 }

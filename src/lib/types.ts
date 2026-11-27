@@ -152,6 +152,12 @@ export interface DeviceInfo {
   appVersion: string;
   lastSeen: number;
   revoked: boolean;
+  /** Short fingerprint of its sync keys ("ABCD-EFGH-JKMN"). */
+  fingerprint: string;
+  /** The device that added it to the sync, if known. */
+  addedBy: Id | null;
+  /** The sync key generation its latest file was written with (0: not seen yet). */
+  epoch: number;
 }
 
 export interface TerminalSettings {
@@ -171,6 +177,7 @@ export interface TerminalSettings {
 export interface SecuritySettings {
   autoLockMinutes: number;
   lockOnSleep: boolean;
+  lockOnScreenLock: boolean;
   pasteWarning: 'always' | 'production' | 'never';
   osc52Write: 'ask' | 'allow' | 'deny';
   linkOpen: 'ask' | 'allow';
@@ -189,6 +196,8 @@ export interface TransferSettings {
   bandwidthLimitKbps: number;
   keepAwake: boolean;
   exclude: string[];
+  /** Downloads keep the server's execute bits (off: they never become executable). */
+  keepExec: boolean;
 }
 
 export interface NotificationSettings {
@@ -256,6 +265,8 @@ export interface AppState {
   dataDir: string;
   /** When the vault's recovery key was made; null when it has none. */
   recoveryKeyCreatedAt: number | null;
+  /** That recovery key was made by an older version: replacing it finishes securing the vault. */
+  recoveryLegacy?: boolean;
 }
 
 export interface ProfileInfo {
@@ -285,6 +296,16 @@ export interface FileEntry {
 }
 
 export interface DirListing { path: string; entries: FileEntry[] }
+
+/** What "Open with local app" did. */
+export interface OpenLocal {
+  /** The private local copy handed to the desktop; null when it was refused. */
+  path: string | null;
+  /** The file's type as the desktop sees it. */
+  mime: string;
+  /** Why it wasn't opened (programs, scripts, other types): offer a download instead. */
+  refused: string | null;
+}
 
 export interface TextFile {
   path: string;
@@ -401,6 +422,8 @@ export interface AuthPrompt {
   fields: PromptField[];
   canRemember: boolean;
   error: string | null;
+  /** Text the server chose (keyboard-interactive), already cleaned; shown as coming from the server. */
+  serverMessage?: string | null;
 }
 
 export interface Choice { id: string; label: string; primary: boolean; danger: boolean }
@@ -411,6 +434,36 @@ export interface ChoicePrompt {
   message: string;
   choices: Choice[];
   defaultChoice: string;
+  /** A trust decision, asked in the secure prompt window: the main window can't answer it. */
+  secure?: boolean;
+}
+
+/** The vault's own questions, in the secure prompt window. The answers are, in order:
+ *  unlock/confirm: the master password; create: the new password twice; change: current,
+ *  new, new; recover: recovery key, new, new. */
+export type VaultPromptKind = 'unlock' | 'create' | 'change' | 'recover' | 'confirm';
+export interface VaultPrompt { promptId: string; kind: VaultPromptKind; title: string; message: string; profile: string | null; error: string | null }
+export interface TextView { promptId: string; title: string; message: string; label: string; placeholder: string; secret: boolean }
+export interface SecretShown { promptId: string; title: string; message: string; secret: string; qrSvg: string | null; ackLabel: string | null }
+/** What a prompt window shows (prompt_get). Only prompt windows can read it. */
+export type PromptView =
+  | ({ type: 'auth' } & AuthPrompt)
+  | ({ type: 'vault' } & VaultPrompt)
+  | ({ type: 'text' } & TextView)
+  | ({ type: 'secret' } & SecretShown)
+  | ({ type: 'hostKey' } & HostKeyPrompt)
+  | ({ type: 'choice' } & ChoicePrompt);
+/** What the main window learns about a vault, text or secret prompt: never the secret. */
+export interface PromptNotice { promptId: string; kind: VaultPromptKind | 'text' | 'secret'; title: string }
+/** A prompt open in a secure window, for the main window's "answer in the Watermelon window" notes. */
+export interface PendingPrompt {
+  promptId: string;
+  kind: string;
+  title: string;
+  /** Host-key prompts: the host record it is for, when there is one. */
+  hostId?: string | null;
+  /** Host-key and login prompts: the "address:port" connected to. */
+  target?: string | null;
 }
 
 export type ConnState = 'connecting' | 'authenticating' | 'connected' | 'reconnecting' | 'disconnected' | 'failed';
@@ -420,6 +473,7 @@ export type WmEvent =
   | ({ type: 'hostKeyPrompt' } & HostKeyPrompt)
   | ({ type: 'authPrompt' } & AuthPrompt)
   | ({ type: 'choicePrompt' } & ChoicePrompt)
+  | ({ type: 'securePrompt' } & PromptNotice)
   | { type: 'promptClosed'; promptId: string }
   | ({ type: 'transfer' } & TransferInfo)
   | ({ type: 'tunnel' } & TunnelStatus)
@@ -470,17 +524,39 @@ export interface ServerStats {
   sampledAt: number;
 }
 
-export interface SyncStatus { settings: SyncSettings; devices: DeviceInfo[]; thisDevice: string; hasKey: boolean }
+export interface SyncStatus {
+  settings: SyncSettings;
+  devices: DeviceInfo[];
+  thisDevice: string;
+  /** This device belongs to a sync group. */
+  hasKey: boolean;
+  /** Another device revoked this one: it doesn't sync until it leaves and joins again. */
+  removed: boolean;
+  /** The name of the device that did. */
+  removedBy: string | null;
+  /** This device's fingerprint ("ABCD-EFGH-JKMN"). */
+  fingerprint: string | null;
+  /** The sync key generation this device has; a device with a lower `epoch` hasn't picked up the latest key yet. */
+  epoch: number;
+  /** This device knows of a newer key it doesn't have yet, so it shares nothing for now. */
+  waiting: boolean;
+}
+/** `addedBy`: the device whose own roster vouches for it; `via`: the device this one heard of it from, when that's another. */
+export interface NewDevice { id: Id; name: string; fingerprint: string; addedBy: string | null; via: string | null }
 export interface MergeReport {
   added: number;
   updated: number;
   deleted: number;
+  /** Anything changed at all (saved passwords and history included). */
+  changed?: boolean;
   devices: DeviceInfo[];
-  /** Snapshots this device couldn't read (e.g. written with an older key) and skipped. */
+  /** Sync files that were skipped (see `warning`). */
   unreadable?: number;
   warning?: string | null;
+  /** Devices this sync learned about from another device (also announced in a notice). */
+  newDevices?: NewDevice[];
 }
-export interface Pairing { code: string; confirmation: string; qrSvg: string }
+export interface PairResult { name: string }
 
 export interface SourceScan { source: string; path: string | null; found: boolean; count: number; detail: string }
 export interface ForwardSpec { bindAddress: string; bindPort: number; destHost: string; destPort: number }
@@ -495,10 +571,16 @@ export interface SshConfigHost {
   remoteForwards: ForwardSpec[];
   dynamicForwards: ForwardSpec[];
   forwardAgent: boolean | null;
+  identitiesOnly: boolean | null;
+  /** A ProxyCommand applies (Watermelon doesn't run it). */
+  proxyCommand: boolean;
+  /** A Match block that isn't evaluated may send it through a proxy. */
+  proxyInMatch: boolean;
   unsupported: string[];
 }
 export interface ImportScan { sources: SourceScan[]; sshConfigHosts: SshConfigHost[]; keys: FoundKey[]; unsupportedOptions: string[] }
 export interface ImportSelection { sshConfigAliases: string[]; knownHosts: boolean; keyPaths: string[]; putty: boolean; filezilla: boolean }
-export interface ImportReport { hostsAdded: number; keysAdded: number; knownHostsAdded: number; skipped: string[] }
+/** `skipped`: records left out, with the reason. `notes`: what changed on the way in. */
+export interface ImportReport { hostsAdded: number; keysAdded: number; knownHostsAdded: number; skipped: string[]; notes: string[] }
 
 export interface WmError { kind: string; message: string }

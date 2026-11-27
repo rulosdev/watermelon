@@ -5,18 +5,19 @@
 import { api } from './api';
 import { store, type Tab } from './state.svelte';
 import { placeholders, renderCommand } from '../sections/parts/HostsUtil';
+import { UNSAFE } from '../sections/parts/SftpFiles';
 
 /** A terminal tab whose session is still open. */
 export function isLiveTerminal(t: Tab | null | undefined): t is Tab {
   return !!t && (t.kind === 'terminal' || t.kind === 'local') && !!t.sessionId && !t.exited;
 }
 
-/** Control characters (except tab and newlines) and bidi overrides are invisible in the
- *  UI and in the confirmation, yet the shell would get them: drop them. Snippets can come
- *  from imported files. */
+/** What a typed or run command may carry: no character the UI can't show (the shared
+ *  list, UNSAFE, from unsafe_chars.json) except tab and newline, and every line break as
+ *  LF. ops.rs `runnable_command` does exactly the same for run-on-many, so the
+ *  confirmation shows what runs. Snippets can come from imported files. */
 export function stripControls(text: string): string {
-  // eslint-disable-next-line no-control-regex
-  return text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '');
+  return text.replace(/\r\n?/g, '\n').replace(UNSAFE, (c) => (c === '\t' || c === '\n' ? c : ''));
 }
 
 /** Newlines become carriage returns (what Enter sends); trailing ones are dropped and a

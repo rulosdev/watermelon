@@ -3,13 +3,13 @@
   // navigation, drag & drop for hosts and folders, and a compact icon rail.
   import Icon from './Icon.svelte';
   import { api } from '../lib/api';
-  import { store, SECTIONS, type MenuItem } from '../lib/state.svelte';
+  import { profileKey, store, SECTIONS, type MenuItem } from '../lib/state.svelte';
   import type { Folder, Host } from '../lib/types';
   import { reveal } from '../lib/motion';
   import { binding, pretty } from '../lib/keys';
   import HostsFolderEditor from '../sections/parts/HostsFolderEditor.svelte';
   import { DRAG_FOLDER, confirmDeleteHosts, dragHasFolder, dragHasHosts, droppedHosts, hostMenu, moveHosts, startHostDrag } from '../sections/parts/HostsActions';
-  import { QUERY_HINT, folderPath, folderSubtree, hostColor, hostScore, isEmptyQuery, matchesQuery, parseHostQuery, statusClass, userAtHost } from '../sections/parts/HostsUtil';
+  import { QUERY_HINT, folderPath, folderSubtree, hostColor, hostScore, isEmptyQuery, matchesQuery, parseHostQuery, safeColor, statusClass, userAtHost } from '../sections/parts/HostsUtil';
 
   let collapsed = $state<Record<string, boolean>>(loadCollapsed());
   let query = $state('');
@@ -190,7 +190,7 @@
 
   function loadCollapsed(): Record<string, boolean> {
     try {
-      return JSON.parse(localStorage.getItem('wm.collapsed') ?? '{}');
+      return JSON.parse(localStorage.getItem(profileKey('collapsed')) ?? '{}');
     } catch {
       return {};
     }
@@ -198,7 +198,7 @@
 
   function toggle(id: string, open?: boolean) {
     collapsed[id] = open === undefined ? !collapsed[id] : !open;
-    localStorage.setItem('wm.collapsed', JSON.stringify(collapsed));
+    localStorage.setItem(profileKey('collapsed'), JSON.stringify(collapsed));
   }
 
   function setCompact(on: boolean) {
@@ -448,7 +448,7 @@
       oncontextmenu={(e) => store.openMenu(e, folderItems(f.id))}
     >
       <span class="chv" class:open><Icon name="chev" size={13} /></span>
-      {#if f.defaults.color}<span class="fdot" style="background:{f.defaults.color}"></span>{/if}
+      {#if safeColor(f.defaults.color)}<span class="fdot" style="background:{safeColor(f.defaults.color)}"></span>{/if}
       <span class="grow ellipsis">{f.name}</span>
       <span class="cnt">{counts.get(f.id) ?? 0}</span>
     </div>
@@ -501,7 +501,7 @@
       {#each rootFolders as f (f.id)}
         <div
           class="rf"
-          style={f.defaults.color ? `--hc:${f.defaults.color}` : ''}
+          style={safeColor(f.defaults.color) ? `--hc:${safeColor(f.defaults.color)}` : ''}
           role="treeitem"
           aria-selected="false"
           aria-label="{f.name}, {counts.get(f.id) ?? 0} hosts"

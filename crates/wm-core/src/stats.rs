@@ -5,7 +5,7 @@
 //! empties its own section (BSD has no /proc, Alpine has busybox, many containers have
 //! no systemd).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
@@ -43,6 +43,13 @@ pub const PROBE: &str = concat!(
 const MARKER: &str = "@@wm:";
 /// Processes reported per sample.
 const TOP_PROCESSES: usize = 15;
+/// What one sample keeps at most. The output is already capped in bytes, but a server can
+/// still print thousands of short lines: the lists stay small, whatever it sends.
+const MAX_DISKS: usize = 64;
+const MAX_INTERFACES: usize = 64;
+const MAX_SERVICES: usize = 200;
+/// Process lines parsed before the busiest are picked.
+const MAX_PROCESS_LINES: usize = 4096;
 /// Long command lines (browsers, JVMs) are cut to this many characters.
 const MAX_COMMAND_CHARS: usize = 512;
 
@@ -201,12 +208,13 @@ pub fn compute(prev: Option<&RawSample>, cur: &RawSample) -> ServerStats {
         Some(p) if cur.taken_at_ms > p.taken_at_ms && !cur.net.is_empty() => {
             let secs = (cur.taken_at_ms - p.taken_at_ms) as f64 / 1000.0;
             let (mut rx, mut tx, mut matched) = (0u64, 0u64, false);
+            let before: HashMap<&str, (u64, u64)> = p.net.iter().map(|(n, r, t)| (n.as_str(), (*r, *t))).collect();
             for (name, crx, ctx) in &cur.net {
-                if let Some((_, prx, ptx)) = p.net.iter().find(|(n, _, _)| n == name) {
+                if let Some((prx, ptx)) = before.get(name.as_str()) {
                     // A counter that went down means a reset (reboot, driver reload).
                     if let (Some(drx), Some(dtx)) = (crx.checked_sub(*prx), ctx.checked_sub(*ptx)) {
-                        rx += drx;
-                        tx += dtx;
+                        rx = rx.saturating_add(drx);
+                        tx = tx.saturating_add(dtx);
                         matched = true;
                     }
                 }
@@ -280,8 +288,9 @@ fn parse_proc_stat(line: &str) -> Option<(u64, u64)> {
     if v.len() < 4 {
         return None;
     }
-    let total = v.iter().sum();
-    let idle = v[3] + v.get(4).copied().unwrap_or(0);
+    // Saturating: the numbers come from the server.
+    let total = v.iter().fold(0u64, |a, b| a.saturating_add(*b));
+    let idle = v[3].saturating_add(v.get(4).copied().unwrap_or(0));
     Some((total, idle))
 }
 
@@ -311,7 +320,7 @@ fn parse_meminfo(lines: &[&str], r: &mut RawSample) {
     let get = |k: &str| kv.get(k).copied().unwrap_or(0);
     r.mem_total = get("MemTotal");
     r.mem_available = kv.get("MemAvailable").copied();
-    r.mem_free_estimate = get("MemFree") + get("Buffers") + get("Cached") + get("SReclaimable");
+    r.mem_free_estimate = ["MemFree", "Buffers", "Cached", "SReclaimable"].iter().fold(0u64, |a, k| a.saturating_add(get(k)));
     r.swap_total = get("SwapTotal");
     r.swap_free = get("SwapFree");
 }
@@ -320,9 +329,13 @@ fn parse_meminfo(lines: &[&str], r: &mut RawSample) {
 /// subvolumes, bind mounts) and a repeated mount point keep only their first line.
 fn parse_df(lines: &[&str]) -> Vec<Disk> {
     let mut out: Vec<Disk> = Vec::new();
-    let mut sources: Vec<String> = Vec::new();
+    let mut mounts: HashSet<String> = HashSet::new();
+    let mut sources: HashSet<String> = HashSet::new();
     let mut typed = false;
     for l in lines {
+        if out.len() >= MAX_DISKS {
+            break;
+        }
         let cols: Vec<&str> = l.split_whitespace().collect();
         if cols.first() == Some(&"Filesystem") {
             typed = cols.get(1) == Some(&"Type");
@@ -337,10 +350,11 @@ fn parse_df(lines: &[&str]) -> Vec<Disk> {
         // The mount point is the rest of the line after the capacity column (it may contain spaces).
         let Some(mount) = rest_after_fields(l, need - 1) else { continue };
         let pseudo = if typed { PSEUDO_FS.contains(&fs_type) } else { PSEUDO_SOURCES.contains(&source) };
-        if pseudo || size_k == 0 || out.iter().any(|d| d.mount == mount) || sources.iter().any(|s| s == source) {
+        if pseudo || size_k == 0 || mounts.contains(mount) || sources.contains(source) {
             continue;
         }
-        sources.push(source.to_string());
+        mounts.insert(mount.to_string());
+        sources.insert(source.to_string());
         out.push(Disk {
             mount: mount.to_string(),
             fs: if typed { fs_type.to_string() } else { source.to_string() },
@@ -378,6 +392,9 @@ fn parse_net_dev(lines: &[&str]) -> Vec<(String, u64, u64)> {
         let f: Vec<u64> = rest.split_whitespace().map(|x| x.parse().unwrap_or(0)).collect();
         if f.len() >= 9 {
             out.push((name.to_string(), f[0], f[8]));
+            if out.len() >= MAX_INTERFACES {
+                break;
+            }
         }
     }
     out
@@ -387,6 +404,7 @@ fn parse_net_dev(lines: &[&str]) -> Vec<(String, u64, u64)> {
 fn parse_ps(lines: &[&str]) -> Vec<Process> {
     let mut out: Vec<Process> = lines
         .iter()
+        .take(MAX_PROCESS_LINES)
         .filter_map(|l| {
             let mut it = l.split_whitespace();
             let pid = it.next()?.parse().ok()?;
@@ -417,6 +435,7 @@ fn parse_ps_table(lines: &[&str]) -> Vec<Process> {
     let c_mem = idx(&["%MEM"]);
     let mut out: Vec<Process> = lines[hi + 1..]
         .iter()
+        .take(MAX_PROCESS_LINES)
         .filter_map(|l| {
             let cols: Vec<&str> = l.split_whitespace().collect();
             if cols.len() <= c_cmd {
@@ -424,7 +443,8 @@ fn parse_ps_table(lines: &[&str]) -> Vec<Process> {
             }
             let num = |c: Option<usize>| c.and_then(|i| cols.get(i)).and_then(|v| v.trim_end_matches('%').parse::<f32>().ok()).unwrap_or(0.0);
             Some(Process {
-                pid: cols[c_pid].parse().ok()?,
+                // The PID column may come after the command one (a short line has none).
+                pid: cols.get(c_pid)?.parse().ok()?,
                 user: c_user.and_then(|i| cols.get(i)).map(|s| s.to_string()).unwrap_or_default(),
                 cpu: num(c_cpu),
                 mem: num(c_mem),
@@ -458,6 +478,7 @@ fn parse_services(lines: &[&str]) -> Vec<Service> {
             let description = rest_after_fields(l, 4).unwrap_or("").to_string();
             name.contains('.').then_some(Service { name, state, sub, description })
         })
+        .take(MAX_SERVICES)
         .collect()
 }
 
@@ -638,6 +659,41 @@ nginx.service               loaded active running A high performance web server 
 
         assert!(parse("no markers here\n", 1).is_err());
         assert!(parse("", 1).is_err());
+    }
+
+    #[test]
+    fn hostile_output_is_bounded() {
+        // A header whose PID column comes after the command, and a row too short for it.
+        let st = compute(None, &parse("@@wm:pslist\nCOMMAND PID\nx\nsh 12\n", 1).unwrap());
+        assert_eq!(st.processes.len(), 1);
+        assert_eq!(st.processes[0].pid, 12);
+
+        // Counters at the top of u64 don't overflow (debug builds would panic).
+        let big = format!(
+            "@@wm:stat\ncpu {m} {m} {m} {m} {m} {m}\n@@wm:meminfo\nMemTotal: {m} kB\nMemFree: {m} kB\nBuffers: {m} kB\nCached: {m} kB\n@@wm:net\n eth0: {m} 0 0 0 0 0 0 0 {m} 0\n eth1: {m} 0 0 0 0 0 0 0 {m} 0\n",
+            m = u64::MAX
+        );
+        let (a, b) = (parse(&big, 0).unwrap(), parse(&big, 1000).unwrap());
+        let st = compute(Some(&a), &b);
+        assert_eq!(st.mem_total, u64::MAX);
+        assert_eq!(st.net_rx_bps, Some(0.0));
+
+        // Long lists are capped, and work stays linear.
+        let mut many = String::from("@@wm:df\nFilesystem Type 1024-blocks Used Available Capacity Mounted on\n");
+        let mut net = String::from("@@wm:net\n");
+        let mut services = String::from("@@wm:services\n");
+        let mut ps = String::from("@@wm:ps\n");
+        for i in 0..5000 {
+            many.push_str(&format!("/dev/d{i} ext4 100 10 90 10% /m{i}\n"));
+            net.push_str(&format!("eth{i}: 1 0 0 0 0 0 0 0 1 0\n"));
+            services.push_str(&format!("s{i}.service loaded active running S\n"));
+            ps.push_str(&format!("{i} u 1.0 1.0 cmd {i}\n"));
+        }
+        let s = parse(&[many, net, services, ps].concat(), 0).unwrap();
+        assert_eq!(s.disks.len(), MAX_DISKS);
+        assert_eq!(s.net.len(), MAX_INTERFACES);
+        assert_eq!(s.services.len(), MAX_SERVICES);
+        assert_eq!(s.processes.len(), TOP_PROCESSES);
     }
 
     #[test]

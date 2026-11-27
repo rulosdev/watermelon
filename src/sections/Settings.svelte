@@ -183,6 +183,10 @@
           <div class="t"><b>Keep the computer awake</b><small>While transfers run</small></div>
           <button class="toggle" class:on={s.transfers.keepAwake} role="switch" aria-checked={s.transfers.keepAwake} aria-label="Keep the computer awake" onclick={() => setTr('keepAwake', !s.transfers.keepAwake)}></button>
         </div>
+        <div class="opt">
+          <div class="t"><b>Keep executable permission</b><small>Downloads keep the server's execute bits. When off, downloaded files are never executable</small></div>
+          <button class="toggle" class:on={s.transfers.keepExec} role="switch" aria-checked={s.transfers.keepExec} aria-label="Keep executable permission" onclick={() => setTr('keepExec', !s.transfers.keepExec)}></button>
+        </div>
         <div class="opt ex">
           <div class="t"><b>Skip these in folder transfers</b><small>One name or glob per line, like .git, node_modules or *.tmp</small></div>
           <textarea

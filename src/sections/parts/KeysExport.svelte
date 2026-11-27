@@ -2,7 +2,7 @@
   // Export a key to a file: the OpenSSH private key (keeps its passphrase) or the public key.
   import Modal from '../../components/Modal.svelte';
   import Icon from '../../components/Icon.svelte';
-  import { api, pickFile } from '../../lib/api';
+  import { api, errorKind, pickFile } from '../../lib/api';
   import { store } from '../../lib/state.svelte';
   import type * as T from '../../lib/types';
 
@@ -22,7 +22,8 @@
       store.toast('success', format === 'public' ? 'Public key saved' : 'Private key saved', path);
       onclose();
     } catch (e) {
-      store.error('Export failed', e);
+      // closing the master password window is not a failure
+      if (errorKind(e) !== 'cancelled') store.error('Export failed', e);
     } finally {
       busy = false;
     }
@@ -40,9 +41,9 @@
   {#if format === 'public'}
     <p class="mut">The public half, safe to share. Servers list it in ~/.ssh/authorized_keys.</p>
   {:else if key.hasPassphrase}
-    <div class="banner"><Icon name="lock" class="acc" /><span>The file keeps the key's passphrase. Watermelon may ask for it in the secure window to write the file.</span></div>
+    <div class="banner"><Icon name="lock" class="acc" /><span>Watermelon asks for your master password first, in its own window. The file keeps the key's passphrase.</span></div>
   {:else}
-    <div class="banner warn"><Icon name="alert" /><span>This key has no passphrase. Anyone who gets the file can sign in wherever the key is installed. Consider adding a passphrase first.</span></div>
+    <div class="banner warn"><Icon name="alert" /><span>This key has no passphrase. Anyone who gets the file can sign in wherever the key is installed. Consider adding a passphrase first. Watermelon asks for your master password before saving it.</span></div>
   {/if}
   {#snippet footer()}
     <span class="grow"></span>

@@ -1,0 +1,27 @@
+{
+  "about": "Characters that can make a name look like something else: controls, bidi overrides and isolates, zero-width and other invisible characters. Server names with any of `ranges` are never written locally; those and `display_only` are shown escaped. Read by crates/wm-core/src/sanitize.rs and src/sections/parts/SftpFiles.ts; ranges are inclusive, in hex.",
+  "ranges": [
+    ["0000", "001F", "C0 controls"],
+    ["007F", "009F", "DEL and C1 controls"],
+    ["00AD", "00AD", "soft hyphen"],
+    ["034F", "034F", "combining grapheme joiner"],
+    ["061C", "061C", "Arabic letter mark"],
+    ["115F", "1160", "Hangul fillers"],
+    ["17B4", "17B5", "Khmer inherent vowels"],
+    ["180E", "180E", "Mongolian vowel separator"],
+    ["200B", "200B", "zero-width space"],
+    ["200E", "200F", "left-to-right and right-to-left marks"],
+    ["2028", "2029", "line and paragraph separators"],
+    ["202A", "202E", "bidi embeddings and overrides"],
+    ["2060", "206F", "word joiner, invisible operators, bidi isolates, deprecated format characters"],
+    ["3164", "3164", "Hangul filler"],
+    ["FEFF", "FEFF", "zero-width no-break space (BOM)"],
+    ["FFA0", "FFA0", "halfwidth Hangul filler"],
+    ["FFF9", "FFFB", "interlinear annotation"],
+    ["1D173", "1D17A", "musical formatting characters"],
+    ["E0000", "E007F", "tag characters"]
+  ],
+  "display_only": [
+    ["200C", "200D", "zero-width non-joiner and joiner: part of Persian, Indic and emoji names, so allowed in names, but shown escaped"]
+  ]
+}

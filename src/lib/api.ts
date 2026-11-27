@@ -2,6 +2,7 @@
 // development and screenshots) calls go to an in-memory mock backend.
 
 import type * as T from './types';
+import { UNSAFE } from '../sections/parts/SftpFiles';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -53,14 +54,19 @@ export async function onEvent(handler: (e: T.WmEvent) => void): Promise<() => vo
 export const api = {
   // app & vault
   appState: () => call<T.AppState>('app_state'),
-  vaultCreate: (password: string) => call<void>('vault_create', { password }),
-  vaultUnlock: (password: string) => call<void>('vault_unlock', { password }),
+  // The vault's secrets are typed (or shown) in the secure prompt window, never here.
+  // Each call opens it and resolves when that is done; it rejects with kind 'cancelled'
+  // when the user closes the window.
+  vaultCreate: () => call<void>('vault_create'),
+  vaultUnlock: () => call<void>('vault_unlock'),
   vaultLock: () => call<void>('vault_lock'),
-  vaultChangePassword: (old: string, next: string) => call<void>('vault_change_password', { old, new: next }),
-  /** Returns the new recovery key, once. */
-  vaultRecoveryCreate: (password: string) => call<string>('vault_recovery_create', { password }),
-  vaultRecoveryRemove: (password: string) => call<void>('vault_recovery_remove', { password }),
-  vaultRecover: (recoveryKey: string, newPassword: string) => call<void>('vault_recover', { recoveryKey, newPassword }),
+  vaultChangePassword: () => call<void>('vault_change_password'),
+  /** Makes (or replaces) the recovery key and shows it in the prompt window. True when
+   *  the user confirmed saving it. */
+  vaultRecoveryCreate: () => call<boolean>('vault_recovery_create'),
+  vaultRecoveryRemove: () => call<void>('vault_recovery_remove'),
+  /** Forgot the password: recovery key and a new password, in the prompt window. */
+  vaultRecover: () => call<void>('vault_recover'),
   vaultStartOver: () => call<T.ProfileInfo>('vault_start_over'),
   profilesList: () => call<T.ProfileInfo[]>('profiles_list'),
   profileCreate: (name: string) => call<T.ProfileInfo>('profile_create', { name }),
@@ -132,9 +138,11 @@ export const api = {
   connectionClose: (hostId: string) => call<void>('connection_close', { hostId }),
   connectionsList: () => call<T.ConnectionDetails[]>('connections_list'),
   connectionTest: (host: T.Host) => call<T.ConnectionDetails>('connection_test', { host }),
-  hostKeyRespond: (promptId: string, decision: 'trust' | 'reject' | 'replace') =>
-    call<void>('prompt_host_key_respond', { promptId, decision }),
+  /** Ordinary choices only: secure ones (and host keys) are answered in their prompt window. */
   choiceRespond: (promptId: string, choice: string) => call<void>('prompt_choice_respond', { promptId, choice }),
+  /** Brings a prompt's window forward (opening it again if it was lost). False when the
+   *  prompt is no longer open: start the action over. */
+  promptFocus: (promptId: string) => call<boolean>('prompt_focus', { promptId }),
 
   // terminals
   terminalOpen: async (hostId: string, cols: number, rows: number, onData: (d: Uint8Array) => void) =>
@@ -151,7 +159,9 @@ export const api = {
       command: opts.command ?? null,
       onData: await byteChannel(onData),
     }),
-  terminalWrite: (id: string, data: string) => call<void>('terminal_write', { id, data }),
+  /** `user`: typed by the user (keeps auto-lock away); false for the terminal's own
+   *  replies to the program (cursor reports, mouse, focus). */
+  terminalWrite: (id: string, data: string, user = true) => call<void>('terminal_write', { id, data, user }),
   terminalPaste: (id: string, text: string, bracketed: boolean) => call<void>('terminal_paste', { id, text, bracketed }),
   terminalResize: (id: string, cols: number, rows: number) => call<void>('terminal_resize', { id, cols, rows }),
   terminalClose: (id: string) => call<void>('terminal_close', { id }),
@@ -178,7 +188,7 @@ export const api = {
   sftpExtract: (hostId: string, path: string) => call<void>('sftp_extract', { hostId, path }),
   sftpDu: (hostId: string, path: string) => call<number>('sftp_du', { hostId, path }),
   sftpSearch: (hostId: string, dir: string, pattern: string) => call<string[]>('sftp_search', { hostId, dir, pattern }),
-  sftpOpenLocal: (hostId: string, path: string) => call<string>('sftp_open_local', { hostId, path }),
+  sftpOpenLocal: (hostId: string, path: string) => call<T.OpenLocal>('sftp_open_local', { hostId, path }),
   localHome: () => call<string>('local_home'),
   localList: (path: string) => call<T.DirListing>('local_list', { path }),
   localMkdir: (path: string) => call<void>('local_mkdir', { path }),
@@ -189,7 +199,9 @@ export const api = {
   localCopy: (sources: string[], destDir: string) => call<number>('local_copy', { sources, destDir }),
   /** Writes a text file chosen by the user in a save dialog (UTF-8, owner-only). */
   localWriteText: (path: string, content: string) => call<void>('local_write_text', { path, content }),
-  devSmoke: (line: string | null = null) => call<Record<string, string> | null>('dev_smoke', { line }),
+  /** Smoke test hook (debug builds with WATERMELON_SMOKE=1, else null). `answers` are typed
+   *  into the next prompt by the backend's smoke answerer. */
+  devSmoke: (line: string | null = null, answers: string[] | null = null) => call<Record<string, string> | null>('dev_smoke', { line, answers }),
 
   // transfers
   transferStart: (request: T.TransferRequest) => call<string[]>('transfer_start', { request }),
@@ -225,15 +237,22 @@ export const api = {
   syncStatus: () => call<T.SyncStatus>('sync_status'),
   syncConfigure: (enabled: boolean, folder: string | null, what: T.SyncWhat | null) => call<T.SyncStatus>('sync_configure', { enabled, folder, what }),
   syncNow: () => call<T.MergeReport>('sync_now'),
-  syncPairing: () => call<T.Pairing>('sync_pairing'),
-  syncJoin: (code: string, folder: string) => call<T.MergeReport>('sync_join', { code, folder }),
-  deviceRevoke: (id: string) => call<void>('device_revoke', { id }),
+  /** Shows the pairing code and confirms the new device in the secure window; resolves with its name. */
+  syncPair: () => call<T.PairResult>('sync_pair'),
+  /** The code is typed in the secure window, never here. */
+  syncJoin: (folder: string) => call<T.MergeReport>('sync_join', { folder }),
+  /** Deletes this device's encrypted file from the sync folder; false when there was none. */
+  syncRemoveSnapshot: () => call<boolean>('sync_remove_snapshot'),
+  /** Leaves the sync: deletes this device's files from the folder and forgets its membership. */
+  syncLeave: () => call<void>('sync_leave'),
+  /** `includeAdded`: also revoke the devices this one added (the default). */
+  deviceRevoke: (id: string, includeAdded = true) => call<void>('device_revoke', { id, includeAdded }),
   deviceRename: (name: string) => call<void>('device_rename', { name }),
 
   // import / export
   importScan: () => call<T.ImportScan>('import_scan'),
   importApply: (selection: T.ImportSelection) => call<T.ImportReport>('import_apply', { selection }),
-  hostsImportFile: (path: string) => call<number>('hosts_import_file', { path }),
+  hostsImportFile: (path: string) => call<T.ImportReport>('hosts_import_file', { path }),
   hostsExportFile: (path: string) => call<number>('hosts_export_file', { path }),
   backupExport: (path: string) => call<void>('backup_export', { path }),
   backupImport: (path: string) => call<T.ImportReport>('backup_import', { path }),
@@ -283,32 +302,34 @@ export async function revealPath(path: string): Promise<void> {
   await revealItemInDir(path);
 }
 
+/** Text for a notification: no controls (line breaks aside) and nothing that hides or
+ *  reorders text (the shared list), at most `max` characters, cut between code points
+ *  (half a surrogate pair is not valid UTF-8, and the notification would be dropped).
+ *  Then escaped: servers render markup in the body (Plasma) and some in the title too
+ *  (dunst with markup=full), and these carry server names and paths. */
+function notifyText(s: string, max: number): string {
+  const clean = Array.from(s.replace(UNSAFE, (c) => (c === '\n' ? c : '')).trim());
+  const t = clean.length > max ? clean.slice(0, max - 1).join('') + '…' : clean.join('');
+  return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/** A desktop notification, only while unlocked (it would show host names and paths over
+ *  the lock screen). */
 export async function notify(title: string, body: string): Promise<void> {
+  const { store } = await import('./state.svelte');
+  if (!store.unlocked) return;
+  const t = notifyText(title, 120);
+  const b = notifyText(body, 400);
   if (!isTauri) {
-    console.info('[notify]', title, body);
+    console.info('[notify]', t, b);
     return;
   }
   const n = await import('@tauri-apps/plugin-notification');
   let ok = await n.isPermissionGranted();
   if (!ok) ok = (await n.requestPermission()) === 'granted';
-  if (ok) n.sendNotification({ title, body });
+  if (ok) n.sendNotification({ title: t, body: b });
 }
 
 export async function copyText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text);
-}
-
-/** Copies a secret and clears it from the clipboard after `seconds`, unless something
- *  else was copied since. If the clipboard can't be read back, it is left alone. */
-export async function copySecret(text: string, seconds: number): Promise<void> {
-  await navigator.clipboard.writeText(text);
-  if (seconds > 0) {
-    setTimeout(async () => {
-      try {
-        if ((await navigator.clipboard.readText()) === text) await navigator.clipboard.writeText('');
-      } catch {
-        /* reading the clipboard isn't allowed here */
-      }
-    }, seconds * 1000);
-  }
 }

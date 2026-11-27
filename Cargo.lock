@@ -129,6 +129,7 @@ dependencies = [
  "blake2",
  "cpufeatures 0.3.1",
  "password-hash",
+ "zeroize",
 ]
 
 [[package]]
@@ -6024,6 +6025,7 @@ name = "watermelon"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "gtk",
  "libc",
  "log",
  "serde",
@@ -6528,9 +6530,12 @@ dependencies = [
  "argon2",
  "base64 0.23.1",
  "chacha20poly1305",
+ "curve25519-dalek",
  "directories",
+ "ed25519-dalek",
  "futures",
  "getrandom 0.4.3",
+ "hkdf",
  "hmac",
  "libc",
  "log",

@@ -1,6 +1,8 @@
 // Helpers shared by FilePane and the SFTP section: paths, icons, name display.
 
 import type { FileEntry } from '../../lib/types';
+// The core's list of characters that disguise names, so both sides escape the same ones.
+import unsafeCharsJson from '../../../crates/wm-core/src/unsafe_chars.json?raw';
 
 /** Custom drag type carrying `{ hostId, paths }` between file panes. */
 export const WM_MIME = 'application/x-wm-files';
@@ -144,18 +146,26 @@ export function isArchive(name: string): boolean {
 
 // ------------------------------------------------------------------ names
 
-// C0/C1 controls, bidi overrides/isolates and invisible characters (Trojan Source).
-const UNSAFE = /[\u0000-\u001f\u007f-\u009f؜​‎‏‪-‮⁠-⁩﻿]/g;
+// UNSAFE: C0/C1 controls, bidi overrides/isolates and invisible characters (Trojan
+// Source), the list the core refuses in names and strips from text (is_unsafe_char),
+// from the same file. Global: use it with replace(), or reset lastIndex around test().
+const UNSAFE_LISTS = JSON.parse(unsafeCharsJson) as { ranges: [string, string, string][]; display_only?: [string, string, string][] };
+const charClass = (ranges: [string, string, string][]) => new RegExp('[' + ranges.map(([a, b]) => `\\u{${a}}-\\u{${b}}`).join('') + ']', 'gu');
+export const UNSAFE = charClass(UNSAFE_LISTS.ranges);
+/** UNSAFE plus the display-only joiners (ZWNJ, ZWJ): fine in Persian and emoji names,
+ *  and never stripped, but shown escaped like the core's display_name does. */
+const SHOWN_ESCAPED = charClass([...UNSAFE_LISTS.ranges, ...(UNSAFE_LISTS.display_only ?? [])]);
 
 /** A file name as shown to the user: invisible and direction-changing characters are escaped. */
 export function shownName(name: string): string {
-  return name.replace(UNSAFE, (c) => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}}`);
+  return name.replace(SHOWN_ESCAPED, (c) => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}}`);
 }
 
+/** True when shownName would escape something (the name gets a warning). */
 export function hasUnsafeChars(name: string): boolean {
-  UNSAFE.lastIndex = 0;
-  const r = UNSAFE.test(name);
-  UNSAFE.lastIndex = 0;
+  SHOWN_ESCAPED.lastIndex = 0;
+  const r = SHOWN_ESCAPED.test(name);
+  SHOWN_ESCAPED.lastIndex = 0;
   return r;
 }
 
@@ -190,9 +200,18 @@ export function kindLabel(e: FileEntry): string {
   return x ? `${x.toUpperCase()} file` : 'File';
 }
 
-/** Quotes a path for pasting into a shell prompt when it needs it. */
+/**
+ * Quotes a word for a shell prompt exactly like the core's `shell_quote`, so it works in
+ * POSIX sh, bash, zsh *and* fish: single quotes, with `'` and `\` written as `"'"` and
+ * `"\\"` between them. fish treats `\'` and `\\` inside single quotes as escapes, so a
+ * backslash never appears inside the single quotes. Plain words stay bare, except ones
+ * a shell would expand or read as an option (`~…`, `=…`, `-…`, `%self` in fish, `.`, `..`).
+ */
 export function shellQuote(p: string): string {
-  return /^[\w@%+=:,./~-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`;
+  if (p !== '.' && p !== '..' && /^[\w@+:,./][\w@%+=:,./~-]*$/.test(p)) return p;
+  let out = "'";
+  for (const c of p) out += c === "'" ? `'"'"'` : c === '\\' ? `'"\\\\"'` : c;
+  return out + "'";
 }
 
 /** What a file list shows for an entry: the server's escaped form when it sent one. */

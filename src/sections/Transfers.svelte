@@ -5,7 +5,7 @@
   import Modal from '../components/Modal.svelte';
   import Sparkline from '../components/Sparkline.svelte';
   import { api, isTauri, pickFiles, revealPath } from '../lib/api';
-  import { store, fmtBytes, fmtRate, fmtDuration, fmtAgo } from '../lib/state.svelte';
+  import { profileKey, store, fmtBytes, fmtRate, fmtDuration, fmtAgo } from '../lib/state.svelte';
   import type { TransferInfo, TransferRequest } from '../lib/types';
   import { baseName, joinPath, shownName } from './parts/SftpFiles';
   import { fadeOut, flip, riseIn } from '../lib/motion';
@@ -116,10 +116,12 @@
     return t.bytesTotal ? Math.min(100, (t.bytesDone / t.bytesTotal) * 100) : 0;
   }
 
+  /** Paths come from servers: control, bidi and invisible characters are shown escaped. */
   function route(t: TransferInfo): string {
-    if (t.direction === 'upload') return `${t.source} → ${t.hostLabel}:${t.dest}`;
-    if (t.direction === 'download') return `${t.hostLabel}:${t.source} → ${t.dest}`;
-    return `${t.hostLabel}:${t.source} → ${t.dest}`;
+    const [src, dst] = [shownName(t.source), shownName(t.dest)];
+    if (t.direction === 'upload') return `${src} → ${t.hostLabel}:${dst}`;
+    if (t.direction === 'download') return `${t.hostLabel}:${src} → ${dst}`;
+    return `${t.hostLabel}:${src} → ${t.destHostLabel ?? 'the server'}:${dst}`;
   }
 
   function dirIcon(t: TransferInfo): string {
@@ -141,8 +143,8 @@
   /** Where a finished transfer can be looked at: the server folder, or the local file. */
   function destination(t: TransferInfo): { label: string; icon: string; run: () => void } | null {
     if (t.state !== 'done') return null;
-    if (t.direction === 'upload') return { label: `Open ${t.dest} on ${t.hostLabel}`, icon: 'folderOpen', run: () => store.openSftp(t.hostId, t.dest) };
-    if (t.direction === 'remote' && t.destHostId) return { label: `Open ${t.dest} on ${t.destHostLabel ?? 'the server'}`, icon: 'folderOpen', run: () => store.openSftp(t.destHostId!, t.dest) };
+    if (t.direction === 'upload') return { label: `Open ${shownName(t.dest)} on ${t.hostLabel}`, icon: 'folderOpen', run: () => store.openSftp(t.hostId, t.dest) };
+    if (t.direction === 'remote' && t.destHostId) return { label: `Open ${shownName(t.dest)} on ${t.destHostLabel ?? 'the server'}`, icon: 'folderOpen', run: () => store.openSftp(t.destHostId!, t.dest) };
     if (t.direction === 'download' && isTauri) {
       const p = joinPath(t.dest, t.name);
       return { label: 'Show in folder', icon: 'folderOpen', run: () => revealPath(p).catch((e) => store.error('Could not open the folder', e)) };
@@ -229,7 +231,7 @@
 
   function lastDir(hostId: string): string {
     try {
-      return localStorage.getItem(`wm.lastDir.${hostId}`) ?? '';
+      return localStorage.getItem(profileKey(`lastDir.${hostId}`)) ?? '';
     } catch {
       return '';
     }

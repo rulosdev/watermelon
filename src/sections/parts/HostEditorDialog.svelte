@@ -568,7 +568,7 @@
           <button class="toggle" class:on={h.autoReconnect} role="switch" aria-checked={h.autoReconnect} aria-label="Reconnect automatically" onclick={() => (h.autoReconnect = !h.autoReconnect)}></button>
         </div>
         <div class="opt">
-          <div class="t"><b>Keepalive</b><small>Seconds between keepalive messages; 0 turns them off</small></div>
+          <div class="t"><b>Keepalive</b><small>Seconds between keepalive messages, at least 10. 0 sends one every 2 minutes, so a dead connection is still noticed.</small></div>
           <div class="numcol">
             <input class="input mono num" type="number" min="0" max="3600" bind:value={h.keepaliveSecs} aria-label="Keepalive seconds" aria-invalid={!!keepaliveError} />
             {#if keepaliveError}<span class="err">{keepaliveError}</span>{/if}

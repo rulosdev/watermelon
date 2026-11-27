@@ -1,5 +1,7 @@
 //! IPC commands. Thin wrappers: validation and logic live in wm-core.
-//! Every command touches the idle timer used by auto-lock.
+//! Only real user activity resets the idle timer used by auto-lock: the UI's activity
+//! ping (keys and clicks) and terminal input. Commands the UI calls by itself (lists,
+//! reloads, polling) must not, or auto-lock would never come.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -22,8 +24,8 @@ pub struct App {
 }
 
 impl App {
+    /// The core, for commands. It does not count as activity (see the module docs).
     fn core(&self) -> &Arc<Core> {
-        self.core.touch();
         &self.core
     }
 }
@@ -43,18 +45,26 @@ pub fn app_state(s: S<'_>) -> AppState {
     s.core.app_state()
 }
 
-#[tauri::command]
-pub async fn vault_create(s: S<'_>, password: String) -> Result<()> {
-    let core = s.core.clone();
-    let pw = Zeroizing::new(password);
-    tokio::task::spawn_blocking(move || core.vault_create(&pw)).await.map_err(|e| Error::Other(e.to_string()))?
+// The vault commands take no secrets and return none: the master password, a new one and
+// the recovery key are typed (or shown) in the secure prompt window, opened by the core
+// (wm_core::vault_flows). Each resolves when that conversation ends; Cancelled when the
+// user closes it.
+
+/// The open profile's name, shown in the prompt window.
+fn profile_name(s: &App) -> Option<String> {
+    wm_core::profiles::list(&s.base).into_iter().find(|p| p.id == s.profile_id).map(|p| p.name)
 }
 
 #[tauri::command]
-pub async fn vault_unlock(s: S<'_>, password: String) -> Result<()> {
-    let core = s.core.clone();
-    let pw = Zeroizing::new(password);
-    tokio::task::spawn_blocking(move || core.vault_unlock(&pw)).await.map_err(|e| Error::Other(e.to_string()))?
+pub async fn vault_create(s: S<'_>) -> Result<()> {
+    let profile = profile_name(&s);
+    s.core.vault_create_prompt(profile).await
+}
+
+#[tauri::command]
+pub async fn vault_unlock(s: S<'_>) -> Result<()> {
+    let profile = profile_name(&s);
+    s.core.vault_unlock_prompt(profile).await
 }
 
 #[tauri::command]
@@ -69,27 +79,23 @@ pub async fn vault_lock(s: S<'_>) -> Result<()> {
 
 // ------------------------------------------------------------------ recovery & profiles
 
-/// Returns the new recovery key, once. The master password is checked first.
+/// Makes (or replaces) the recovery key and shows it once in the prompt window (after the
+/// master password, except during setup). True when the user confirmed saving it.
 #[tauri::command]
-pub async fn vault_recovery_create(s: S<'_>, password: String) -> Result<String> {
-    let core = s.core().clone();
-    let pw = Zeroizing::new(password);
-    let key = tokio::task::spawn_blocking(move || core.vault_recovery_create(&pw)).await.map_err(|e| Error::Other(e.to_string()))??;
-    Ok(key.to_string())
+pub async fn vault_recovery_create(s: S<'_>) -> Result<bool> {
+    s.core.vault_recovery_create_prompt().await
 }
 
 #[tauri::command]
-pub async fn vault_recovery_remove(s: S<'_>, password: String) -> Result<()> {
-    let core = s.core().clone();
-    let pw = Zeroizing::new(password);
-    tokio::task::spawn_blocking(move || core.vault_recovery_remove(&pw)).await.map_err(|e| Error::Other(e.to_string()))?
+pub async fn vault_recovery_remove(s: S<'_>) -> Result<()> {
+    s.core.vault_recovery_remove_prompt().await
 }
 
+/// Forgot the password: recovery key and new password in the prompt window.
 #[tauri::command]
-pub async fn vault_recover(s: S<'_>, recovery_key: String, new_password: String) -> Result<()> {
-    let core = s.core.clone();
-    let (k, n) = (Zeroizing::new(recovery_key), Zeroizing::new(new_password));
-    tokio::task::spawn_blocking(move || core.vault_recover(&k, &n)).await.map_err(|e| Error::Other(e.to_string()))?
+pub async fn vault_recover(s: S<'_>) -> Result<()> {
+    let profile = profile_name(&s);
+    s.core.vault_recover_prompt(profile).await
 }
 
 /// Forgot the password and has no recovery key: the locked vault moves, untouched, into a
@@ -154,6 +160,8 @@ pub async fn profile_switch(app: tauri::AppHandle, s: S<'_>, id: String) -> Resu
     let base = s.base.clone();
     blocking(move || wm_core::profiles::set_active(&base, &id)).await?;
     let _ = tokio::time::timeout(std::time::Duration::from_secs(3), s.core.close_everything()).await;
+    #[cfg(debug_assertions)]
+    crate::smoke::restart_in_place();
     app.request_restart();
     Ok(())
 }
@@ -184,10 +192,8 @@ fn local_date() -> String {
 }
 
 #[tauri::command]
-pub async fn vault_change_password(s: S<'_>, old: String, new: String) -> Result<()> {
-    let core = s.core().clone();
-    let (o, n) = (Zeroizing::new(old), Zeroizing::new(new));
-    tokio::task::spawn_blocking(move || core.vault_change_password(&o, &n)).await.map_err(|e| Error::Other(e.to_string()))?
+pub async fn vault_change_password(s: S<'_>) -> Result<()> {
+    s.core.vault_change_password_prompt().await
 }
 
 #[tauri::command]
@@ -422,6 +428,12 @@ pub fn key_public(s: S<'_>, id: String) -> Result<String> {
 #[tauri::command]
 pub async fn key_export(s: S<'_>, id: String, path: String, format: String) -> Result<()> {
     let core = s.core().clone();
+    // Private key material leaves the vault: the master password first, in the prompt
+    // window, so a script in the main window can't do this on its own.
+    if format != "public" {
+        let name = core.read(|d| d.keys.iter().find(|k| k.id == id).map(|k| k.name.clone()))?.ok_or_else(|| Error::NotFound("Key".into()))?;
+        core.confirm_master_password(&format!("Save the private key “{name}” to a file.")).await?;
+    }
     blocking(move || ops::key_export(&core, &id, &path, &format)).await
 }
 
@@ -487,26 +499,98 @@ pub async fn connection_test(s: S<'_>, host: Host) -> Result<ConnectionDetails> 
     ops::connection_test(&core, host).await
 }
 
-#[tauri::command]
-pub fn prompt_host_key_respond(s: S<'_>, prompt_id: String, decision: HostKeyDecision) -> Result<()> {
-    s.core.prompts.respond_host_key(&prompt_id, decision)
+// ------------------------------------------------------------------ prompts
+//
+// Secrets and trust decisions are answered in the prompt window opened for that prompt.
+// capabilities/prompt.json grants these commands to "prompt-*" windows only, and each one
+// also checks that the caller is the window of that very prompt id, so one prompt window
+// can't read or answer another's prompt.
+
+/// Refuses callers other than the window opened for `prompt_id`. Time spent in a prompt
+/// window is the user's activity too, so it counts for auto-lock.
+fn require_prompt_window(webview: &tauri::Webview, s: &App, prompt_id: &str) -> Result<()> {
+    if webview.label() != crate::prompt_label(prompt_id) {
+        return Err(Error::Invalid("This window can't answer that prompt".into()));
+    }
+    s.core.touch();
+    Ok(())
 }
 
+/// What the prompt window shows (its secret too, for a shown secret).
 #[tauri::command]
-pub fn prompt_choice_respond(s: S<'_>, prompt_id: String, choice: String) -> Result<()> {
-    s.core.prompts.respond_choice(&prompt_id, &choice)
+pub fn prompt_get(webview: tauri::Webview, s: S<'_>, prompt_id: String) -> Result<wm_core::prompts::PromptView> {
+    require_prompt_window(&webview, &s, &prompt_id)?;
+    s.core.prompts.view(&prompt_id).ok_or_else(|| Error::NotFound("prompt".into()))
 }
 
-/// Only the dedicated prompt window may call these two (see capabilities).
+/// Answers an authentication, vault or text prompt (`answers: null` cancels it).
 #[tauri::command]
-pub fn auth_prompt_get(s: S<'_>, prompt_id: String) -> Result<wm_core::prompts::AuthPrompt> {
-    s.core.prompts.auth_prompt(&prompt_id).ok_or_else(|| Error::NotFound("prompt".into()))
-}
-
-#[tauri::command]
-pub fn auth_prompt_respond(s: S<'_>, prompt_id: String, answers: Option<Vec<String>>, remember: bool) -> Result<()> {
+pub fn auth_prompt_respond(webview: tauri::Webview, s: S<'_>, prompt_id: String, answers: Option<Vec<String>>, remember: bool) -> Result<()> {
+    require_prompt_window(&webview, &s, &prompt_id)?;
     let answer = answers.map(|a| AuthAnswer { answers: a.into_iter().map(Zeroizing::new).collect(), remember });
     s.core.prompts.respond_auth(&prompt_id, answer)
+}
+
+/// `confirm`: the host name as typed (Replace); `acknowledged`: "I compared the
+/// fingerprint" (a new key type). The core enforces both.
+#[tauri::command]
+pub fn prompt_host_key_respond(
+    webview: tauri::Webview,
+    s: S<'_>,
+    prompt_id: String,
+    decision: HostKeyDecision,
+    confirm: Option<String>,
+    acknowledged: Option<bool>,
+) -> Result<()> {
+    require_prompt_window(&webview, &s, &prompt_id)?;
+    s.core.prompts.respond_host_key(&prompt_id, decision, confirm.as_deref(), acknowledged.unwrap_or(false))
+}
+
+/// The main window answers ordinary choices; a secure choice only its prompt window.
+#[tauri::command]
+pub fn prompt_choice_respond(webview: tauri::Webview, s: S<'_>, prompt_id: String, choice: String) -> Result<()> {
+    if webview.label() == "main" {
+        s.core.touch();
+        return s.core.prompts.respond_choice_in(&prompt_id, &choice, false);
+    }
+    require_prompt_window(&webview, &s, &prompt_id)?;
+    s.core.prompts.respond_choice_in(&prompt_id, &choice, true)
+}
+
+/// Closes a shown secret: `acknowledged` when the user pressed Done.
+#[tauri::command]
+pub fn prompt_secret_respond(webview: tauri::Webview, s: S<'_>, prompt_id: String, acknowledged: bool) -> Result<()> {
+    require_prompt_window(&webview, &s, &prompt_id)?;
+    s.core.prompts.respond_secret(&prompt_id, acknowledged)
+}
+
+/// "Forgot your password?" in the unlock window: the unlock ends with the error kind
+/// `forgotPassword`, and the lock screen offers the recovery key or starting over.
+#[tauri::command]
+pub fn prompt_forgot_password(webview: tauri::Webview, s: S<'_>, prompt_id: String) -> Result<()> {
+    require_prompt_window(&webview, &s, &prompt_id)?;
+    s.core.prompts.forgot_password(&prompt_id)
+}
+
+/// Copies the shown secret with the native clipboard, marked as a password and cleared
+/// after Settings → Security → "Clear copied passwords".
+#[tauri::command]
+pub async fn prompt_copy_secret(app: tauri::AppHandle, webview: tauri::Webview, s: S<'_>, prompt_id: String) -> Result<()> {
+    require_prompt_window(&webview, &s, &prompt_id)?;
+    let secret = s.core.prompts.secret(&prompt_id).ok_or_else(|| Error::NotFound("prompt".into()))?;
+    crate::clipboard::copy_secret(&app, secret, s.core.settings().security.clear_clipboard_seconds).await
+}
+
+/// Brings a prompt's window forward (from the main window's "Show" buttons), opening it
+/// again if it is gone while its question is still open. False when the question is no
+/// longer open: the caller starts over.
+#[tauri::command]
+pub fn prompt_focus(app: tauri::AppHandle, s: S<'_>, prompt_id: String) -> bool {
+    if !s.core.prompts.is_open(&prompt_id) {
+        return false;
+    }
+    crate::show_prompt_window(&app, &prompt_id);
+    true
 }
 
 // ------------------------------------------------------------------ terminals
@@ -541,9 +625,18 @@ pub async fn terminal_open_local(
 /// Kept synchronous on purpose: sync commands run one after another on the main thread,
 /// so keystrokes, pastes and resizes reach the terminal in the order they were sent
 /// (async commands may overtake each other). They only queue the bytes.
+///
+/// `user` is false for what the terminal answers a program by itself (cursor reports and
+/// the like): a program asking every few seconds must not keep auto-lock away.
 #[tauri::command]
-pub fn terminal_write(s: S<'_>, id: String, data: String) -> Result<()> {
-    s.core().terminals.write(&id, data.into_bytes())
+pub fn terminal_write(s: S<'_>, id: String, data: String, user: Option<bool>) -> Result<()> {
+    if user.unwrap_or(true) {
+        s.core.touch();
+        s.core.terminals.write(&id, data.into_bytes())
+    } else {
+        // The terminal answering the program: never held back, never counted as activity.
+        s.core.terminals.reply(&id, data.into_bytes())
+    }
 }
 
 /// Pasted text goes through the core: control characters are stripped so the paste
@@ -552,7 +645,8 @@ pub fn terminal_write(s: S<'_>, id: String, data: String) -> Result<()> {
 pub fn terminal_paste(s: S<'_>, id: String, text: String, bracketed: bool) -> Result<()> {
     let clean = wm_core::sanitize::sanitize_paste(&text);
     let data = if bracketed { format!("\x1b[200~{clean}\x1b[201~") } else { clean.replace("\r\n", "\r").replace('\n', "\r") };
-    s.core().terminals.write(&id, data.into_bytes())
+    s.core.touch();
+    s.core.terminals.write(&id, data.into_bytes())
 }
 
 /// Synchronous, see `terminal_write`.
@@ -704,13 +798,20 @@ pub async fn sftp_search(s: S<'_>, host_id: String, dir: String, pattern: String
     ops::search(&core, &host_id, &dir, &pattern).await
 }
 
+/// Opens a server file with the desktop's default app, only when the core's check
+/// allows its type (`refused` says why not; the UI then offers a download).
 #[tauri::command]
-pub async fn sftp_open_local(app: tauri::AppHandle, s: S<'_>, host_id: String, path: String) -> Result<String> {
+pub async fn sftp_open_local(app: tauri::AppHandle, s: S<'_>, host_id: String, path: String) -> Result<ops::OpenLocal> {
     use tauri_plugin_opener::OpenerExt;
     let core = s.core().clone();
-    let local = ops::edit_locally(&core, &host_id, &path).await?;
-    app.opener().open_path(local.clone(), None::<&str>).map_err(|e| Error::Other(format!("no app could open it: {e}")))?;
-    Ok(local)
+    let res = ops::edit_locally(&core, &host_id, &path).await?;
+    if let Some(local) = &res.path
+        && let Err(e) = app.opener().open_path(local, None::<&str>)
+    {
+        ops::discard_open_copy(&core, local);
+        return Err(Error::Other(format!("no app could open it: {e}")));
+    }
+    Ok(res)
 }
 
 #[tauri::command]
@@ -754,21 +855,19 @@ pub async fn local_write_text(path: String, content: String) -> Result<()> {
     blocking(move || ops::local_write_text(&path, &content)).await
 }
 
-/// Development smoke test hook. Inert unless WATERMELON_SMOKE=1 is set in the
-/// environment; then it prints `line` and returns the smoke test's settings.
+/// Development smoke test hook (src/lib/smoke.ts). Debug builds with WATERMELON_SMOKE=1
+/// print `line`, queue `answers` for the next prompt and return the smoke test's
+/// settings (see smoke.rs). Release builds don't contain the smoke test: this is always
+/// None there (the command stays so the UI's start-up check works the same).
 #[tauri::command]
-pub fn dev_smoke(line: Option<String>) -> Option<BTreeMap<String, String>> {
-    if std::env::var("WATERMELON_SMOKE").as_deref() != Ok("1") {
-        return None;
+pub fn dev_smoke(line: Option<String>, answers: Option<Vec<String>>) -> Option<BTreeMap<String, String>> {
+    #[cfg(debug_assertions)]
+    return crate::smoke::command(line, answers);
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = (line, answers);
+        None
     }
-    if let Some(l) = line {
-        eprintln!("[smoke] {l}");
-    }
-    let mut cfg = BTreeMap::new();
-    for (k, env) in [("key", "WATERMELON_SMOKE_KEY"), ("port", "WATERMELON_SMOKE_PORT"), ("user", "USER")] {
-        cfg.insert(k.to_string(), std::env::var(env).unwrap_or_default());
-    }
-    Some(cfg)
 }
 
 // ------------------------------------------------------------------ transfers
@@ -929,23 +1028,42 @@ pub async fn sync_now(s: S<'_>) -> Result<wm_core::sync::MergeReport> {
     tokio::task::spawn_blocking(move || ops::sync_now(&core)).await.map_err(|e| Error::Other(e.to_string()))?
 }
 
+/// Adds a device: the code and the confirmation happen in the secure window, so nothing
+/// secret comes back here. Resolves when the device was added (or with Cancelled).
 #[tauri::command]
-pub async fn sync_pairing(s: S<'_>) -> Result<ops::Pairing> {
+pub async fn sync_pair(s: S<'_>) -> Result<ops::PairResult> {
     let core = s.core().clone();
-    blocking(move || ops::sync_pairing(&core)).await
+    ops::sync_pair(&core).await
 }
 
+/// Joins the sync in `folder`; the code is typed in the secure window.
 #[tauri::command]
-pub async fn sync_join(s: S<'_>, code: String, folder: String) -> Result<wm_core::sync::MergeReport> {
+pub async fn sync_join(s: S<'_>, folder: String) -> Result<wm_core::sync::MergeReport> {
     let core = s.core().clone();
-    tokio::task::spawn_blocking(move || ops::sync_join(&core, &code, &folder)).await.map_err(|e| Error::Other(e.to_string()))?
+    ops::sync_join(&core, &folder).await
 }
 
-/// The other devices must be paired again afterwards (a notice explains it).
+/// Deletes this device's encrypted file from the sync folder.
 #[tauri::command]
-pub async fn device_revoke(s: S<'_>, id: String) -> Result<()> {
+pub async fn sync_remove_snapshot(s: S<'_>) -> Result<bool> {
     let core = s.core().clone();
-    blocking(move || ops::device_revoke(&core, &id)).await
+    blocking(move || ops::sync_remove_snapshot(&core)).await
+}
+
+/// Leaves the sync: this device's files are deleted from the folder and its membership is
+/// forgotten (what was synced stays).
+#[tauri::command]
+pub async fn sync_leave(s: S<'_>) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || ops::sync_leave(&core)).await
+}
+
+/// The other devices switch to the new key by themselves (a notice explains it).
+/// `include_added` (default true) also revokes the devices this one added.
+#[tauri::command]
+pub async fn device_revoke(s: S<'_>, id: String, include_added: Option<bool>) -> Result<()> {
+    let core = s.core().clone();
+    blocking(move || ops::device_revoke(&core, &id, include_added.unwrap_or(true))).await
 }
 
 #[tauri::command]
@@ -969,7 +1087,7 @@ pub async fn import_apply(s: S<'_>, selection: ops::ImportSelection) -> Result<o
 }
 
 #[tauri::command]
-pub async fn hosts_import_file(s: S<'_>, path: String) -> Result<usize> {
+pub async fn hosts_import_file(s: S<'_>, path: String) -> Result<ops::ImportReport> {
     let core = s.core().clone();
     blocking(move || ops::import_hosts_file(&core, &path)).await
 }

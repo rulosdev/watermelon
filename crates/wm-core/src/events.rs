@@ -4,7 +4,7 @@
 use serde::Serialize;
 
 use crate::model::Id;
-use crate::prompts::{AuthPrompt, ChoicePrompt, HostKeyPrompt};
+use crate::prompts::{AuthPrompt, ChoicePrompt, HostKeyPrompt, PromptNotice};
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -84,6 +84,9 @@ pub enum Event {
     HostKeyPrompt(HostKeyPrompt),
     AuthPrompt(AuthPrompt),
     ChoicePrompt(ChoicePrompt),
+    /// A vault question, a text entry or a secret, open in the secure prompt window
+    /// (asked again with the same id after a wrong answer).
+    SecurePrompt(PromptNotice),
     PromptClosed { prompt_id: String },
     Transfer(TransferInfo),
     Tunnel(TunnelStatus),

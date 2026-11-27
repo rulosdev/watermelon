@@ -58,7 +58,6 @@ const db = {
   vaultExists: true,
   history: {} as Record<string, string[]>,
   trash: {} as Record<string, T.Host[]>,
-  password: '',
   recoveryKey: '' as string,
   recoveryAt: null as number | null,
   profiles: [
@@ -96,9 +95,9 @@ const db = {
     { host: '192.168.1.40', port: 22, algorithm: 'ecdsa-sha2-nistp256', fingerprint: 'SHA256:pX9aK3dN7wQe2LrT5yUv8bHn1mZc4sFg6jDk0oPiRtE', publicKey: 'AAAA', addedAt: now - 86400000 * 20, source: 'known_hosts' },
   ] as T.KnownHost[],
   devices: [
-    { id: 'dev-this', name: 'workstation', platform: 'linux', appVersion: '0.1.0', lastSeen: now, revoked: false },
-    { id: 'dev-win', name: 'Desktop', platform: 'windows', appVersion: '0.1.0', lastSeen: now - 120000, revoked: false },
-    { id: 'dev-old', name: 'Old laptop', platform: 'macos', appVersion: '0.0.9', lastSeen: now - 86400000 * 41, revoked: false },
+    { id: 'dev-this', name: 'workstation', platform: 'linux', appVersion: '0.1.0', lastSeen: now, revoked: false, fingerprint: 'K7QD-4ZMX-8RTA', addedBy: null, epoch: 3 },
+    { id: 'dev-win', name: 'Desktop', platform: 'windows', appVersion: '0.1.0', lastSeen: now - 120000, revoked: false, fingerprint: 'P2WN-6HCE-0YBG', addedBy: 'dev-this', epoch: 3 },
+    { id: 'dev-old', name: 'Old laptop', platform: 'macos', appVersion: '0.0.9', lastSeen: now - 86400000 * 41, revoked: false, fingerprint: 'M5JX-T1QV-9DKS', addedBy: 'dev-win', epoch: 2 },
   ] as T.DeviceInfo[],
 };
 
@@ -106,8 +105,8 @@ function defaultSettings(): T.Settings {
   return {
     accent: '#C41E3A', appearance: 'dark', motion: 'system', language: 'en',
     terminal: { fontFamily: 'JetBrains Mono, Cascadia Code, Fira Code, DejaVu Sans Mono, monospace', fontSize: 13, lineHeight: 1.25, cursorStyle: 'block', cursorBlink: true, scrollback: 10000, copyOnSelect: false, theme: 'watermelon', bell: 'visual', ligatures: false, renderer: 'auto' },
-    security: { autoLockMinutes: 15, lockOnSleep: true, pasteWarning: 'always', osc52Write: 'ask', linkOpen: 'ask', pqKexFirst: true, legacyAlgorithms: false, agentForwardingDefault: false, checkUpdates: false, crashReports: 'ask', clearClipboardSeconds: 30 },
-    transfers: { parallelFiles: 4, verifyChecksum: false, conflictDefault: 'ask', bandwidthLimitKbps: 0, keepAwake: true, exclude: ['.git', 'node_modules'] },
+    security: { autoLockMinutes: 15, lockOnSleep: true, lockOnScreenLock: true, pasteWarning: 'always', osc52Write: 'ask', linkOpen: 'ask', pqKexFirst: true, legacyAlgorithms: false, agentForwardingDefault: false, checkUpdates: false, crashReports: 'ask', clearClipboardSeconds: 30 },
+    transfers: { parallelFiles: 4, verifyChecksum: false, conflictDefault: 'ask', bandwidthLimitKbps: 0, keepAwake: true, exclude: ['.git', 'node_modules'], keepExec: false },
     notifications: { transferDone: true, disconnect: true, agentInput: true, agentDone: true, commandDone: false },
     sync: { enabled: true, backend: 'folder', folderPath: '/home/you/Syncthing/watermelon', what: { hosts: true, identities: true, keys: ['k-work'], snippets: true, settings: true, history: false }, lastSync: now - 120000 },
     keybindings: {},
@@ -215,6 +214,8 @@ function termInput(sid: string, data: string) {
 // ------------------------------------------------------------------ dispatcher
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const manualUnlock = typeof location !== 'undefined' && new URLSearchParams(location.search).get('mockUnlock') === 'manual';
+let manualUnlockSeen = false;
 
 function locked() {
   if (!db.unlocked) throw { kind: 'locked', message: 'The vault is locked' };
@@ -225,28 +226,26 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
   const r = (v: unknown) => v as R;
   switch (cmd) {
     case 'app_state':
-      return r({ version: '0.1.0', platform: 'linux', vaultExists: db.vaultExists, unlocked: db.unlocked, deviceName: 'workstation', dataDir: '~/.local/share/watermelon', recoveryKeyCreatedAt: db.recoveryAt });
+      return r({ version: '0.1.0', platform: 'linux', vaultExists: db.vaultExists, unlocked: db.unlocked, deviceName: 'workstation', dataDir: '~/.local/share/watermelon', recoveryKeyCreatedAt: db.recoveryAt, recoveryLegacy: false });
+    // The desktop app asks for these secrets in its secure prompt window. The browser
+    // preview has none, so it answers them itself, as if the user typed the right thing.
     case 'vault_recovery_create': {
       await delay(500);
-      if (db.password && a.password !== db.password) throw { kind: 'wrongPassword', message: 'Wrong master password' };
       const A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
       const raw = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => A[b & 31]).join('');
       db.recoveryKey = raw;
       db.recoveryAt = Date.now();
-      return r(raw.match(/.{4}/g)!.join('-'));
+      console.info('[mock] recovery key shown in the prompt window:', raw.match(/.{4}/g)!.join('-'));
+      return r(true);
     }
     case 'vault_recovery_remove':
-      if (db.password && a.password !== db.password) throw { kind: 'wrongPassword', message: 'Wrong master password' };
+      await delay(300);
       db.recoveryKey = '';
       db.recoveryAt = null;
       return r(undefined);
     case 'vault_recover': {
       await delay(600);
-      const norm = String(a.recoveryKey).toUpperCase().replace(/[\s_-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
       if (!db.recoveryKey) throw { kind: 'invalid', message: 'This vault has no recovery key' };
-      if (norm !== db.recoveryKey) throw { kind: 'invalid', message: "That recovery key doesn't open this vault" };
-      if (String(a.newPassword).length < 8) throw { kind: 'invalid', message: 'The master password needs at least 8 characters' };
-      db.password = a.newPassword;
       db.unlocked = true;
       return r(undefined);
     }
@@ -288,14 +287,18 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
       setTimeout(() => location.reload(), 150);
       return r(undefined);
     case 'vault_create':
-      if (String(a.password).length < 8) throw { kind: 'invalid', message: 'The master password needs at least 8 characters' };
-      db.password = a.password;
+      await delay(400);
       db.vaultExists = true;
       db.unlocked = true;
       return r(undefined);
     case 'vault_unlock':
       await delay(400);
-      if (a.password === 'wrong' || (db.password && a.password !== db.password)) throw { kind: 'wrongPassword', message: 'Wrong master password' };
+      // ?mockUnlock=manual: the first unlock window (the one the lock screen opens by
+      // itself) is "closed", so the lock screen can be looked at; Unlock then works.
+      if (manualUnlock && !manualUnlockSeen) {
+        manualUnlockSeen = true;
+        throw { kind: 'cancelled', message: 'Cancelled' };
+      }
       db.unlocked = true;
       return r(undefined);
     case 'vault_lock':
@@ -505,9 +508,10 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
     case 'connections_list':
       return r([...terms.values()].length ? [{ hostId: 'h-api1', serverVersion: '', kex: 'mlkem768x25519-sha256', cipher: 'chacha20-poly1305@openssh.com', mac: 'hmac-sha2-512-etm', hostKeyAlgorithm: 'ssh-ed25519', hostKeyFingerprint: 'SHA256:7Hq2', user: 'deploy', latencyMs: 18, connectedAt: Date.now(), via: [] }] : []);
     case 'connection_close':
-    case 'prompt_host_key_respond':
     case 'prompt_choice_respond':
       return r(undefined);
+    case 'prompt_focus':
+      return r(true);
     case 'terminal_open': {
       const h = db.library.hosts.find((x) => x.id === a.hostId);
       emit({ type: 'connectionState', hostId: a.hostId, state: 'connecting', message: null });
@@ -561,8 +565,14 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
       return r(['/srv/api/logs/app.log', '/srv/api/logs/app.log.1']);
     case 'sftp_compress':
       return r(`${a.paths[0]}.tar.gz`);
-    case 'sftp_open_local':
-      return r('/tmp/watermelon/open/abc/' + String(a.path).split('/').pop());
+    case 'sftp_open_local': {
+      // like the core: programs and scripts are refused, documents and media open
+      const name = String(a.path).split('/').pop() ?? '';
+      if (/\.(exe|msi|jar|sh|desktop|bat|py|appimage)$/i.test(name) || !name.includes('.')) {
+        return r({ path: null, mime: 'application/x-msdownload', refused: 'application/x-msdownload files can run code, so they never open in another app.' });
+      }
+      return r({ path: '/tmp/watermelon/open/abc/' + name, mime: 'application/pdf', refused: null });
+    }
     case 'sftp_mkdir':
     case 'sftp_create_file':
     case 'sftp_rename':
@@ -695,29 +705,42 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
     case 'project_forget':
       return r(undefined);
     case 'sync_status':
-      return r({ settings: structuredClone(db.settings!.sync), devices: structuredClone(db.devices), thisDevice: 'dev-this', hasKey: true });
-    case 'sync_configure':
-      db.settings!.sync.enabled = a.enabled;
-      if (a.folder) db.settings!.sync.folderPath = a.folder;
-      if (a.what) db.settings!.sync.what = a.what;
-      return r({ settings: structuredClone(db.settings!.sync), devices: structuredClone(db.devices), thisDevice: 'dev-this', hasKey: true });
-    case 'sync_now':
-    case 'sync_join':
-      await delay(600);
-      return r({ added: 2, updated: 1, deleted: 0, devices: db.devices });
-    case 'sync_pairing': {
-      let qr = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 23 23"><rect x="-1" y="-1" width="23" height="23" fill="#fff"/>';
-      let s = 7;
-      for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) {
-        s = (s * 9301 + 49297) % 233280;
-        const f = (x < 7 && y < 7) || (x > 13 && y < 7) || (x < 7 && y > 13);
-        if (f ? (x % 6 === 0 || y % 6 === 0 || (x % 7 > 1 && x % 7 < 5 && y % 7 > 1 && y % 7 < 5)) : s / 233280 > 0.5) qr += `<rect x="${x}" y="${y}" width="1" height="1" fill="#111"/>`;
+    case 'sync_configure': {
+      if (cmd === 'sync_configure') {
+        db.settings!.sync.enabled = a.enabled;
+        if (a.folder) db.settings!.sync.folderPath = a.folder;
+        if (a.what) db.settings!.sync.what = a.what;
       }
-      return r({ code: 'WM1-7KQ4-ZP2M-X9TA-8C3D-RF6W', confirmation: '482 · 913', qrSvg: qr + '</svg>' });
+      return r({ settings: structuredClone(db.settings!.sync), devices: structuredClone(db.devices), thisDevice: 'dev-this', hasKey: true, removed: false, removedBy: null, fingerprint: 'K7QD-4ZMX-8RTA', epoch: 3, waiting: false });
     }
-    case 'device_revoke':
-      db.devices = db.devices.map((d) => (d.id === a.id ? { ...d, revoked: true } : d));
+    case 'sync_now':
+      await delay(600);
+      return r({ added: 2, updated: 1, deleted: 0, changed: true, devices: db.devices });
+    // The code and the confirmation live in the secure window, which mock mode doesn't
+    // have: these answer as if the user went through them.
+    case 'sync_join':
+      await delay(1500);
+      db.settings!.sync.enabled = true;
+      db.settings!.sync.folderPath = a.folder;
+      return r({ added: 2, updated: 1, deleted: 0, changed: true, devices: db.devices });
+    case 'sync_pair':
+      await delay(1500);
+      return r({ name: 'Pixel 9' });
+    case 'sync_remove_snapshot':
+      return r(true);
+    case 'sync_leave':
+      db.settings!.sync.enabled = false;
       return r(undefined);
+    case 'device_revoke': {
+      // The device, and (by default) the ones it added, and so on.
+      const gone = new Set<string>([a.id]);
+      for (let grew = true; grew && a.includeAdded !== false; ) {
+        grew = false;
+        for (const d of db.devices) if (d.addedBy && gone.has(d.addedBy) && !gone.has(d.id) && d.id !== 'dev-this') { gone.add(d.id); grew = true; }
+      }
+      db.devices = db.devices.map((d) => (gone.has(d.id) ? { ...d, revoked: true } : d));
+      return r(undefined);
+    }
     case 'device_rename':
       return r(undefined);
     case 'import_scan':
@@ -730,21 +753,21 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
           { source: 'putty', path: null, found: false, count: 0, detail: 'Not found on this system' },
           { source: 'filezilla', path: null, found: false, count: 0, detail: 'Not found on this system' },
         ],
-        sshConfigHosts: ['web-1', 'web-2', 'db', 'bastion', 'nas'].map((alias, i) => ({ alias, hostname: `10.0.0.${10 + i}`, user: 'deploy', port: 22, identityFiles: ['~/.ssh/id_ed25519'], proxyJump: alias === 'db' ? ['bastion'] : [], localForwards: [], remoteForwards: [], dynamicForwards: [], forwardAgent: null, unsupported: [] })),
+        sshConfigHosts: ['web-1', 'web-2', 'db', 'bastion', 'nas'].map((alias, i) => ({ alias, hostname: `10.0.0.${10 + i}`, user: 'deploy', port: 22, identityFiles: ['~/.ssh/id_ed25519'], proxyJump: alias === 'db' ? ['bastion'] : [], localForwards: [], remoteForwards: [], dynamicForwards: [], forwardAgent: null, identitiesOnly: null, proxyCommand: false, proxyInMatch: false, unsupported: [] })),
         keys: [{ path: '/home/you/.ssh/id_ed25519', algorithm: 'ssh-ed25519', fingerprint: 'SHA256:abc', comment: 'you@laptop', encrypted: false, publicKey: null }],
         unsupportedOptions: ['Match host *.internal'],
       });
     case 'import_apply':
       await delay(500);
-      return r({ hostsAdded: (a.selection.sshConfigAliases ?? []).length, keysAdded: (a.selection.keyPaths ?? []).length, knownHostsAdded: a.selection.knownHosts ? 31 : 0, skipped: [] });
+      return r({ hostsAdded: (a.selection.sshConfigAliases ?? []).length, keysAdded: (a.selection.keyPaths ?? []).length, knownHostsAdded: a.selection.knownHosts ? 31 : 0, skipped: [], notes: [] });
     case 'hosts_import_file':
-      return r(3);
+      return r({ hostsAdded: 3, keysAdded: 0, knownHostsAdded: 0, skipped: [], notes: [] });
     case 'hosts_export_file':
       return r(db.library.hosts.length);
     case 'backup_export':
       return r(undefined);
     case 'backup_import':
-      return r({ hostsAdded: 2, keysAdded: 1, knownHostsAdded: 4, skipped: [] });
+      return r({ hostsAdded: 2, keysAdded: 1, knownHostsAdded: 4, skipped: [], notes: [] });
     default:
       console.warn('[mock] unhandled command', cmd, a);
       return r(undefined);
@@ -753,8 +776,12 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
 
 /** Test helpers for the browser preview. */
 export const mockDemo = {
+  /** The main window only shows "answer in the Watermelon window"; the prompt itself is
+   *  previewed at /prompt.html#demo=hostKeyChanged (see prompt.ts). Closed after a while. */
   hostKeyPrompt(kind: 'new' | 'newType' | 'changed' = 'changed') {
-    emit({ type: 'hostKeyPrompt', promptId: id(), hostId: 'h-api1', host: '10.0.4.11', port: 22, algorithm: kind === 'changed' ? 'ecdsa-sha2-nistp256' : 'ssh-ed25519', fingerprint: 'SHA256:pX9aK3dN7wQe2LrT5yUv8bHn1mZc4sFg6jDk0oPiRtE', randomart: keys[0].randomart, kind, known: kind === 'newType' ? [{ algorithm: 'ecdsa-sha2-nistp256', fingerprint: 'SHA256:7Hq2LmZ0c9VbTnR3wXyA5kPfE8sDg1uJo4iQ6hWtYcM' }] : undefined, savedAlgorithm: kind === 'changed' ? 'ssh-ed25519' : null, savedFingerprint: kind === 'changed' ? 'SHA256:7Hq2LmZ0c9VbTnR3wXyA5kPfE8sDg1uJo4iQ6hWtYcM' : null, savedAt: kind === 'changed' ? now - 86400000 * 260 : null });
+    const promptId = id();
+    setTimeout(() => emit({ type: 'promptClosed', promptId }), 6000);
+    emit({ type: 'hostKeyPrompt', promptId, hostId: 'h-api1', host: '10.0.4.11', port: 22, algorithm: kind === 'changed' ? 'ecdsa-sha2-nistp256' : 'ssh-ed25519', fingerprint: 'SHA256:pX9aK3dN7wQe2LrT5yUv8bHn1mZc4sFg6jDk0oPiRtE', randomart: keys[0].randomart, kind, known: kind === 'newType' ? [{ algorithm: 'ecdsa-sha2-nistp256', fingerprint: 'SHA256:7Hq2LmZ0c9VbTnR3wXyA5kPfE8sDg1uJo4iQ6hWtYcM' }] : undefined, savedAlgorithm: kind === 'changed' ? 'ssh-ed25519' : null, savedFingerprint: kind === 'changed' ? 'SHA256:7Hq2LmZ0c9VbTnR3wXyA5kPfE8sDg1uJo4iQ6hWtYcM' : null, savedAt: kind === 'changed' ? now - 86400000 * 260 : null });
   },
   choicePrompt() {
     emit({ type: 'choicePrompt', promptId: id(), title: '3 items already exist', message: 'Including /srv/api/docker-compose.yml. Choose what happens to all of them.', choices: [{ id: 'cancel', label: 'Cancel transfer', primary: false, danger: false }, { id: 'skip', label: 'Skip existing', primary: false, danger: false }, { id: 'overwrite', label: 'Replace all', primary: true, danger: true }], defaultChoice: 'cancel' });

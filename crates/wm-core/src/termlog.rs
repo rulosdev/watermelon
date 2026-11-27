@@ -38,21 +38,7 @@ impl LogTap {
         if path.trim().is_empty() {
             return Err(Error::Invalid("Choose a file for the log".into()));
         }
-        let p = Path::new(path);
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let file = opts.open(p)?;
-        // An existing file keeps its old mode when truncated.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        }
+        let file = open_log_file(Path::new(path))?;
         let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(QUEUE);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let dropped = Arc::new(AtomicU64::new(0));
@@ -107,6 +93,60 @@ impl LogTap {
             self.dropped.fetch_add(c.len() as u64, Ordering::Relaxed);
         }
     }
+}
+
+/// Opens the log file for writing: owner-only, emptied. Only a regular file of the user's
+/// own is written. A symlink there (to someone else's file, or to one of ours elsewhere)
+/// is refused, and so are FIFOs and devices, which could block the writer or reach
+/// hardware. The checks are made on the opened file itself (O_NOFOLLOW, then fstat), so
+/// the path can't be swapped in between, and the file is truncated only after them.
+#[cfg(unix)]
+fn open_log_file(p: &Path) -> Result<std::fs::File> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+    use std::os::unix::io::AsRawFd;
+    let refused = || Error::Invalid("The log can only be written to a regular file of yours".into());
+    // A device or FIFO is never even opened: that alone can block or have effects.
+    let existed = match std::fs::symlink_metadata(p) {
+        Ok(m) if !m.file_type().is_file() => return Err(refused()),
+        Ok(_) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e.into()),
+    };
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY);
+    // A new file is created exclusively (O_EXCL), so it is surely the one made here and
+    // can be removed again if the checks below refuse it (FUSE or CIFS may give it
+    // another owner): a refusal leaves no empty file behind.
+    if !existed {
+        opts.create_new(true);
+    }
+    let file = opts.open(p).map_err(|e| if e.raw_os_error() == Some(libc::ELOOP) { refused() } else { e.into() })?;
+    let meta = file.metadata()?;
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    if !meta.file_type().is_file() || meta.uid() != unsafe { libc::geteuid() } {
+        drop(file);
+        if !existed {
+            let _ = std::fs::remove_file(p);
+        }
+        return Err(refused());
+    }
+    // SAFETY: fcntl on a descriptor `file` owns, only changing its status flags.
+    unsafe {
+        let fd = file.as_raw_fd();
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        if flags >= 0 {
+            libc::fcntl(fd, libc::F_SETFL, flags & !libc::O_NONBLOCK);
+        }
+    }
+    // an existing file keeps its old mode when truncated
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    file.set_len(0)?;
+    Ok(file)
+}
+
+#[cfg(not(unix))]
+fn open_log_file(p: &Path) -> Result<std::fs::File> {
+    Ok(std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(p)?)
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
@@ -264,5 +304,45 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         }
+    }
+
+    /// A new log is created exclusively and owner-only; an existing one of ours is reused.
+    /// (The removal of a refused new file needs a filesystem that hands it to another
+    /// owner, so it is exercised by hand on FUSE/CIFS, not here.)
+    #[cfg(unix)]
+    #[test]
+    fn new_logs_are_created_exclusively() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("new.log");
+        drop(open_log_file(&path).unwrap());
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::write(&path, "old").unwrap();
+        drop(open_log_file(&path).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "", "reused and emptied");
+        // nothing is left where opening fails
+        let missing = dir.path().join("no-such-folder/x.log");
+        assert!(open_log_file(&missing).is_err());
+        assert!(!missing.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn log_refuses_symlinks_fifos_and_devices() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("precious");
+        std::fs::write(&target, "keep me").unwrap();
+        let link = dir.path().join("link.log");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let fifo = dir.path().join("fifo.log");
+        let c = std::ffi::CString::new(fifo.display().to_string()).unwrap();
+        // SAFETY: mkfifo with a valid, NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        for p in [link.display().to_string(), fifo.display().to_string(), "/dev/null".to_string()] {
+            let r = LogTap::start(&p, true, |_, _| {});
+            assert!(matches!(r, Err(Error::Invalid(_))), "{p} was accepted");
+        }
+        // the symlink's target was neither truncated nor re-permissioned
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep me");
     }
 }

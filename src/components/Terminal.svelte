@@ -1,4 +1,6 @@
 <script lang="ts" module>
+  import { UNSAFE, shownName } from '../sections/parts/SftpFiles';
+
   // One audio context for every terminal's bell, made on the first beep.
   let audio: AudioContext | null = null;
   let lastBeep = 0;
@@ -29,6 +31,32 @@
 
   const PROMPT_END = /[$#%>❯➜»λ]\s*$/;
 
+  /** Every kind of line break: a bare CR is an Enter just like LF. */
+  const LINE_BREAKS = /\r\n|\r|\n/g;
+  /** C0/C1 controls and DEL. A file name with one (a line break above all) is never typed. */
+  const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+
+  /** Lines in a paste; a break at the very end doesn't start another one. */
+  function countLines(text: string): number {
+    const parts = text.split(LINE_BREAKS);
+    return parts.length - (parts.length > 1 && parts[parts.length - 1] === '' ? 1 : 0);
+  }
+
+  /** A paste as its confirmation shows it: each line break as ⏎ (a CR runs a command as
+   *  much as an LF does), and the characters that hide or reorder text (the shared list,
+   *  UNSAFE) escaped; tabs stay. */
+  function pastePreview(text: string): string {
+    return text
+      .split(LINE_BREAKS)
+      .map((line) => line.replace(UNSAFE, (c) => (c === '\t' ? c : shownName(c))))
+      .join('⏎\n');
+  }
+
+  /** Settings can come from another device: only a shape xterm knows reaches it. */
+  function cursorStyle(s: string | undefined): 'block' | 'bar' | 'underline' {
+    return s === 'bar' || s === 'underline' ? s : 'block';
+  }
+
   /** Focuses a dialog button right away (before the dialog picks its default). */
   function focusWhen(node: HTMLElement, on: boolean) {
     if (on) setTimeout(() => node.focus(), 0);
@@ -44,8 +72,9 @@
   import type { DragDropEvent } from '@tauri-apps/api/webview';
   import '@xterm/xterm/css/xterm.css';
   import { api, copyText, errorMessage, isTauri, notify, openUrl, pickFile, revealPath } from '../lib/api';
-  import { store, fmtDuration, type MenuItem, type Tab } from '../lib/state.svelte';
+  import { LOCAL_HOSTNAME, store, fmtDuration, type MenuItem, type Tab } from '../lib/state.svelte';
   import { actionFor, binding, pretty, terminalTakes } from '../lib/keys';
+  import type { Host } from '../lib/types';
 
   const TERMINAL_ACTIONS = new Set(['copy', 'paste', 'findInTerminal', 'zoomIn', 'zoomOut', 'zoomReset', 'historySearch']);
   import { anyModalOpen } from '../lib/modalStack';
@@ -53,7 +82,8 @@
   import Modal from './Modal.svelte';
   import TerminalHistory from './TerminalHistory.svelte';
   import { dropIn, fadeOut, liftOut } from '../lib/motion';
-  import { baseName, drag, joinPath, shellQuote, shownName } from '../sections/parts/SftpFiles';
+  import { WM_MIME, baseName, drag, joinPath, parsePayload, shellQuote } from '../sections/parts/SftpFiles';
+  import { safeColor } from '../sections/parts/HostsUtil';
 
   let {
     tab,
@@ -64,13 +94,17 @@
     production = false,
     owner = null,
     onclosepane = null,
+    bracketedTargets = null,
   }: {
     tab: Tab;
     active?: boolean;
-    /** Return true to take over the input (broadcast). */
+    /** Return true to take over the input (broadcast). Only what the user typed comes
+     *  here: the terminal's own replies (cursor reports, mouse, focus) stay in this pane. */
     oninput?: ((data: string) => boolean) | null;
     /** Return true to take over a paste (broadcast pastes into every pane). */
     onpaste?: ((text: string) => boolean) | null;
+    /** Broadcast: whether every pane a paste from here reaches has bracketed paste on. */
+    bracketedTargets?: (() => boolean) | null;
     oncwd?: ((path: string) => void) | null;
     production?: boolean;
     /** The app tab this terminal lives in when it isn't `tab` itself (split pane, broadcast grid). */
@@ -94,9 +128,17 @@
   let searchCase = $state(false);
   let searchInput: HTMLInputElement | undefined = $state();
   let bell = $state(false);
-  let pasteAsk = $state<{ text: string; lines: number } | null>(null);
-  let linkAsk = $state<string | null>(null);
+  /** `raw`: the shell has no bracketed paste, so each line runs as it arrives. */
+  let pasteAsk = $state<{ text: string; lines: number; raw: boolean } | null>(null);
+  let linkAsk = $state<{ href: string; host: string; userinfo: boolean } | null>(null);
   let clipAsk = $state<string | null>(null);
+  /** The clipboard dialog's Copy button waits a moment, so a click meant for something
+   *  else can't land on it as it appears. */
+  let clipArmed = $state(false);
+  let clipArmTimer: ReturnType<typeof setTimeout> | null = null;
+  /** OSC 52 requests of this session: recent ones (rate limit) and how many were refused. */
+  let clipTimes: number[] = [];
+  let clipRefusals = 0;
   let historyOpen = $state<{ query: string } | null>(null);
   let dropHint = $state<string | null>(null);
   let ro: ResizeObserver | null = null;
@@ -107,6 +149,11 @@
   let lastCwd = '';
   let osc7Seen = false;
   let scanMark: IMarker | null = null;
+  /** Highlighted lines (one marker each, holding that line's decorations), oldest first. */
+  let hlLines: { marker: IMarker; n: number }[] = [];
+  let hlCount = 0;
+  /** What the key just pressed sends: the next data event with exactly this is typing. */
+  let keyData: string | null = null;
   let disposed = false;
 
   // What is being typed at the prompt (command history). `typed` is only trusted while
@@ -128,6 +175,35 @@
   const termState = $derived(sid ? store.termState[sid] : undefined);
   const remote = $derived(tab.kind === 'terminal' && !!tab.hostId);
   const hostLabel = $derived(store.hostById(tab.hostId)?.label ?? (tab.kind === 'local' ? 'this computer' : 'the server'));
+  /** The hosts this terminal's connection goes through: its own and its jump hosts (its
+   *  own chain, or else the nearest folder's, as the core resolves it), jumps of jumps too. */
+  const route = $derived.by(() => {
+    const out: Host[] = [];
+    const visit = (id: string | null | undefined, depth: number) => {
+      const h = store.hostById(id);
+      if (!h || depth > 8 || out.includes(h)) return;
+      out.push(h);
+      let chain = h.jumpChain;
+      for (let f = h.folderId, i = 0; !chain.length && f && i < 32; i++) {
+        const folder = store.library.folders.find((x) => x.id === f);
+        if (!folder) break;
+        if (folder.defaults.jumpChain) {
+          chain = folder.defaults.jumpChain;
+          break;
+        }
+        f = folder.parentId;
+      }
+      for (const j of chain) visit(j, depth + 1);
+    };
+    if (remote) visit(tab.hostId, 0);
+    return out;
+  });
+  /** A host-key or login question for this connection is waiting in the prompt window. */
+  const promptWaiting = $derived(
+    store.securePending.some((p) =>
+      p.hostId ? route.some((h) => h.id === p.hostId) : !!p.target && (p.kind === 'hostKey' || p.kind === 'auth') && route.some((h) => `${h.address}:${h.port}` === p.target),
+    ),
+  );
   const logPath = $derived(sid ? store.terminalLogs[sid] : undefined);
   /** The app tab: for split, files beside and "close tab". */
   const app = $derived(owner ?? tab);
@@ -186,7 +262,7 @@
     term.options.fontFamily = t.fontFamily;
     term.options.fontSize = size;
     term.options.lineHeight = t.lineHeight;
-    term.options.cursorStyle = t.cursorStyle;
+    term.options.cursorStyle = cursorStyle(t.cursorStyle);
     term.options.cursorBlink = t.cursorBlink;
     term.options.scrollback = t.scrollback;
     untrack(refit);
@@ -211,23 +287,38 @@
     return () => clearTimeout(t);
   });
 
-  function send(data: string) {
+  /** `user`: typed by the user (it may be broadcast and keeps auto-lock away). The
+   *  terminal's own replies to the program (cursor and device reports, mouse, focus) are
+   *  not, and only go to this pane's session. */
+  function send(data: string, user = true) {
     if (!sid || exited || asking) return;
-    if (oninput && oninput(data)) return;
-    api.terminalWrite(sid, data).catch(() => {});
+    if (user && oninput && oninput(data)) return;
+    api.terminalWrite(sid, data, user).catch(() => {});
   }
 
   // ------------------------------------------------------------ paste
 
+  /** Whether the paste lands in shells that take it as one block (bracketed paste). */
+  function pasteBracketed(): boolean {
+    return bracketedTargets ? bracketedTargets() : !!term?.modes.bracketedPasteMode;
+  }
+
+  export function bracketed(): boolean {
+    return !!term?.modes.bracketedPasteMode;
+  }
+
   async function doPaste(text: string) {
     if (!sid || !term || exited) return;
-    const lines = text.split(/\r?\n/).length;
-    const policy = settings?.security.pasteWarning ?? 'always';
-    const warn = lines > 1 && (policy === 'always' || production);
-    if (warn) {
-      term.blur();
-      pasteAsk = { text, lines };
-      return;
+    if (/[\r\n]/.test(text)) {
+      // Without bracketed paste every line break is an Enter and runs at once, so that is
+      // always confirmed, whatever the setting says.
+      const raw = !pasteBracketed();
+      const policy = settings?.security.pasteWarning ?? 'always';
+      if (raw || policy === 'always' || production) {
+        term.blur();
+        pasteAsk = { text, lines: countLines(text), raw };
+        return;
+      }
     }
     await pasteNow(text);
   }
@@ -244,11 +335,23 @@
     refocus();
   }
 
-  /** Pastes into this terminal only (sanitized, bracketed when the shell asks for it). */
-  export function pasteDirect(text: string): void {
-    if (!sid || !term || exited) return;
+  /** Pastes into this terminal only (sanitized, bracketed when the shell asks for it),
+   *  without asking: for text the app put together. Returns whether it was sent. */
+  export function pasteDirect(text: string): boolean {
+    if (!sid || !term || exited) return false;
     markDirty();
     api.terminalPaste(sid, text, term.modes.bracketedPasteMode).catch((e) => store.error('Paste failed', e));
+    return true;
+  }
+
+  /** Types paths at the prompt as quoted words, never run. A name with a control character
+   *  is refused instead: after a line break, the rest of the name would run as a command. */
+  function typePaths(paths: string[]): boolean {
+    if (paths.some((p) => CONTROL.test(p))) {
+      store.toast('warning', 'Path not typed', 'A name has a line break or another control character in it.');
+      return false;
+    }
+    return pasteDirect(paths.map(shellQuote).join(' ') + ' ');
   }
 
   function cancelPaste() {
@@ -287,8 +390,7 @@
     const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
     try {
       const path = await api.agentAttachImage(btoa(bin), ext);
-      pasteDirect(shellQuote(path) + ' ');
-      store.toast('success', 'Image attached', path);
+      if (typePaths([path])) store.toast('success', 'Image attached', path);
     } catch (e) {
       store.error('Could not attach the image', e);
     }
@@ -296,7 +398,9 @@
 
   // ------------------------------------------------------------ drops
 
-  /** Text dragged in (paths from a file pane): one quoted word per line, never run. */
+  /** Files dragged from a file pane: their exact paths (from the pane's own drag data, not
+   *  the newline-joined text, which a name with a line break would split), each typed as
+   *  one quoted word, never run. Any other text dragged in is a paste, with its checks. */
   async function onDrop(e: DragEvent) {
     e.preventDefault();
     const dt = e.dataTransfer;
@@ -306,12 +410,15 @@
       await attachImage(img);
       return;
     }
+    if (!sid || exited) return;
+    const files = dt.getData(WM_MIME);
+    if (files) {
+      const data = parsePayload(files);
+      if (data && typePaths(data.paths)) refocus();
+      return;
+    }
     const text = dt.getData('text/plain');
-    if (!text || !sid || exited) return;
-    const words = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-    if (!words.length) return;
-    pasteDirect(words.map(shellQuote).join(' ') + ' ');
-    refocus();
+    if (text) await doPaste(text);
   }
 
   function dropTarget(): string {
@@ -347,8 +454,7 @@
   async function dropFiles(paths: string[]) {
     if (!sid) return;
     if (!remote || !tab.hostId) {
-      pasteDirect(paths.map(shellQuote).join(' ') + ' ');
-      refocus();
+      if (typePaths(paths)) refocus();
       return;
     }
     const h = tab.hostId;
@@ -363,9 +469,10 @@
     }
     try {
       await api.transferStart({ hostId: h, direction: 'upload', sources: paths, destDir: dir });
-      pasteDirect(paths.map((p) => shellQuote(joinPath(dir, baseName(p)))).join(' ') + ' ');
+      const typed = typePaths(paths.map((p) => joinPath(dir, baseName(p))));
       const what = paths.length === 1 ? shownName(baseName(paths[0])) : `${paths.length} items`;
-      store.toast('info', `Uploading ${what}`, `To ${hostLabel}: ${shownName(dir)}. The ${paths.length === 1 ? 'path is' : 'paths are'} typed at the prompt.`, {
+      const note = typed ? ` The ${paths.length === 1 ? 'path is' : 'paths are'} typed at the prompt.` : '';
+      store.toast('info', `Uploading ${what}`, `To ${hostLabel}: ${shownName(dir)}.${note}`, {
         label: 'Transfers',
         run: () => store.openSection('transfers'),
       });
@@ -378,16 +485,33 @@
   // ------------------------------------------------------------ links, clipboard, folders
 
   function openLink(uri: string) {
-    if (!/^https?:\/\//i.test(uri)) {
+    let url: URL;
+    try {
+      url = new URL(uri);
+    } catch {
+      store.toast('warning', 'Link blocked', 'That is not a valid web address.');
+      return;
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
       store.toast('warning', 'Link blocked', 'Only http and https links can be opened.');
       return;
     }
-    if (settings?.security.linkOpen === 'allow') openUrl(uri).catch((e) => store.error('Could not open the link', e));
+    // "https://your-bank.example@evil.example/" goes to evil.example: such a link always
+    // asks, and says where it really goes.
+    const userinfo = !!(url.username || url.password);
+    if (!userinfo && settings?.security.linkOpen === 'allow') openUrl(url.href).catch((e) => store.error('Could not open the link', e));
     else {
       term?.blur();
-      linkAsk = uri;
+      // `hostname` is ASCII (punycode), so look-alike letters from other scripts show up
+      linkAsk = { href: url.href, host: url.hostname, userinfo };
     }
   }
+
+  /** At most this many clipboard writes per pane in CLIP_WINDOW ms; more are dropped. */
+  const CLIP_BURST = 5;
+  const CLIP_WINDOW = 10_000;
+  /** After this many refusals, the session's requests are refused without asking. */
+  const CLIP_REFUSALS = 3;
 
   function osc52(data: string): boolean {
     const idx = data.indexOf(';');
@@ -395,7 +519,14 @@
     // Reads ("?") are always refused: a server must never see your clipboard.
     if (payload === '?' || !payload) return true;
     const policy = settings?.security.osc52Write ?? 'ask';
-    if (policy === 'deny') return true;
+    if (policy === 'deny' || clipRefusals >= CLIP_REFUSALS) return true;
+    // Never while a dialog is up: a program could swap the text under the user's click,
+    // or keep the dialog coming back.
+    if (asking || historyOpen || anyModalOpen() || store.askDialog) return true;
+    const now = Date.now();
+    clipTimes = clipTimes.filter((t) => now - t < CLIP_WINDOW);
+    if (clipTimes.length >= CLIP_BURST) return true;
+    clipTimes.push(now);
     let text = '';
     try {
       text = new TextDecoder().decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0)));
@@ -406,21 +537,44 @@
     else {
       term?.blur();
       clipAsk = text;
+      clipArmed = false;
+      if (clipArmTimer) clearTimeout(clipArmTimer);
+      clipArmTimer = setTimeout(() => (clipArmed = true), 500);
     }
     return true;
   }
 
-  function osc7(data: string): boolean {
-    // file://host/path
-    const m = /^file:\/\/[^/]*(\/.*)$/.exec(data);
-    if (m) {
-      osc7Seen = true;
-      try {
-        setCwd(decodeURIComponent(m[1]));
-      } catch {
-        setCwd(m[1]);
-      }
+  function refuseClip() {
+    clipAsk = null;
+    if (++clipRefusals === CLIP_REFUSALS) {
+      store.toast('info', 'Clipboard requests refused', `Programs on ${hostLabel} can't write to your clipboard for the rest of this session.`);
     }
+    refocus();
+  }
+
+  /** A local shell reports this computer (or no host at all); a remote one, its server. */
+  function isLocalHost(h: string): boolean {
+    const name = h.toLowerCase();
+    const me = LOCAL_HOSTNAME.toLowerCase();
+    return !name || name === 'localhost' || (!!me && (name === me || name === me.split('.')[0]));
+  }
+
+  function osc7(data: string): boolean {
+    // file://host/path, the path percent-encoded
+    const m = /^file:\/\/([^/]*)(\/.*)$/.exec(data);
+    if (!m) return true;
+    // in a local tab, a report for another host is some program's output, not the shell's
+    if (!remote && !isLocalHost(m[1])) return true;
+    let p = m[2];
+    try {
+      p = decodeURIComponent(p);
+    } catch {
+      /* not encoded (older shells): taken as it is */
+    }
+    // no real folder name has these, and they would end up in titles and typed paths
+    if (CONTROL.test(p)) return true;
+    osc7Seen = true;
+    setCwd(p);
     return true;
   }
 
@@ -438,16 +592,23 @@
     if (b.type === 'alternate') return;
     const line = b.getLine(b.baseY + b.cursorY)?.translateToString(true) ?? '';
     // bash/zsh "user@host:/path$ " and fish "user@host ~/path> "
-    const m = /[\w.-]+@[\w.-]+:([~/][^$#]*?)[$#] ?$/.exec(line) ?? /[\w.-]+@[\w.-]+ ([~/][^>]*?)> ?$/.exec(line);
-    if (m) {
-      let p = m[1].trim();
-      if (p.startsWith('~') && home) p = home + p.slice(1);
-      if (p.startsWith('/')) setCwd(p);
-    }
+    const m = /[\w.-]+@([\w.-]+):([~/][^$#]*?)[$#] ?$/.exec(line) ?? /[\w.-]+@([\w.-]+) ([~/][^>]*?)> ?$/.exec(line);
+    // in a local tab, only a prompt naming this computer (any program can print one)
+    if (!m || (!remote && !isLocalHost(m[1]))) return;
+    let p = m[2].trim();
+    if (p.startsWith('~') && home) p = home + p.slice(1);
+    if (p.startsWith('/')) setCwd(p);
   }
 
-  // Highlight rules (ERROR, WARN…) as decorations on new lines. A marker remembers where the
-  // last scan stopped, so it stays right when the scrollback trims or the screen is cleared.
+  /** Highlighted matches per line, and in all: past that the oldest lines lose theirs, so
+   *  a flood of matching output can't pile up decorations. */
+  const HL_PER_LINE = 16;
+  const HL_MAX = 2000;
+
+  // Highlight rules (ERROR, WARN…) as decorations on new lines, one marker per line. A
+  // marker remembers where the last scan stopped, so it stays right when the scrollback
+  // trims or the screen is cleared. Only the last 200 new lines are scanned, so a flood
+  // costs no more than a screenful.
   function highlight() {
     if (!term || !settings) return;
     const b = term.buffer.active;
@@ -468,14 +629,31 @@
     for (let y = start; y < end; y++) {
       const text = b.getLine(y)?.translateToString(true) ?? '';
       if (!text) continue;
-      for (const r of rules) {
+      let marker: IMarker | undefined;
+      let n = 0;
+      scan: for (const r of rules) {
         r.re.lastIndex = 0;
         for (const m of text.matchAll(r.re)) {
           if (!m[0]) continue;
-          const marker = term.registerMarker(y - end);
-          if (!marker) continue;
-          term.registerDecoration({ marker, x: m.index ?? 0, width: m[0].length, foregroundColor: r.color, layer: 'top' });
+          marker ??= term.registerMarker(y - end);
+          if (!marker) break scan;
+          term.registerDecoration({ marker, x: m.index ?? 0, width: m[0].length, foregroundColor: safeColor(r.color) ?? undefined, layer: 'top' });
+          if (++n >= HL_PER_LINE) break scan;
         }
+      }
+      if (marker && n) {
+        hlLines.push({ marker, n });
+        hlCount += n;
+      }
+    }
+    // lines trimmed from the scrollback took their markers (and decorations) with them
+    if (hlCount > HL_MAX) {
+      hlLines = hlLines.filter((l) => !l.marker.isDisposed);
+      hlCount = hlLines.reduce((sum, l) => sum + l.n, 0);
+      while (hlCount > HL_MAX && hlLines.length) {
+        const old = hlLines.shift()!;
+        hlCount -= old.n;
+        old.marker.dispose(); // its decorations go with it
       }
     }
     scanMark?.dispose();
@@ -587,7 +765,9 @@
     refocus();
   }
 
-  async function pickHistory(command: string) {
+  async function pickHistory(picked: string) {
+    // a history entry is one line: a break in it (from a synced vault) must not run it
+    const command = picked.replace(LINE_BREAKS, ' ');
     const replace = !typedDirty && typed.length > 0;
     historyOpen = null;
     refocus();
@@ -605,14 +785,18 @@
   // ------------------------------------------------------------ shell integration (OSC 133)
 
   function osc133(data: string): boolean {
-    integration = true;
     const [kind, code] = data.split(';');
     switch (kind) {
+      // Only prompt marks turn integration on: with it, what is typed after a prompt is
+      // kept as history without looking for a prompt on screen, and C (a command started)
+      // stops that until the next prompt. A program printing a lone D must not.
       case 'A':
+        integration = true;
         atPrompt = true;
         resetInput();
         break;
       case 'B':
+        integration = true;
         atPrompt = true;
         typed = '';
         typedDirty = false;
@@ -687,7 +871,8 @@
       }
       sid = id;
       tab.sessionId = id;
-      store.termInsert[id] = (text: string) => api.terminalWrite(id, text).catch(() => {});
+      // through the paste path: sanitized, and bracketed when the program asks for it
+      store.termInsert[id] = (text: string) => sid === id && pasteDirect(text);
       // the window may have changed size while the session was opening
       if (t.cols !== cols || t.rows !== rows) api.terminalResize(id, t.cols, t.rows).catch(() => {});
     } catch (e) {
@@ -713,6 +898,10 @@
     cmdStartedAt = null;
     enterAt = null;
     osc7Seen = false;
+    hlLines = [];
+    hlCount = 0;
+    clipTimes = [];
+    clipRefusals = 0;
     start();
   }
 
@@ -920,7 +1109,7 @@
       fontFamily: settings?.terminal.fontFamily,
       fontSize: untrack(() => fontSize),
       lineHeight: settings?.terminal.lineHeight ?? 1.25,
-      cursorStyle: settings?.terminal.cursorStyle ?? 'block',
+      cursorStyle: cursorStyle(settings?.terminal.cursorStyle),
       cursorBlink: settings?.terminal.cursorBlink ?? true,
       scrollback: settings?.terminal.scrollback ?? 10000,
       theme: theme(),
@@ -990,12 +1179,19 @@
         cb(links);
       },
     });
+    // Data events carry the user's typing and also what xterm answers the program by itself
+    // (cursor and device reports, focus, mouse, wheel turned into arrows). Keys announce
+    // themselves through onKey first; text from an input method has no escape sequence in
+    // it, and every reply has one.
+    term.onKey(({ key }) => (keyData = key));
     term.onData((d) => {
+      const typedKey = keyData !== null && d === keyData;
+      keyData = null;
       if (!sid || exited || asking) return;
       track(d);
-      send(d);
+      send(d, typedKey || !d.includes('\x1b'));
     });
-    term.onBinary((d) => send(d));
+    term.onBinary((d) => send(d, false)); // mouse reports
     term.onResize(({ cols, rows }) => {
       if (sid) api.terminalResize(sid, cols, rows).catch(() => {});
     });
@@ -1010,7 +1206,9 @@
       setTimeout(() => (bell = false), 180);
     });
     term.onTitleChange((t) => {
-      if (t && tab.kind === 'local' && !owner) tab.title = t.slice(0, 40);
+      // whatever runs in the terminal sets this: nothing hidden or reordering in a tab title
+      const title = t.replace(UNSAFE, '').trim();
+      if (title && tab.kind === 'local' && !owner) tab.title = title.slice(0, 40);
     });
     term.onSelectionChange(() => {
       if (settings?.terminal.copyOnSelect) {
@@ -1045,6 +1243,7 @@
     unlistenDrop?.();
     if (resizeTimer) clearTimeout(resizeTimer);
     if (cwdTimer) clearTimeout(cwdTimer);
+    if (clipArmTimer) clearTimeout(clipArmTimer);
     host?.removeEventListener('paste', handlePasteEvent, true);
     if (sid) {
       delete store.termInsert[sid];
@@ -1092,7 +1291,7 @@
 
   {#if connecting && !error}
     <div class="state"><span class="spinner"></span>{tab.kind === 'local' ? 'Starting shell…' : `Connecting to ${hostLabel}…`}
-      {#if store.authPending.length}<span class="mut">· answer the prompt window</span>{/if}
+      {#if promptWaiting}<span class="mut">· answer the prompt window</span>{/if}
     </div>
   {/if}
   {#if termState === 'reconnecting' && !exited}
@@ -1126,40 +1325,44 @@
 
 {#if pasteAsk}
   {@const p = pasteAsk}
-  <Modal title="Paste {p.lines} lines{production ? ' into a production host' : ''}?" icon="alert" width={560} onclose={cancelPaste}>
-    <p class="mut">Each line may run as a command. Check what you are pasting:</p>
-    <pre class="preview selectable">{p.text.slice(0, 4000)}</pre>
+  <Modal title="Paste {p.lines} line{p.lines === 1 ? '' : 's'}{production ? ' into a production host' : ''}?" icon="alert" width={560} onclose={cancelPaste}>
+    <p class="mut">{p.raw ? 'This shell runs each ⏎ as soon as it arrives.' : 'Each line may run as a command.'} Check what you are pasting:</p>
+    <pre class="preview selectable">{pastePreview(p.text.slice(0, 4000))}</pre>
     {#if p.text.length > 4000}<p class="mut">… and {(p.text.length - 4000).toLocaleString()} more characters.</p>{/if}
     {#snippet footer()}
       <span class="grow"></span>
-      <button class="btn" onclick={cancelPaste} use:focusWhen={production}>Cancel</button>
+      <button class="btn" onclick={cancelPaste} use:focusWhen={production || p.raw}>Cancel</button>
       <button class="btn pri" onclick={() => pasteNow(p.text)}>Paste</button>
     {/snippet}
   </Modal>
 {/if}
 
 {#if linkAsk}
-  {@const url = linkAsk}
+  {@const link = linkAsk}
   <Modal title="Open this link?" icon="external" width={520} onclose={() => { linkAsk = null; refocus(); }}>
-    <p>The program in the terminal points to:</p>
-    <code class="url selectable">{url}</code>
+    <p>The program in the terminal points to a page on</p>
+    <div class="linkhost selectable">{link.host}</div>
+    {#if link.userinfo}
+      <p class="linkwarn"><Icon name="alert" size={14} />Text before an @ in a link is not where it goes. This one opens {link.host}.</p>
+    {/if}
+    <code class="url selectable">{shownName(link.href)}</code>
     {#snippet footer()}
       <span class="grow"></span>
-      <button class="btn" onclick={() => { linkAsk = null; refocus(); }}>Cancel</button>
-      <button class="btn pri" onclick={() => { openUrl(url).catch((e) => store.error('Could not open', e)); linkAsk = null; refocus(); }}>Open in browser</button>
+      <button class="btn" onclick={() => { linkAsk = null; refocus(); }} use:focusWhen={link.userinfo}>Cancel</button>
+      <button class="btn pri" onclick={() => { openUrl(link.href).catch((e) => store.error('Could not open', e)); linkAsk = null; refocus(); }}>Open in browser</button>
     {/snippet}
   </Modal>
 {/if}
 
 {#if clipAsk !== null}
   {@const text = clipAsk}
-  <Modal title="Copy to your clipboard?" icon="copy" width={520} onclose={() => { clipAsk = null; refocus(); }}>
+  <Modal title="Copy to your clipboard?" icon="copy" width={520} onclose={refuseClip}>
     <p>A program on {hostLabel} wants to put {text.length.toLocaleString()} characters on your clipboard.</p>
-    <pre class="preview selectable">{text.slice(0, 1000)}</pre>
+    <pre class="preview selectable">{pastePreview(text.slice(0, 1000))}</pre>
     {#snippet footer()}
       <span class="grow"></span>
-      <button class="btn" onclick={() => { clipAsk = null; refocus(); }}>Don't copy</button>
-      <button class="btn pri" onclick={() => { copyText(text).catch(() => {}); clipAsk = null; refocus(); }}>Copy</button>
+      <button class="btn" onclick={refuseClip}>Don't copy</button>
+      <button class="btn pri" disabled={!clipArmed} onclick={() => { copyText(text).catch(() => {}); clipAsk = null; refocus(); }}>Copy</button>
     {/snippet}
   </Modal>
 {/if}
@@ -1189,4 +1392,7 @@
   .exitbar .kbd { margin: 0 2px; }
   .preview { max-height: 240px; overflow: auto; font: 12px/1.5 var(--mono); background: var(--inp); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; white-space: pre-wrap; word-break: break-all; }
   .url { font: 12px var(--mono); word-break: break-all; padding: 8px 10px; background: var(--inp); border: 1px solid var(--line); border-radius: 7px; display: block; }
+  .linkhost { font: 650 15px var(--mono); word-break: break-all; margin: 2px 0 10px; }
+  .linkwarn { display: flex; align-items: center; gap: 7px; color: var(--warn); font-size: 12.5px; margin-bottom: 8px; }
+  .linkwarn :global(svg) { flex: none; }
 </style>

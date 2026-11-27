@@ -1,12 +1,14 @@
 // End-to-end smoke test of the real app (IPC, capabilities, CSP, isolation) against
-// the throwaway sshd from scripts/e2e-sshd.sh. Runs only when the backend says
-// WATERMELON_SMOKE=1; results are printed on the app's stderr.
+// the throwaway sshd from scripts/e2e-sshd.sh. Runs only in debug builds when the backend
+// says WATERMELON_SMOKE=1; results are printed on the app's stderr.
+//
+// It can't type into the secure prompt windows: in smoke mode the backend answers their
+// questions itself (src-tauri/src/smoke.rs), with the smoke master password
+// (WATERMELON_SMOKE_PASSWORD) or with answers queued here through api.devSmoke(null, [...]).
 
 import { invoke } from '@tauri-apps/api/core';
 import { api, errorKind, errorMessage, onEvent } from './api';
 import { blankHost, store } from './state.svelte';
-
-const PASSWORD = 'smoke master password';
 
 function waitFor(cond: () => boolean, ms: number): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -34,14 +36,20 @@ export async function runSmoke(cfg: Record<string, string>): Promise<void> {
       await log(`FAIL ${name} — ${errorMessage(e)}`);
     }
   }
+  const PASSWORD = cfg.password;
+  /** The next prompt-window question gets these answers. */
+  const answer = (...values: string[]) => api.devSmoke(null, values);
+  // Every question asked in a prompt window, by prompt id (asked again = same id).
+  const asked: { id: string; kind: string }[] = [];
   const un = await onEvent((e) => {
-    if (e.type === 'hostKeyPrompt') api.hostKeyRespond(e.promptId, 'trust').catch(() => {});
+    if (e.type === 'securePrompt') asked.push({ id: e.promptId, kind: e.kind });
   });
+  const askedSince = (n: number, kind: string) => asked.slice(n).filter((a) => a.kind === kind);
 
   const st = await api.appState();
-  if (!st.vaultExists) await step('vault create', () => api.vaultCreate(PASSWORD));
-  else await step('vault unlock', () => api.vaultUnlock(PASSWORD));
-  await store.afterUnlock();
+  if (!st.vaultExists) await step('vault create', () => api.vaultCreate());
+  else await step('vault unlock', () => api.vaultUnlock());
+  await step('load the vault', () => store.afterUnlock());
 
   await step('settings roundtrip', async () => {
     const s = await api.settingsGet();
@@ -174,13 +182,24 @@ export async function runSmoke(cfg: Record<string, string>): Promise<void> {
     return `${a.length} agents, ${sh.length} shells, ${scan.sources.length} import sources, sync ${sync.settings.enabled ? 'on' : 'off'}`;
   });
 
-  await step('main window cannot answer secret prompts', async () => {
-    try {
-      await invoke('auth_prompt_respond', { promptId: 'x', answers: ['stolen'], remember: false });
-    } catch (e) {
-      return `refused: ${String(e).slice(0, 80)}`;
+  await step('main window cannot read or answer secure prompts', async () => {
+    const refused: string[] = [];
+    for (const [cmd, args] of [
+      ['prompt_get', { promptId: 'x' }],
+      ['auth_prompt_respond', { promptId: 'x', answers: ['stolen'], remember: false }],
+      ['prompt_host_key_respond', { promptId: 'x', decision: 'trust', confirm: null, acknowledged: true }],
+      ['prompt_secret_respond', { promptId: 'x', acknowledged: true }],
+      ['prompt_copy_secret', { promptId: 'x' }],
+    ] as const) {
+      try {
+        await invoke(cmd, args);
+      } catch {
+        refused.push(cmd);
+        continue;
+      }
+      throw new Error(`the main window was allowed to call ${cmd}`);
     }
-    throw new Error('the main window was allowed to call auth_prompt_respond');
+    return `refused: ${refused.join(', ')}`;
   });
 
   await step('cleanup', async () => {
@@ -197,45 +216,56 @@ export async function runSmoke(cfg: Record<string, string>): Promise<void> {
       if (errorKind(e) !== 'locked') throw e;
     }
   });
-  await step('unlock', () => api.vaultUnlock(PASSWORD));
+  await step('unlock (a wrong password is asked again in the same window)', async () => {
+    const n = asked.length;
+    await answer('not the password');
+    await api.vaultUnlock();
+    const q = askedSince(n, 'unlock');
+    if (q.length !== 2 || q[0].id !== q[1].id) throw new Error(`asked ${JSON.stringify(q)}`);
+    return 'retried in place';
+  });
 
   // forgot-password path: a recovery key opens the vault and sets a new password
   const NEW_PASSWORD = 'smoke recovered password';
-  let rkey = '';
-  await step('recovery key create', async () => {
-    try {
-      await api.vaultRecoveryCreate('not the password');
-      throw new Error('made a recovery key without the master password');
-    } catch (e) {
-      if (errorKind(e) !== 'wrongPassword') throw e;
-    }
-    rkey = await api.vaultRecoveryCreate(PASSWORD);
-    if (!/^([0-9A-HJKMNP-TV-Z]{4}-){7}[0-9A-HJKMNP-TV-Z]{4}$/.test(rkey)) throw new Error(`bad format: ${rkey.length} chars`);
+  await step('recovery key create (master password first, key in the prompt window)', async () => {
+    const n = asked.length;
+    await answer('not the password');
+    if (!(await api.vaultRecoveryCreate())) throw new Error('the key was not acknowledged');
+    const kinds = asked.slice(n).map((a) => a.kind).join(',');
+    if (kinds !== 'confirm,confirm,secret' || new Set(asked.slice(n).map((a) => a.id)).size !== 1) throw new Error(`asked ${kinds}`);
     if (!(await api.appState()).recoveryKeyCreatedAt) throw new Error('app state does not show it');
-    return '8 groups of 4';
+    return 'password, retry, key: one window';
   });
   await step('recover with the key, new password', async () => {
     await api.vaultLock();
-    try {
-      await api.vaultRecover('0000-0000-0000-0000-0000-0000-0000-0000', NEW_PASSWORD);
-      throw new Error('a wrong key opened the vault');
-    } catch (e) {
-      if (errorKind(e) !== 'invalid') throw e;
-    }
-    await api.vaultRecover(rkey.toLowerCase().replace(/-/g, ' '), NEW_PASSWORD);
+    await answer('0000-0000-0000-0000-0000-0000-0000-0000', NEW_PASSWORD, NEW_PASSWORD);
+    await answer('{recovery-sloppy}', NEW_PASSWORD, NEW_PASSWORD);
+    const n = asked.length;
+    await api.vaultRecover();
+    if (askedSince(n, 'recover').length !== 2) throw new Error('a wrong key was not asked again');
     await api.libraryGet();
     await api.vaultLock();
-    try {
-      await api.vaultUnlock(PASSWORD);
-      throw new Error('the old password still works');
-    } catch (e) {
-      if (errorKind(e) !== 'wrongPassword') throw e;
-    }
-    await api.vaultUnlock(NEW_PASSWORD);
-    await api.vaultChangePassword(NEW_PASSWORD, PASSWORD);
-    await api.vaultRecoveryRemove(PASSWORD);
+    await answer(PASSWORD);
+    await answer(NEW_PASSWORD);
+    const m = asked.length;
+    await api.vaultUnlock();
+    if (askedSince(m, 'unlock').length !== 2) throw new Error('the old password still works');
+    await answer(NEW_PASSWORD, PASSWORD, PASSWORD);
+    await api.vaultChangePassword();
+    await answer(PASSWORD);
+    await api.vaultRecoveryRemove();
     if ((await api.appState()).recoveryKeyCreatedAt) throw new Error('still listed after removal');
     return 'old password refused, new one works';
+  });
+  await step('closing a prompt window cancels', async () => {
+    await answer(); // no values: the smoke answerer cancels
+    try {
+      await api.vaultChangePassword();
+    } catch (e) {
+      if (errorKind(e) === 'cancelled') return 'cancelled';
+      throw e;
+    }
+    throw new Error('changed the password without one');
   });
   await step('profiles', async () => {
     const before = await api.profilesList();
@@ -253,7 +283,8 @@ export async function runSmoke(cfg: Record<string, string>): Promise<void> {
     return `${after.length} profiles`;
   });
 
-  await store.afterUnlock();
+  // Back to the UI's normal state; a failure here is a failed step, not a lost summary.
+  await step('reload the app state', () => store.afterUnlock());
   un();
   const profiles = await api.profilesList();
   const active = profiles.find((p) => p.active);

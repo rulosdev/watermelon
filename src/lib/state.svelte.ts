@@ -35,7 +35,70 @@ export interface Tab {
   deferred?: boolean;
 }
 
-const SESSION_KEY = 'wm.session.v1';
+/** Set by the desktop app before any script runs (lib.rs, `shell_plugin`); absent in the
+ *  browser preview. */
+const boot: { profile?: unknown; hostname?: unknown } =
+  (typeof window !== 'undefined' && (window as { __WM_BOOT__?: { profile?: unknown; hostname?: unknown } }).__WM_BOOT__) || {};
+/** The profile this run opened (Watermelon restarts to switch). */
+export const PROFILE_ID = typeof boot.profile === 'string' && boot.profile ? boot.profile : 'default';
+/** This computer's host name, as local shells report it (OSC 7). */
+export const LOCAL_HOSTNAME = typeof boot.hostname === 'string' ? boot.hostname : '';
+
+// localStorage is one store for every profile. What tells about a vault's work (the tab
+// layout, last folders, bookmarks, the agent command) lives under the profile's own keys.
+const profilePrefix = (id: string) => `wm.p.${id}.`;
+
+/** The localStorage key for `name` in the open profile. */
+export function profileKey(name: string): string {
+  return profilePrefix(PROFILE_ID) + name;
+}
+
+/** Every localStorage key a profile keeps. */
+function keysOf(id: string): string[] {
+  const prefix = profilePrefix(id);
+  return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k): k is string => !!k?.startsWith(prefix));
+}
+
+/** Removes every key a profile kept (a removed profile). */
+export function clearProfileStorage(id: string = PROFILE_ID): void {
+  try {
+    for (const k of keysOf(id)) localStorage.removeItem(k);
+  } catch {
+    /* no storage */
+  }
+}
+
+/** Hands a profile's keys to another profile id. "Start over" keeps the old vault as a
+ *  new profile: its layout, last folders and bookmarks go with it. */
+export function moveProfileStorage(from: string, to: string): void {
+  if (from === to) return;
+  try {
+    const prefix = profilePrefix(from);
+    for (const k of keysOf(from)) {
+      const v = localStorage.getItem(k);
+      if (v !== null) localStorage.setItem(profilePrefix(to) + k.slice(prefix.length), v);
+      localStorage.removeItem(k);
+    }
+  } catch {
+    /* no storage */
+  }
+}
+
+// Keys from before profiles had their own. They may belong to any profile, so only what
+// can be matched to the open vault is taken over (see `adoptSharedKeys`), once it is
+// unlocked; the rest stays for the other profiles. What can't be matched to any vault is
+// dropped now.
+const LEGACY_SESSION = 'wm.session.v1';
+const LEGACY_LAST_DIR = 'wm.lastDir.';
+if (typeof localStorage !== 'undefined') {
+  try {
+    for (const k of ['wm.localBookmarks', 'wm.agentLauncher', 'wm.collapsed', `${LEGACY_LAST_DIR}local`]) localStorage.removeItem(k);
+  } catch {
+    /* no storage */
+  }
+}
+
+const SESSION_KEY = profileKey('session.v1');
 
 /** The parts of a tab worth restoring (never session ids or commands). */
 function persistable(t: Tab) {
@@ -103,6 +166,8 @@ export const ACCENTS: { name: string; hex: string }[] = [
 ];
 
 let tabSeq = 0;
+/** The old-recovery-key suggestion was shown in this run (see afterUnlock). */
+let legacyRecoveryNudged = false;
 let toastSeq = 0;
 
 class Store {
@@ -123,9 +188,13 @@ class Store {
   tabs = $state<Tab[]>([]);
   activeTabId = $state<string | null>(null);
 
-  hostKeyPrompts = $state<T.HostKeyPrompt[]>([]);
+  /** Ordinary questions, answered in the main window (Prompts.svelte). */
   choicePrompts = $state<T.ChoicePrompt[]>([]);
+  /** Password prompts open in their secure window. */
   authPending = $state<T.AuthPrompt[]>([]);
+  /** Everything open in a secure prompt window (passwords, the vault's questions, secrets,
+   *  host keys, trust decisions): the main window only says where to answer. */
+  securePending = $state<T.PendingPrompt[]>([]);
   toasts = $state<Toast[]>([]);
   paletteOpen = $state(false);
   /** The setup screen is mid-way: keep it up even while app state and settings reload. */
@@ -141,8 +210,9 @@ class Store {
   hostEditor = $state<{ host: T.Host; isNew: boolean } | null>(null);
   menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   askDialog = $state<(AskOptions & { resolve: (v: string | null) => void }) | null>(null);
-  /** terminal session -> handler for "paste path" style insertions */
-  termInsert: Record<string, (text: string) => void> = {};
+  /** terminal session -> types text at its prompt through the paste path (sanitized,
+   *  bracketed); false when that session is gone */
+  termInsert: Record<string, (text: string) => boolean> = {};
 
   private unlisten: (() => void) | null = null;
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
@@ -253,6 +323,15 @@ class Store {
     const held = this.lockedToasts;
     this.lockedToasts = [];
     for (const t of held) this.toast(t.kind, t.title, t.body, t.action);
+    // A recovery key made by an older version: suggested once per run (Settings → Security
+    // keeps saying it until the key is replaced).
+    if (this.app?.recoveryLegacy && !legacyRecoveryNudged && !this.setupRunning) {
+      legacyRecoveryNudged = true;
+      this.toast('info', 'Make a new recovery key', 'Your recovery key was made by an older version. Make a new one to finish securing your vault.', {
+        label: 'Open Security',
+        run: () => this.openSection('settings', { path: 'security' }),
+      });
+    }
   }
 
   // ------------------------------------------------------------ theme & settings
@@ -261,8 +340,11 @@ class Store {
     const s = this.settings;
     if (!s) return;
     const root = document.documentElement;
-    root.style.setProperty('--accent', s.accent);
-    root.style.setProperty('--accent-fg', contrastFg(s.accent));
+    // Hex only: settings can come from another device, and var(--accent) is used all over
+    // the styles (a url() there would load from anywhere).
+    const accent = /^#(?:[0-9a-f]{3}){1,2}$/i.test(s.accent) ? s.accent : '#C41E3A';
+    root.style.setProperty('--accent', accent);
+    root.style.setProperty('--accent-fg', contrastFg(accent));
     const light = s.appearance === 'light' || (s.appearance === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches);
     if (themeApplied && root.classList.contains('light') !== light) {
       // cross-fade colors for a moment instead of flashing to the other theme
@@ -320,25 +402,30 @@ class Store {
         }
         break;
       }
-      case 'hostKeyPrompt': {
-        const { type: _t, ...p } = e;
-        this.hostKeyPrompts = [...this.hostKeyPrompts, p];
+      // Secure prompts are answered in their own window; asked again (a wrong password),
+      // the same id comes back, so these replace by id instead of adding.
+      case 'hostKeyPrompt':
+        this.pendingSecure({ promptId: e.promptId, kind: 'hostKey', title: e.kind === 'changed' ? `The host key of ${e.host} changed` : `Check the host key of ${e.host}`, hostId: e.hostId, target: `${e.host}:${e.port}` });
         break;
-      }
       case 'choicePrompt': {
         const { type: _t, ...p } = e;
-        this.choicePrompts = [...this.choicePrompts, p];
+        if (p.secure) this.pendingSecure({ promptId: p.promptId, kind: 'choice', title: p.title });
+        else this.choicePrompts = [...this.choicePrompts, p];
         break;
       }
       case 'authPrompt': {
         const { type: _t, ...p } = e;
-        this.authPending = [...this.authPending, p];
+        this.authPending = [...this.authPending.filter((x) => x.promptId !== p.promptId), p];
+        this.pendingSecure({ promptId: p.promptId, kind: 'auth', title: p.title, target: p.host });
         break;
       }
+      case 'securePrompt':
+        this.pendingSecure({ promptId: e.promptId, kind: e.kind, title: e.title });
+        break;
       case 'promptClosed':
-        this.hostKeyPrompts = this.hostKeyPrompts.filter((p) => p.promptId !== e.promptId);
         this.choicePrompts = this.choicePrompts.filter((p) => p.promptId !== e.promptId);
         this.authPending = this.authPending.filter((p) => p.promptId !== e.promptId);
+        this.securePending = this.securePending.filter((p) => p.promptId !== e.promptId);
         break;
       case 'transfer': {
         const { type: _t, ...info } = e;
@@ -391,10 +478,19 @@ class Store {
         this.scheduleReload();
         break;
       case 'notify':
-        this.toast((['success', 'warning', 'error'].includes(e.kind) ? e.kind : 'info') as Toast['kind'], e.title, e.body);
+        // An error about the prompt window must reach the lock screen now, not after an
+        // unlock it may be blocking. (Other toasts wait while locked: they can name hosts.)
+        if (e.kind === 'error' && !this.unlocked) this.toastNow('error', e.title, e.body);
+        else this.toast((['success', 'warning', 'error'].includes(e.kind) ? e.kind : 'info') as Toast['kind'], e.title, e.body);
         if (!document.hasFocus()) notify(e.title, e.body).catch(() => {});
         break;
     }
+  }
+
+  private pendingSecure(p: T.PendingPrompt): void {
+    const i = this.securePending.findIndex((x) => x.promptId === p.promptId);
+    if (i >= 0) this.securePending[i] = p;
+    else this.securePending = [...this.securePending, p];
   }
 
   /** The app stays mounted under the lock screen (sessions and unsaved edits survive);
@@ -409,9 +505,9 @@ class Store {
     this.menu = null;
     this.askDialog?.resolve(null);
     this.askDialog = null;
-    this.hostKeyPrompts = [];
+    // Secure prompts close through their own promptClosed events (locking cancels them):
+    // the unlock window that comes next must stay listed.
     this.choicePrompts = [];
-    this.authPending = [];
   }
 
   async lock(): Promise<void> {
@@ -443,8 +539,9 @@ class Store {
   }
 
   /** Forgets the open workspace (tabs, drafts) — after "start over", the next vault must
-   *  not see anything from the old one. */
-  resetWorkspace(): void {
+   *  not see anything from the old one. `archivedProfile`: the profile that now keeps the
+   *  old vault. */
+  resetWorkspace(archivedProfile?: string): void {
     for (const t of this.tabs) if (t.sessionId) api.terminalClose(t.sessionId).catch(() => {});
     this.tabs = [];
     this.activeTabId = null;
@@ -453,7 +550,10 @@ class Store {
     this.exitedSessions = {};
     this.terminalLogs = {};
     this.lockedToasts = [];
-    localStorage.removeItem(SESSION_KEY);
+    // The layout, last folders, bookmarks and agent command belong to the old vault:
+    // they move with it to the profile that now keeps it (or go, if there is none).
+    if (archivedProfile) moveProfileStorage(PROFILE_ID, archivedProfile);
+    else clearProfileStorage();
   }
 
   error(title: string, e: unknown): void {
@@ -511,7 +611,41 @@ class Store {
     localStorage.setItem(SESSION_KEY, JSON.stringify({ tabs: this.tabs.map(persistable), active }));
   }
 
+  /** Takes over the pre-profile keys that belong to this vault: the saved layout when
+   *  every host in it is one of ours, and the last folders of our hosts. */
+  private adoptSharedKeys(): void {
+    try {
+      const ours = (id: string | null | undefined) => !!id && this.library.hosts.some((h) => h.id === id);
+      const raw = localStorage.getItem(LEGACY_SESSION);
+      if (raw !== null) {
+        let fits = false;
+        try {
+          const { tabs } = JSON.parse(raw) as { tabs: Omit<Tab, 'id'>[] };
+          fits = Array.isArray(tabs) && tabs.every((t) => !t.hostId || ours(t.hostId)) && tabs.every((t) => (t.members ?? []).every((m) => m === 'local' || ours(m)));
+        } catch {
+          localStorage.removeItem(LEGACY_SESSION); // damaged: nobody's
+        }
+        if (fits) {
+          if (localStorage.getItem(SESSION_KEY) === null) localStorage.setItem(SESSION_KEY, raw);
+          localStorage.removeItem(LEGACY_SESSION);
+        }
+      }
+      const dirs = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k): k is string => !!k?.startsWith(LEGACY_LAST_DIR));
+      for (const k of dirs) {
+        const hostId = k.slice(LEGACY_LAST_DIR.length);
+        if (!ours(hostId)) continue;
+        const v = localStorage.getItem(k);
+        const to = profileKey(`lastDir.${hostId}`);
+        if (v !== null && localStorage.getItem(to) === null) localStorage.setItem(to, v);
+        localStorage.removeItem(k);
+      }
+    } catch {
+      /* no storage */
+    }
+  }
+
   restoreSession(): void {
+    this.adoptSharedKeys();
     if (this.tabs.length) return;
     try {
       const raw = localStorage.getItem(SESSION_KEY);

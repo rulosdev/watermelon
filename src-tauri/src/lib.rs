@@ -1,20 +1,37 @@
 //! Watermelon desktop app: wires wm-core to the webview.
 
+mod clipboard;
 mod commands;
+#[cfg(debug_assertions)]
+mod smoke;
 
-use std::sync::{Arc, PoisonError};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use wm_core::Core;
 use wm_core::events::{Event, EventSink};
+use wm_core::prompts::{Ending, PromptView};
 use wm_core::paths::Paths;
 
-/// Forwards core events to the main window. Secret prompts open their own window.
+/// Forwards core events to the main window. Secrets and trust decisions open their own
+/// prompt window (see `open_prompt_window`).
 struct TauriSink {
     app: AppHandle,
+    /// Prompts asked while the vault is locked that aren't the vault's own (a reconnect's
+    /// host key or password): their windows wait for the unlock instead of popping up
+    /// over a locked app. They still time out like any prompt.
+    held: Mutex<Vec<String>>,
 }
 
+/// Open prompt windows, label → prompt id. A window that goes away by itself (closed
+/// before its script could answer, its web process gone) cancels its prompt, instead of
+/// leaving the main window waiting for minutes.
+static PROMPT_WINDOWS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+/// The label of a prompt's window. Commands answering a prompt check the caller against
+/// it, and capabilities/prompt.json grants the prompt commands to "prompt-*" only.
 fn prompt_label(prompt_id: &str) -> String {
     let short: String = prompt_id.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect();
     format!("prompt-{short}")
@@ -42,21 +59,84 @@ fn prompt_theme(appearance: &str) -> &'static str {
     }
 }
 
+/// "full" | "reduced" | "system", from Settings → Appearance.
+fn prompt_motion(motion: &str) -> &'static str {
+    match motion {
+        "full" => "full",
+        "reduced" => "reduced",
+        _ => "system",
+    }
+}
+
+/// The prompt window's first size. The window then fits its height to what it shows.
+fn prompt_size(view: &PromptView) -> (f64, f64) {
+    match view {
+        PromptView::Auth(p) => {
+            let server_box = p.server_message.is_some() || p.kind == "keyboardInteractive";
+            (440.0, 330.0 + 56.0 * p.fields.len().saturating_sub(1) as f64 + if server_box { 130.0 } else { 0.0 })
+        }
+        PromptView::HostKey(p) if p.kind == "new" => (520.0, 500.0),
+        PromptView::HostKey(_) => (560.0, 600.0),
+        PromptView::Choice(_) => (480.0, 320.0),
+        PromptView::Vault(v) => match v.kind.as_str() {
+            "create" => (460.0, 450.0),
+            "change" | "recover" => (470.0, 490.0),
+            _ => (420.0, 340.0),
+        },
+        PromptView::Secret(s) => (540.0, if s.qr_svg.is_some() { 660.0 } else { 470.0 }),
+        PromptView::Text(_) => (440.0, 310.0),
+    }
+}
+
+fn prompt_id(event: &Event) -> Option<&str> {
+    match event {
+        Event::AuthPrompt(p) => Some(&p.prompt_id),
+        Event::HostKeyPrompt(p) => Some(&p.prompt_id),
+        Event::ChoicePrompt(p) => Some(&p.prompt_id),
+        Event::SecurePrompt(n) => Some(&n.prompt_id),
+        _ => None,
+    }
+}
+
+impl TauriSink {
+    /// A prompt was asked (or asked again): open its window, or refresh the open one.
+    fn prompt_asked(&self, id: &str) {
+        let Some(state) = self.app.try_state::<commands::App>() else { return };
+        // Ordinary choices have no view: the main window asks them.
+        let Some(view) = state.core.prompts.view(id) else { return };
+        #[cfg(debug_assertions)]
+        if smoke::answer(&self.app, id) {
+            return;
+        }
+        if !state.core.is_unlocked() && !matches!(view, PromptView::Vault(_)) {
+            let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+            if !held.iter().any(|h| h == id) {
+                held.push(id.to_string());
+            }
+            return;
+        }
+        open_prompt_window(&self.app, &state.core, id, &view, true);
+    }
+
+    /// After an unlock: the windows of prompts that waited for it, if still open.
+    fn release_held(&self) {
+        let held = std::mem::take(&mut *self.held.lock().unwrap_or_else(PoisonError::into_inner));
+        for id in held {
+            self.prompt_asked(&id);
+        }
+    }
+}
+
 impl EventSink for TauriSink {
     fn emit(&self, event: Event) {
+        if let Some(id) = prompt_id(&event) {
+            self.prompt_asked(id);
+        }
         match &event {
-            Event::AuthPrompt(p) => {
-                let (accent, appearance) = self
-                    .app
-                    .try_state::<commands::App>()
-                    .map(|s| {
-                        let st = s.core.settings();
-                        (st.accent, st.appearance)
-                    })
-                    .unwrap_or_else(|| ("#C41E3A".into(), "dark".into()));
-                open_prompt_window(&self.app, &p.prompt_id, &accent, prompt_theme(&appearance))
-            }
+            // what an unlock emits
+            Event::LibraryChanged => self.release_held(),
             Event::PromptClosed { prompt_id } => {
+                self.held.lock().unwrap_or_else(PoisonError::into_inner).retain(|h| h != prompt_id);
                 let label = prompt_label(prompt_id);
                 let app = self.app.clone();
                 let _ = self.app.run_on_main_thread(move || {
@@ -67,44 +147,73 @@ impl EventSink for TauriSink {
             }
             _ => {}
         }
+        // Prompt events tell the main window only that a prompt is open (it shows "answer
+        // in the Watermelon window"); none of them carries a secret.
         let _ = self.app.emit_to("main", "wm-event", &event);
     }
 }
 
-/// Passwords, passphrases and one-time codes are typed into this small window, which
-/// can only read its prompt and answer it. The main UI never sees the secret.
-fn open_prompt_window(app: &AppHandle, prompt_id: &str, accent: &str, theme: &str) {
+/// Passwords, the vault's own questions, secrets shown once, host keys and other trust
+/// decisions are handled in this small window, which can only read its prompt and answer
+/// it (capabilities/prompt.json). The main UI never sees the secret and can't answer for
+/// the user. It is transient for the main window, so the window manager keeps it above
+/// that window (not above other apps) and centers it there.
+///
+/// If it is already open, it comes forward; `refresh` also tells it that its prompt was
+/// asked again (a wrong password).
+fn open_prompt_window(app: &AppHandle, core: &Core, prompt_id: &str, view: &PromptView, refresh: bool) {
+    let st = core.settings();
+    let (width, height) = prompt_size(view);
+    let hash = format!(
+        "id={}&accent={}&fg={}&theme={}&motion={}",
+        prompt_id,
+        st.accent.replace('#', "%23"),
+        accent_fg(&st.accent).replace('#', "%23"),
+        prompt_theme(&st.appearance),
+        prompt_motion(&st.motion)
+    );
     let app2 = app.clone();
     let id = prompt_id.to_string();
-    let hash = format!("id={}&accent={}&fg={}&theme={}", id, accent.replace('#', "%23"), accent_fg(accent).replace('#', "%23"), theme);
     let failed_app = app.clone();
     let failed_id = id.clone();
     let scheduled = app.run_on_main_thread(move || {
         let label = prompt_label(&id);
-        if app2.get_webview_window(&label).is_some() {
+        if let Some(w) = app2.get_webview_window(&label) {
+            if refresh {
+                // Never put anything secret in an event: Tauri delivers events by the
+                // listener's declared target, so the main window could listen to this one
+                // too. It only says "fetch your prompt again"; the prompt itself comes from
+                // `prompt_get`, which checks the caller's label.
+                let _ = w.emit_to(label.as_str(), "wm-prompt-refresh", ());
+            }
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
             return;
         }
-        let mut b = WebviewWindowBuilder::new(&app2, &label, WebviewUrl::App(format!("prompt.html#{hash}").into()))
-            .title("Watermelon")
-            .inner_size(440.0, 360.0)
-            .resizable(false)
-            .minimizable(false)
-            .maximizable(false)
-            .always_on_top(true)
-            .focused(true)
-            .center();
-        if let Some(main) = app2.get_webview_window("main") {
-            b = b.parent(&main).unwrap_or_else(|_| {
-                WebviewWindowBuilder::new(&app2, &label, WebviewUrl::App(format!("prompt.html#{hash}").into()))
-                    .title("Watermelon")
-                    .inner_size(440.0, 360.0)
-                    .always_on_top(true)
-                    .center()
-            });
-        }
-        if let Err(e) = b.build() {
-            log::error!("could not open the prompt window: {e}");
-            prompt_window_failed(&app2, &id, &e.to_string());
+        let builder = || {
+            WebviewWindowBuilder::new(&app2, &label, WebviewUrl::App(format!("prompt.html#{hash}").into()))
+                .title("Watermelon")
+                .inner_size(width, height)
+                .min_inner_size(360.0, 240.0)
+                .minimizable(false)
+                .maximizable(false)
+                .focused(true)
+        };
+        // With a parent, the window manager places it over the main window (an explicit
+        // position would override that); without one, center it and keep it on top.
+        let b = match app2.get_webview_window("main").map(|main| builder().parent(&main)) {
+            Some(Ok(b)) => b,
+            _ => builder().center().always_on_top(true),
+        };
+        match b.build() {
+            Ok(_) => {
+                PROMPT_WINDOWS.lock().unwrap_or_else(PoisonError::into_inner).insert(label, id);
+            }
+            Err(e) => {
+                log::error!("could not open the prompt window: {e}");
+                prompt_window_failed(&app2, &id, &e.to_string());
+            }
         }
     });
     if let Err(e) = scheduled {
@@ -112,12 +221,30 @@ fn open_prompt_window(app: &AppHandle, prompt_id: &str, accent: &str, theme: &st
     }
 }
 
-/// Without its window the prompt could never be answered: cancel it (the login or unlock
-/// fails right away instead of hanging) and say why.
+/// Brings a prompt's window forward, opening it again if it is gone (`prompt_focus`).
+fn show_prompt_window(app: &AppHandle, prompt_id: &str) {
+    let Some(state) = app.try_state::<commands::App>() else { return };
+    if let Some(view) = state.core.prompts.view(prompt_id) {
+        open_prompt_window(app, &state.core, prompt_id, &view, false);
+    }
+}
+
+/// Without its window the prompt could never be answered: end it (the login or unlock
+/// fails right away, with the reason, instead of hanging) and say why.
 fn prompt_window_failed(app: &AppHandle, prompt_id: &str, error: &str) {
     if let Some(state) = app.try_state::<commands::App>() {
-        let _ = state.core.prompts.respond_auth(prompt_id, None);
-        state.core.emit(Event::Notify { title: "Could not open the password prompt".into(), body: error.to_string(), kind: "error".into() });
+        state.core.prompts.end(prompt_id, Ending::WindowFailed(error.to_string()));
+        state.core.emit(Event::Notify { title: "Could not open the Watermelon prompt window".into(), body: error.to_string(), kind: "error".into() });
+    }
+}
+
+/// A prompt window went away. If its question is still open (it was closed before its
+/// script could answer, its web process died, or the main window destroyed it: main may
+/// destroy windows), cancel it: the safe answer, never a "yes".
+fn prompt_window_gone(app: &AppHandle, label: &str) {
+    let id = PROMPT_WINDOWS.lock().unwrap_or_else(PoisonError::into_inner).remove(label);
+    if let (Some(id), Some(state)) = (id, app.try_state::<commands::App>()) {
+        state.core.prompts.cancel(&id);
     }
 }
 
@@ -132,7 +259,10 @@ fn harden_process() {
     }
 }
 
-/// Locks the vault when the machine is about to sleep (logind's PrepareForSleep).
+/// Locks the vault when the machine is about to sleep (logind's PrepareForSleep). A
+/// "delay" inhibitor makes logind wait for that (at most its InhibitDelayMaxSec, 5 s by
+/// default), so the vault is locked before the machine suspends, not only after it wakes
+/// up. The inhibitor is released once locked and taken again after resuming.
 #[cfg(target_os = "linux")]
 fn watch_sleep(core: Arc<Core>) {
     std::thread::Builder::new()
@@ -140,12 +270,29 @@ fn watch_sleep(core: Arc<Core>) {
         .spawn(move || {
             let run = || -> zbus::Result<()> {
                 let conn = zbus::blocking::Connection::system()?;
-                let proxy = zbus::blocking::Proxy::new(&conn, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")?;
-                for msg in proxy.receive_signal("PrepareForSleep")? {
-                    if let Ok(true) = msg.body().deserialize::<bool>()
-                        && core.settings().security.lock_on_sleep
-                    {
-                        core.vault_lock();
+                let manager = zbus::blocking::Proxy::new(&conn, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")?;
+                let signals = manager.receive_signal("PrepareForSleep")?;
+                let inhibit = || match manager.call::<_, _, zbus::zvariant::OwnedFd>("Inhibit", &("sleep", "Watermelon", "Locking the vault", "delay")) {
+                    Ok(fd) => Some(fd),
+                    Err(e) => {
+                        log::info!("could not delay sleep until the vault is locked: {e}");
+                        None
+                    }
+                };
+                let mut held = inhibit();
+                for msg in signals {
+                    match msg.body().deserialize::<bool>() {
+                        Ok(true) => {
+                            // Only an open vault: locking again would also cancel an unlock
+                            // window open on the lock screen.
+                            if core.settings().security.lock_on_sleep && core.is_unlocked() {
+                                core.vault_lock();
+                            }
+                            // closing the descriptor lets the sleep go ahead
+                            drop(held.take());
+                        }
+                        Ok(false) if held.is_none() => held = inhibit(),
+                        _ => {}
                     }
                 }
                 Ok(())
@@ -157,9 +304,115 @@ fn watch_sleep(core: Arc<Core>) {
         .ok();
 }
 
+/// Locks the vault when the desktop session locks: logind's Lock signal for this session
+/// (`loginctl lock-session`, idle daemons) and a screen saver turning on
+/// (org.freedesktop.ScreenSaver, which KDE and others implement, or GNOME's own).
+#[cfg(target_os = "linux")]
+fn watch_screen_lock(core: Arc<Core>) {
+    fn lock(core: &Core) {
+        if core.settings().security.lock_on_screen_lock && core.is_unlocked() {
+            core.vault_lock();
+        }
+    }
+    fn watch(name: &str, run: impl FnOnce() -> zbus::Result<()> + Send + 'static) {
+        let what = name.to_string();
+        let _ = std::thread::Builder::new().name(what.clone()).spawn(move || {
+            if let Err(e) = run() {
+                log::info!("{what}: not watching for the screen lock: {e}");
+            }
+        });
+    }
+    let c = core.clone();
+    watch("wm-lock-watch", move || {
+        let conn = zbus::blocking::Connection::system()?;
+        let manager = zbus::blocking::Proxy::new(&conn, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")?;
+        let session: zbus::zvariant::OwnedObjectPath = manager.call("GetSessionByPID", &(std::process::id(),)).or_else(|e| match std::env::var("XDG_SESSION_ID") {
+            Ok(id) => manager.call("GetSession", &(id,)),
+            Err(_) => Err(e),
+        })?;
+        // Only logind itself can send as org.freedesktop.login1 on the system bus.
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .sender("org.freedesktop.login1")?
+            .path(session.as_str())?
+            .interface("org.freedesktop.login1.Session")?
+            .member("Lock")?
+            .build();
+        for msg in zbus::blocking::MessageIterator::for_match_rule(rule, &conn, None)? {
+            if msg.is_ok() {
+                lock(&c);
+            }
+        }
+        Ok(())
+    });
+    watch("wm-saver-watch", move || {
+        let conn = zbus::blocking::Connection::session()?;
+        // Any sender: the screen saver service differs between desktops (and a fake signal
+        // from one of the user's own programs can only lock the vault).
+        let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).member("ActiveChanged")?.build();
+        for msg in zbus::blocking::MessageIterator::for_match_rule(rule, &conn, None)? {
+            let Ok(msg) = msg else { continue };
+            let saver = msg.header().interface().is_some_and(|i| matches!(i.as_str(), "org.freedesktop.ScreenSaver" | "org.gnome.ScreenSaver"));
+            if saver && msg.body().deserialize::<bool>().unwrap_or(false) {
+                lock(&core);
+            }
+        }
+        Ok(())
+    });
+}
+
+/// Where the app's windows may navigate: its own pages only (and the dev server in debug
+/// builds). Anything else (a link, a redirect, `location = …` after an injection) is
+/// refused: web pages open in the browser, through the opener. New windows never open
+/// either: WebKitGTK creates none unless a handler is installed, and none is.
+fn app_url(url: &tauri::Url, dev: Option<&tauri::Url>) -> bool {
+    match url.scheme() {
+        "tauri" => url.host_str() == Some("localhost"),
+        "http" | "https" => url.host_str() == Some("tauri.localhost") || (cfg!(debug_assertions) && dev.is_some_and(|d| d.origin() == url.origin())),
+        _ => false,
+    }
+}
+
+/// The app's own plugin: the navigation guard, and what the UI reads before any of its
+/// scripts runs (`src/lib/state.svelte.ts`): the profile this run opened (each profile
+/// keeps its own localStorage keys) and this computer's host name (local shells report
+/// it in OSC 7).
+fn shell_plugin<R: tauri::Runtime>(profile: &str) -> tauri::plugin::TauriPlugin<R> {
+    let boot = serde_json::json!({ "profile": profile, "hostname": wm_core::terminal::local_hostname() });
+    tauri::plugin::Builder::new("wm-shell")
+        .js_init_script(format!("Object.defineProperty(window, '__WM_BOOT__', {{ value: Object.freeze({boot}) }});"))
+        .on_navigation(|webview, url| {
+            let ok = app_url(url, webview.config().build.dev_url.as_ref());
+            if !ok {
+                log::warn!("blocked a navigation of {} to {}://{}", webview.label(), url.scheme(), url.host_str().unwrap_or(""));
+            }
+            ok
+        })
+        .build()
+}
+
+/// The webview keeps its own data (localStorage with the tab layout and last folders,
+/// caches) in folders it creates world-readable: only this user may enter them.
+fn restrict_webview_dirs(app: &tauri::App) {
+    let path = app.path();
+    if let Ok(d) = path.app_local_data_dir()
+        && std::fs::create_dir_all(&d).is_ok()
+    {
+        let _ = wm_core::paths::restrict_dir(&d);
+    }
+    for d in [path.app_cache_dir(), path.app_config_dir()].into_iter().flatten() {
+        if d.is_dir() {
+            let _ = wm_core::paths::restrict_dir(&d);
+        }
+    }
+}
+
 fn spawn_background(core: Arc<Core>, app: AppHandle) {
     #[cfg(target_os = "linux")]
-    watch_sleep(core.clone());
+    {
+        watch_sleep(core.clone());
+        watch_screen_lock(core.clone());
+    }
     // auto-lock, and lock after sleep when logind isn't there to tell us
     {
         let core = core.clone();
@@ -176,7 +429,8 @@ fn spawn_background(core: Arc<Core>, app: AppHandle) {
                 // Locking saves the vault (encryption, fsync): off the async workers.
                 let c = core.clone();
                 let _ = tokio::task::spawn_blocking(move || {
-                    if lock_now {
+                    // (an already locked vault is left alone, see watch_sleep)
+                    if lock_now && c.is_unlocked() {
                         c.vault_lock();
                     }
                     c.check_auto_lock();
@@ -244,6 +498,9 @@ fn spawn_background(core: Arc<Core>, app: AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     harden_process();
+    // The open profile decides which vault and settings this run uses.
+    let base = Paths::detect();
+    let (profile, paths) = wm_core::profiles::active(&base);
     tauri::Builder::default()
         // First: a second launch hands over to the running app and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
@@ -262,18 +519,23 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .setup(|app| {
-            let sink = Arc::new(TauriSink { app: app.handle().clone() });
-            // The open profile decides which vault and settings this run uses.
-            let base = Paths::detect();
-            let (profile, paths) = wm_core::profiles::active(&base);
+        .plugin(shell_plugin(&profile.id))
+        .setup(move |app| {
+            restrict_webview_dirs(app);
+            let sink = Arc::new(TauriSink { app: app.handle().clone(), held: Mutex::new(Vec::new()) });
             let core = Core::new(paths, sink)?;
             wm_core::ops::clean_attachments(&core);
+            // copies left by "Open with local app" when the app last quit or crashed:
+            // deleted, or kept in the recovery folder when they hold unsaved edits
+            wm_core::ops::clean_open_copies_at_startup(&core);
             app.manage(commands::App { core: core.clone(), agents_prev: Default::default(), base, profile_id: profile.id });
             spawn_background(core, app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label().starts_with("prompt-") && matches!(event, tauri::WindowEvent::Destroyed) {
+                prompt_window_gone(window.app_handle(), window.label());
+            }
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 let state = window.state::<commands::App>();
                 let core = state.core.clone();
@@ -346,10 +608,14 @@ pub fn run() {
             commands::connection_close,
             commands::connections_list,
             commands::connection_test,
+            commands::prompt_get,
+            commands::auth_prompt_respond,
             commands::prompt_host_key_respond,
             commands::prompt_choice_respond,
-            commands::auth_prompt_get,
-            commands::auth_prompt_respond,
+            commands::prompt_secret_respond,
+            commands::prompt_copy_secret,
+            commands::prompt_focus,
+            commands::prompt_forgot_password,
             commands::terminal_open,
             commands::terminal_open_local,
             commands::terminal_write,
@@ -410,8 +676,10 @@ pub fn run() {
             commands::sync_status,
             commands::sync_configure,
             commands::sync_now,
-            commands::sync_pairing,
+            commands::sync_pair,
             commands::sync_join,
+            commands::sync_remove_snapshot,
+            commands::sync_leave,
             commands::device_revoke,
             commands::device_rename,
             commands::import_scan,
