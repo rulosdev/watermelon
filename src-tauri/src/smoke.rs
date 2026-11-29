@@ -123,19 +123,3 @@ pub fn answer(app: &AppHandle, id: &str) -> bool {
     });
     true
 }
-
-/// The smoke test ends by switching profiles, which restarts the app. A normal restart
-/// starts a new process and exits; under `tauri dev` that ends the dev command and its
-/// dev server, and the new process has no UI to run the second pass. In smoke mode the
-/// process image is replaced instead (same pid, so `tauri dev` keeps going). Descriptors
-/// are close-on-exec, so the profile lock and the single-instance name are released.
-pub fn restart_in_place() {
-    #[cfg(unix)]
-    if enabled() {
-        use std::os::unix::process::CommandExt;
-        if let Ok(exe) = std::env::current_exe() {
-            let err = std::process::Command::new(exe).args(std::env::args_os().skip(1)).exec();
-            eprintln!("[smoke] could not restart in place: {err}");
-        }
-    }
-}

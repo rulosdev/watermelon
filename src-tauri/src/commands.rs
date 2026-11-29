@@ -160,10 +160,26 @@ pub async fn profile_switch(app: tauri::AppHandle, s: S<'_>, id: String) -> Resu
     let base = s.base.clone();
     blocking(move || wm_core::profiles::set_active(&base, &id)).await?;
     let _ = tokio::time::timeout(std::time::Duration::from_secs(3), s.core.close_everything()).await;
-    #[cfg(debug_assertions)]
-    crate::smoke::restart_in_place();
+    #[cfg(all(debug_assertions, unix))]
+    restart_in_place(&app);
     app.request_restart();
     Ok(())
+}
+
+/// Debug builds only. A normal restart starts a new process and exits; under `tauri dev`
+/// the dev command sees its app exit and stops, dev server included, so the new process
+/// opens on a dead dev URL ("Connection reset by peer"). Here the process image is
+/// replaced instead: same pid, so `tauri dev` and the dev server keep running. Plugins
+/// release what they hold first (the single-instance name), and every other descriptor
+/// (the profile lock) is close-on-exec. Release builds restart the normal way.
+#[cfg(all(debug_assertions, unix))]
+fn restart_in_place(app: &tauri::AppHandle) {
+    use std::os::unix::process::CommandExt;
+    let Ok(exe) = std::env::current_exe() else { return };
+    app.cleanup_before_exit();
+    let err = std::process::Command::new(exe).args(std::env::args_os().skip(1)).exec();
+    // Only reached if exec failed: fall back to the normal restart.
+    eprintln!("could not restart in place: {err}");
 }
 
 /// Today in the local time zone, "YYYY-MM-DD".
