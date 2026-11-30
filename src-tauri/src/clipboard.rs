@@ -1,5 +1,7 @@
 //! Copies secrets (a recovery key, a pairing code) through the native clipboard instead of
-//! the webview's, so the copy can be marked as sensitive and taken back.
+//! the webview's, so the copy can be marked as sensitive and taken back. Also reads text for
+//! pasting into a terminal: WebKitGTK refuses the webview's own reader
+//! (`navigator.clipboard.readText`).
 //!
 //! On Linux the copy offers the text plus `x-kde-passwordManagerHint: secret`, which tells
 //! Klipper (and the clipboard managers that follow it) to keep it out of their history.
@@ -19,6 +21,20 @@ pub async fn copy_secret(app: &AppHandle, secret: Zeroizing<String>, clear_after
     })
     .map_err(|e| Error::Other(e.to_string()))?;
     rx.await.map_err(|_| Error::Other("the clipboard did not answer".into()))?
+}
+
+/// The clipboard's text, if it holds any.
+pub async fn read_text(app: &AppHandle) -> Result<Option<String>> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    // GTK only runs on the main thread; the text arrives in a callback.
+    app.run_on_main_thread(move || imp::read_text(move |text| {
+        let _ = tx.send(text);
+    }))
+    .map_err(|e| Error::Other(e.to_string()))?;
+    match tokio::time::timeout(std::time::Duration::from_secs(5), rx).await {
+        Ok(Ok(text)) => Ok(text),
+        _ => Err(Error::Other("The clipboard did not answer".into())),
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -75,6 +91,11 @@ mod imp {
         }
         Ok(())
     }
+
+    /// Asks the owner of the clipboard for its text; `done` gets it (None: no text).
+    pub fn read_text(done: impl FnOnce(Option<String>) + 'static) {
+        gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).request_text(move |_, text| done(text.map(str::to_string)));
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -84,5 +105,9 @@ mod imp {
 
     pub fn copy(_secret: Zeroizing<String>, _clear_after_secs: u32) -> Result<()> {
         Err(Error::Other("Copying secrets isn't supported on this system yet".into()))
+    }
+
+    pub fn read_text(done: impl FnOnce(Option<String>) + 'static) {
+        done(None);
     }
 }

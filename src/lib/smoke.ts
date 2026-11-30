@@ -182,6 +182,20 @@ export async function runSmoke(cfg: Record<string, string>): Promise<void> {
     return `${a.length} agents, ${sh.length} shells, ${scan.sources.length} import sources, sync ${sync.settings.enabled ? 'on' : 'off'}`;
   });
 
+  // Paste reads the clipboard natively (WebKitGTK refuses navigator.clipboard.readText).
+  // Never logs what it read: it's the user's clipboard.
+  await step('clipboard read for paste (native)', async () => {
+    try {
+      const text = await api.clipboardReadText();
+      if (typeof text !== 'string') throw new Error('no text came back');
+      return 'read through GTK';
+    } catch (e) {
+      // Without the focus (another window in front) the read is refused on purpose.
+      if (errorKind(e) === 'invalid' && /focus/.test(errorMessage(e))) return 'refused without the focus, as designed';
+      throw e;
+    }
+  });
+
   await step('main window cannot read or answer secure prompts', async () => {
     const refused: string[] = [];
     for (const [cmd, args] of [

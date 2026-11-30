@@ -609,6 +609,17 @@ pub fn prompt_focus(app: tauri::AppHandle, s: S<'_>, prompt_id: String) -> bool 
     true
 }
 
+/// The clipboard's text, for a paste (Ctrl+Shift+V, the terminal's Paste item): WebKitGTK
+/// refuses the webview's own reader. Only for the main window while it has the focus, so a
+/// page can't read the clipboard while the user is in another program.
+#[tauri::command]
+pub async fn clipboard_read_text(app: tauri::AppHandle, window: tauri::Window) -> Result<String> {
+    if window.label() != "main" || !window.is_focused().unwrap_or(false) {
+        return Err(Error::Invalid("Watermelon reads the clipboard only while its window has the focus".into()));
+    }
+    Ok(crate::clipboard::read_text(&app).await?.unwrap_or_default())
+}
+
 // ------------------------------------------------------------------ terminals
 
 fn sink(ch: Channel<InvokeResponseBody>) -> terminal::Output {

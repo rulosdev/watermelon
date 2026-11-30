@@ -616,6 +616,7 @@ pub fn run() {
             commands::prompt_copy_secret,
             commands::prompt_focus,
             commands::prompt_forgot_password,
+            commands::clipboard_read_text,
             commands::terminal_open,
             commands::terminal_open_local,
             commands::terminal_write,

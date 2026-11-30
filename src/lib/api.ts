@@ -143,6 +143,8 @@ export const api = {
   /** Brings a prompt's window forward (opening it again if it was lost). False when the
    *  prompt is no longer open: start the action over. */
   promptFocus: (promptId: string) => call<boolean>('prompt_focus', { promptId }),
+  /** The clipboard's text, read natively (WebKitGTK refuses `navigator.clipboard.readText`). */
+  clipboardReadText: () => call<string>('clipboard_read_text'),
 
   // terminals
   terminalOpen: async (hostId: string, cols: number, rows: number, onData: (d: Uint8Array) => void) =>

@@ -82,6 +82,7 @@
     "allow-connection-test",
     "allow-prompt-choice-respond",
     "allow-prompt-focus",
+    "allow-clipboard-read-text",
     "allow-terminal-open",
     "allow-terminal-open-local",
     "allow-terminal-write",

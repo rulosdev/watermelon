@@ -512,6 +512,8 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
       return r(undefined);
     case 'prompt_focus':
       return r(true);
+    case 'clipboard_read_text':
+      return r(await navigator.clipboard.readText().catch(() => ''));
     case 'terminal_open': {
       const h = db.library.hosts.find((x) => x.id === a.hostId);
       emit({ type: 'connectionState', hostId: a.hostId, state: 'connecting', message: null });

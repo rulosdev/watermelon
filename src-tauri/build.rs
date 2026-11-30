@@ -63,6 +63,7 @@ const COMMANDS: &[&str] = &[
     "prompt_copy_secret",
     "prompt_focus",
     "prompt_forgot_password",
+    "clipboard_read_text",
     "terminal_open",
     "terminal_open_local",
     "terminal_write",

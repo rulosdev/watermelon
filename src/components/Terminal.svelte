@@ -360,12 +360,12 @@
   }
 
   function readClipboard() {
-    navigator.clipboard
-      .readText()
+    api
+      .clipboardReadText()
       .then((t) => {
         if (t) doPaste(t);
       })
-      .catch(() => store.toast('warning', 'Could not read the clipboard'));
+      .catch((e) => store.error('Could not read the clipboard', e));
   }
 
   async function handlePasteEvent(e: ClipboardEvent) {
