@@ -1,0 +1,132 @@
+{
+  "title": "Tunnels",
+  "count": {
+    "saved": {
+      "one": "{count} saved",
+      "other": "{count} saved"
+    },
+    "running": {
+      "one": "{count} running",
+      "other": "{count} running"
+    }
+  },
+  "new": "New tunnel",
+  "edit": "Edit tunnel",
+  "unsaved": "unsaved",
+  "running": "running",
+  "noHosts": "A tunnel goes through one of your hosts. Add a host first.",
+  "newHost": "New host",
+  "missingHost": "missing host",
+  "presets": {
+    "postgres": "Database on the server, at localhost:5432 here",
+    "mysql": "MySQL or MariaDB on the server",
+    "onServer": "{name} on the server",
+    "http80": "A web server on port 80, opened here on 8080",
+    "http8080": "An app or dashboard on port 8080",
+    "kubernetes": "kubectl through the server; point kubeconfig at https://127.0.0.1:6443",
+    "socks": "Browse through the server: a SOCKS5 proxy at 127.0.0.1:1080"
+  },
+  "presetName": "{label} via {host}",
+  "presetNameProxy": "{label} proxy via {host}",
+  "defaultNameSocks": "SOCKS via {host}",
+  "discard": {
+    "title": "Discard changes?",
+    "named": "Your changes to “{name}” haven't been saved.",
+    "new": "Your changes to the new tunnel haven't been saved.",
+    "this": "Your changes to this tunnel haven't been saved.",
+    "confirm": "Discard"
+  },
+  "validate": {
+    "host": "Pick the host the tunnel goes through.",
+    "bindPort": "The listening port must be between 1 and 65535.",
+    "bindAddress": "The listening address can't contain spaces.",
+    "destHost": "Enter the destination host.",
+    "destHostSpaces": "The destination host can't contain spaces.",
+    "destPort": "The destination port must be between 1 and 65535."
+  },
+  "saved": {
+    "new": "Tunnel “{name}” saved",
+    "existing": "Saved “{name}”",
+    "restart": "Restart it to apply the changes."
+  },
+  "startFailed": "Could not start {name}",
+  "stopFailed": "Could not stop {name}",
+  "saveFailed": "Tunnel not saved",
+  "browserFailed": "Could not open the browser",
+  "delete": {
+    "done": "Deleted “{name}”",
+    "restoreFailed": "Tunnel not restored",
+    "failed": "Tunnel not deleted",
+    "title": "Delete tunnel “{name}”?",
+    "confirm": "Delete tunnel",
+    "body": "The saved tunnel is removed; you can undo right after.",
+    "bodyRunning": "It is running and will be stopped. The saved tunnel is removed; you can undo right after."
+  },
+  "openBrowser": "Open in browser",
+  "openUrl": "Open {url} in the browser",
+  "autoStart": "Start when the host connects",
+  "autoStartNamed": "Start {name} when the host connects",
+  "autoStartOff": "Turn off auto-start",
+  "menuDelete": "Delete…",
+  "kind": {
+    "local": "Local",
+    "remote": "Remote",
+    "dynamic": "Dynamic"
+  },
+  "kindTitle": {
+    "local": "Local forward",
+    "remote": "Remote forward",
+    "dynamic": "Dynamic (SOCKS) forward"
+  },
+  "list": {
+    "title": "Saved tunnels",
+    "autoStart": "Auto-start",
+    "public": "Reachable from other machines",
+    "allInterfaces": "all interfaces",
+    "traffic": "{in} in · {out} out",
+    "connections": {
+      "one": "{count} connection",
+      "other": "{count} connections"
+    },
+    "idle": "idle",
+    "starting": "starting",
+    "error": "error",
+    "errorDetail": "error: {detail}",
+    "stopped": "stopped"
+  },
+  "empty": {
+    "title": "No tunnels yet",
+    "body": "Reach a database or dashboard behind a server as if it ran on this computer, expose a local port on the server, or browse through a SOCKS proxy.",
+    "hint": "Pick a preset in the form, like PostgreSQL or SOCKS, then Save and start."
+  },
+  "form": {
+    "startFrom": "Start from",
+    "presets": "Presets",
+    "type": "Type",
+    "typeLabel": "Tunnel type",
+    "name": "Name",
+    "host": "Through host",
+    "hostProd": "{name} · production",
+    "port": "Port",
+    "listenLocal": "Listen on this computer",
+    "listenRemote": "Listen on the server",
+    "listenDynamic": "SOCKS5 proxy on this computer",
+    "destLocal": "Destination, seen from the server",
+    "destRemote": "Destination, seen from this computer",
+    "publicRemote": "Listening on {addr} makes this tunnel reachable from other machines that can reach the server. Starting it asks you to confirm.",
+    "publicLocal": "Listening on {addr} makes this tunnel reachable from other machines on your network. Starting it asks you to confirm.",
+    "privateRemote": "Only programs on the server can reach it. Listening on 0.0.0.0 asks first.",
+    "privateLocal": "Only this computer can reach it. Listening on 0.0.0.0 asks first.",
+    "conflict": "Port {port} is also used by “{name}”. Only one of them can run at a time.",
+    "autoStartHint": "Runs without a terminal open",
+    "saveStart": "Save and start"
+  },
+  "public": {
+    "title": "Reachable from other machines",
+    "confirm": "Start anyway",
+    "theServer": "the server",
+    "bodyRemote": "Anyone who can reach <code>{addr}</code> on {host} can use the tunnel to reach {dest}, without signing in. Use 127.0.0.1 unless other machines really need it.",
+    "bodyLocal": "Anyone who can reach <code>{addr}</code> on this computer can use the tunnel to reach {dest}, without signing in. Use 127.0.0.1 unless other machines really need it.",
+    "bodyDynamic": "Anyone who can reach <code>{addr}</code> on this computer can use the tunnel as a proxy into your network, without signing in. Use 127.0.0.1 unless other machines really need it."
+  }
+}

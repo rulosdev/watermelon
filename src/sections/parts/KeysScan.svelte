@@ -5,9 +5,9 @@
   import Modal from '../../components/Modal.svelte';
   import Icon from '../../components/Icon.svelte';
   import { api, errorMessage } from '../../lib/api';
+  import { t } from '../../lib/i18n.svelte';
   import { store } from '../../lib/state.svelte';
   import type * as T from '../../lib/types';
-  import { plural } from './HostsUtil';
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -58,18 +58,18 @@
       }
     }
     importing = false;
-    if (ok) store.toast('success', `Imported ${plural(ok, 'key')}`);
+    if (ok) store.toast('success', t('keys.scan.imported', { count: ok }));
   }
 </script>
 
-<Modal title="Find keys on disk" icon="search" width={680} onclose={importing ? null : onclose}>
-  <p class="mut">Looks in ~/.ssh, Downloads, Documents and Desktop, without following symlinks. Nothing is imported until you pick it.</p>
+<Modal title={t('keys.scan.title')} icon="search" width={680} onclose={importing ? null : onclose}>
+  <p class="mut">{t('keys.scan.intro')}</p>
   {#if scanning}
-    <div class="banner"><span class="spinner"></span>Scanning…</div>
+    <div class="banner"><span class="spinner"></span>{t('keys.scan.scanning')}</div>
   {:else if error}
     <div class="banner err"><Icon name="alert" />{error}</div>
   {:else if !found.length}
-    <div class="empty"><Icon name="key" size={22} /><h3>No private keys found</h3><p>You can still import a key file directly.</p></div>
+    <div class="empty"><Icon name="key" size={22} /><h3>{t('keys.scan.emptyTitle')}</h3><p>{t('keys.scan.emptyBody')}</p></div>
   {:else}
     <div class="list fk scroll">
       {#each found as k (k.path)}
@@ -80,23 +80,23 @@
           <Icon name="key" class={dup ? '' : 'acc'} />
           <div class="grow">
             <b class="mono selectable">{k.path}</b>
-            <small>{k.algorithm || 'unknown type'}{k.comment ? ` · ${k.comment}` : ''}{k.fingerprint ? ` · ${k.fingerprint}` : ''}</small>
+            <small>{k.algorithm || t('keys.scan.unknownType')}{k.comment ? ` · ${k.comment}` : ''}{k.fingerprint ? ` · ${k.fingerprint}` : ''}</small>
             {#if r && r !== 'imported'}<small class="bad">{r}</small>{/if}
           </div>
-          {#if k.encrypted}<span class="chip off">passphrase</span>{/if}
-          {#if dup}<span class="chip ok">already imported</span>{/if}
-          {#if r === 'imported'}<span class="chip ok">imported</span>{/if}
+          {#if k.encrypted}<span class="chip off">{t('keys.scan.chipPassphrase')}</span>{/if}
+          {#if dup}<span class="chip ok">{t('keys.scan.chipDuplicate')}</span>{/if}
+          {#if r === 'imported'}<span class="chip ok">{t('keys.scan.chipImported')}</span>{/if}
         </button>
       {/each}
     </div>
-    <p class="faint small">Keys with a passphrase keep it. If one is needed to read the key, the secure window asks for it.</p>
+    <p class="faint small">{t('keys.scan.note')}</p>
   {/if}
   {#snippet footer()}
-    <button class="btn ghost" onclick={scan} disabled={scanning || importing}><Icon name="refresh" size={14} />Scan again</button>
+    <button class="btn ghost" onclick={scan} disabled={scanning || importing}><Icon name="refresh" size={14} />{t('keys.scan.again')}</button>
     <span class="grow"></span>
-    <button class="btn" onclick={onclose} disabled={importing}>Close</button>
+    <button class="btn" onclick={onclose} disabled={importing}>{t('common.actions.close')}</button>
     <button class="btn pri" onclick={importPicked} disabled={!picked.size || importing || scanning}>
-      {#if importing}<span class="spinner"></span>{:else}<Icon name="download" size={14} />{/if}Import {picked.size ? plural(picked.size, 'key') : ''}
+      {#if importing}<span class="spinner"></span>{:else}<Icon name="download" size={14} />{/if}{picked.size ? t('keys.scan.importN', { count: picked.size }) : t('common.actions.import')}
     </button>
   {/snippet}
 </Modal>

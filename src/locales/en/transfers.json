@@ -1,0 +1,118 @@
+{
+  "title": "Transfers",
+  "status": {
+    "rate": "{rate} right now",
+    "waiting": "Waiting",
+    "idle": "Idle"
+  },
+  "pauseAll": "Pause all",
+  "resumeAll": "Resume all",
+  "resumeAllCount": "Resume all ({count})",
+  "clearFinished": "Clear finished",
+  "newTransfer": "New transfer",
+  "theServer": "the server",
+  "limit": {
+    "label": "Bandwidth limit",
+    "title": "Bandwidth limit for all transfers",
+    "option": "Limit: {limit}",
+    "optionNone": "Limit: none",
+    "custom": "Custom…",
+    "none": "No limit",
+    "message": "Megabytes per second for all transfers together. 0 removes the limit.",
+    "placeholder": "e.g. 20",
+    "set": "Set limit",
+    "invalid": "Enter a number of megabytes per second"
+  },
+  "tiles": {
+    "active": "Active",
+    "queued": "Queued",
+    "paused": "{count} paused",
+    "movedToday": "Moved today",
+    "avgSpeed": "Average speed"
+  },
+  "throughput": {
+    "title": "Throughput",
+    "window": "· last 2 minutes",
+    "peak": "peak {rate}",
+    "idle": "Nothing moving right now"
+  },
+  "history": {
+    "title": "History",
+    "finished": { "one": "{count} finished", "other": "{count} finished" },
+    "nameFiles": { "one": "{name} ({count} file)", "other": "{name} ({count} files)" },
+    "detail": "{host} · {size} · {ago}",
+    "detailCancelled": "{host} · {size} · cancelled · {ago}",
+    "checksumOk": "checksum ok",
+    "checksumOkTitle": "SHA-256 matched on both sides",
+    "checksumMismatch": "checksum mismatch",
+    "openOn": "Open {name} on {host}",
+    "openOnServer": "Open {name} on the server",
+    "showInFolder": "Show in folder",
+    "underSecond": "< 1 s",
+    "empty": "Finished transfers show up here."
+  },
+  "queue": {
+    "title": "Queue",
+    "active": { "one": "{count} active", "other": "{count} active" },
+    "queued": { "one": "{count} queued", "other": "{count} queued" },
+    "paused": { "one": "{count} paused", "other": "{count} paused" },
+    "parallel": { "one": "{count} in parallel", "other": "{count} in parallel" },
+    "files": { "one": "{done}/{count} file", "other": "{done}/{count} files" },
+    "progress": "{done} of {total}",
+    "retry": "retry {n}/{max}",
+    "statePaused": "paused",
+    "stateQueued": "queued",
+    "starting": "starting…",
+    "resume": "Resume",
+    "pause": "Pause",
+    "emptyTitle": "No transfers in the queue",
+    "emptyBody": "Drag files between panes in a Files tab, or start one here. Transfers keep running after their tab closes."
+  },
+  "cancel": {
+    "title": "Cancel {name}?",
+    "message": "{done} of {total} are done.",
+    "confirm": "Cancel transfer"
+  },
+  "paused": {
+    "title": "Transfers paused",
+    "body": "Resume them from the queue, or all at once with Resume all."
+  },
+  "error": {
+    "refresh": "Could not refresh transfers",
+    "retry": "Could not retry",
+    "cancel": "Could not cancel",
+    "pause": "Could not pause",
+    "resume": "Could not resume",
+    "resumeSome": { "one": "{count} transfer could not resume", "other": "{count} transfers could not resume" },
+    "clear": "Could not clear the history",
+    "openFolder": "Could not open the folder"
+  },
+  "new": {
+    "title": "New upload",
+    "from": "From this computer",
+    "addFiles": "Add files…",
+    "addFolders": "Add folders…",
+    "pickFiles": "Files to upload",
+    "pickFolders": "Folders to upload",
+    "noneSelected": "Nothing selected yet",
+    "toServerLabel": "To server",
+    "hostConnected": "{host} · connected",
+    "conflictLabel": "If a file already exists",
+    "conflict": {
+      "ask": "Ask me",
+      "overwrite": "Replace it",
+      "skip": "Skip it",
+      "rename": "Keep both (rename)",
+      "newer": "Replace only if older"
+    },
+    "destLabel": "Folder on the server",
+    "destPlaceholder": "Home folder",
+    "destHint": "Leave empty for the home folder. The last folder you opened on this server is filled in.",
+    "start": "Start upload",
+    "startedOne": "Uploading {name}",
+    "startedMany": { "one": "Uploading {count} item", "other": "Uploading {count} items" },
+    "toHost": "To {host}: {path}",
+    "toServer": "To the server: {path}",
+    "failed": "The upload could not start"
+  }
+}

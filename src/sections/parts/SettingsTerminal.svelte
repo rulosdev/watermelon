@@ -5,6 +5,7 @@
   import type * as T from '../../lib/types';
   import { safeColor } from './HostsUtil';
   import { TERM_THEMES, termColors, termThemeById } from '../../lib/termThemes';
+  import { t } from '../../lib/i18n.svelte';
 
   const term = $derived(store.settings!.terminal);
   /** Settings can come from another device: only a known shape becomes a class name. */
@@ -35,11 +36,11 @@
   function setRule(i: number, patch: Partial<T.HighlightRule>) {
     if (patch.pattern !== undefined) {
       if (!patch.pattern.trim()) {
-        ruleErrors[i] = 'The pattern is empty.';
+        ruleErrors[i] = t('terminal.settings.rules.emptyPattern');
         return;
       }
       if (!compile(patch.pattern)) {
-        ruleErrors[i] = 'Not a valid regular expression.';
+        ruleErrors[i] = t('terminal.settings.rules.invalidPattern');
         return;
       }
       delete ruleErrors[i];
@@ -66,6 +67,9 @@
   });
   const current = $derived(termThemeById(term.theme).id);
   const preview = $derived(swatches.find((t) => t.id === current)?.c);
+  // the theme loop below names its item `t`: these are read outside it
+  const autoTitle = $derived(t('terminal.settings.themeAutoTitle'));
+  const autoTag = $derived(t('terminal.settings.themeAuto'));
 
   const SAMPLE = [
     '$ journalctl -u api -n 4',
@@ -103,22 +107,22 @@
 </script>
 
 <div class="card">
-  <div class="hd">Text</div>
+  <div class="hd">{t('terminal.settings.text')}</div>
   <div class="opt">
-    <div class="t"><b>Font family</b><small>Comma-separated fallbacks; Nerd Font icons work when installed</small></div>
-    <input class="input mono wide" value={term.fontFamily} onchange={(e) => setTerm('fontFamily', e.currentTarget.value.trim() || 'monospace')} aria-label="Font family" />
+    <div class="t"><b>{t('terminal.settings.fontFamily')}</b><small>{t('terminal.settings.fontFamilyHint')}</small></div>
+    <input class="input mono wide" value={term.fontFamily} onchange={(e) => setTerm('fontFamily', e.currentTarget.value.trim() || 'monospace')} aria-label={t('terminal.settings.fontFamily')} />
   </div>
   <div class="opt">
-    <div class="t"><b>Font size</b><small>Ctrl + and Ctrl − change it in the terminal</small></div>
-    <input class="input mono num" type="number" min="8" max="32" value={term.fontSize} onchange={(e) => setTerm('fontSize', num(e, 8, 32, 13))} aria-label="Font size" />
+    <div class="t"><b>{t('terminal.settings.fontSize')}</b><small>{t('terminal.settings.fontSizeHint')}</small></div>
+    <input class="input mono num" type="number" min="8" max="32" value={term.fontSize} onchange={(e) => setTerm('fontSize', num(e, 8, 32, 13))} aria-label={t('terminal.settings.fontSize')} />
   </div>
   <div class="opt">
-    <div class="t"><b>Line height</b></div>
-    <input class="input mono num" type="number" min="1" max="2" step="0.05" value={term.lineHeight} onchange={(e) => setTerm('lineHeight', num(e, 1, 2, 1.2))} aria-label="Line height" />
+    <div class="t"><b>{t('terminal.settings.lineHeight')}</b></div>
+    <input class="input mono num" type="number" min="1" max="2" step="0.05" value={term.lineHeight} onchange={(e) => setTerm('lineHeight', num(e, 1, 2, 1.2))} aria-label={t('terminal.settings.lineHeight')} />
   </div>
   <div class="opt">
-    <div class="t"><b>Ligatures</b><small>Join characters like -> and != in fonts that support it</small></div>
-    <button class="toggle" class:on={term.ligatures} role="switch" aria-checked={term.ligatures} aria-label="Ligatures" onclick={() => setTerm('ligatures', !term.ligatures)}></button>
+    <div class="t"><b>{t('terminal.settings.ligatures')}</b><small>{t('terminal.settings.ligaturesHint')}</small></div>
+    <button class="toggle" class:on={term.ligatures} role="switch" aria-checked={term.ligatures} aria-label={t('terminal.settings.ligatures')} onclick={() => setTerm('ligatures', !term.ligatures)}></button>
   </div>
   <div class="pvw" style:background={preview?.background} style:color={preview?.foreground}>
     {#each SAMPLE as line, i (i)}
@@ -130,10 +134,10 @@
 </div>
 
 <div class="card">
-  <div class="hd">Colors<span class="mut">· a host can use its own (Host → Terminal)</span></div>
-  <div class="themes" role="radiogroup" aria-label="Terminal theme">
+  <div class="hd">{t('terminal.settings.colors')}<span class="mut">{t('terminal.settings.colorsHint')}</span></div>
+  <div class="themes" role="radiogroup" aria-label={t('terminal.settings.themeLabel')}>
     {#each swatches as t (t.id)}
-      <button class="th" class:on={current === t.id} role="radio" aria-checked={current === t.id} title={t.id === 'watermelon' ? 'Follows the app: dark or light, with your accent' : t.name} onclick={() => setTerm('theme', t.id)}>
+      <button class="th" class:on={current === t.id} role="radio" aria-checked={current === t.id} title={t.id === 'watermelon' ? autoTitle : t.name} onclick={() => setTerm('theme', t.id)}>
         <span class="tpv mono" style:background={t.c.background} style:color={t.c.foreground}>
           <span><b style:color={t.c.green}>~</b> <b style:color={t.c.blue}>ls</b></span>
           <span class="dots">
@@ -141,70 +145,70 @@
           </span>
           <span class="tcur" style:background={t.c.cursor}></span>
         </span>
-        <span class="tn">{t.name}{#if t.id === 'watermelon'}<small class="mut">&nbsp;· auto</small>{/if}</span>
+        <span class="tn">{t.name}{#if t.id === 'watermelon'}<small class="mut">&nbsp;{autoTag}</small>{/if}</span>
       </button>
     {/each}
   </div>
 </div>
 
 <div class="card">
-  <div class="hd">Behavior</div>
+  <div class="hd">{t('terminal.settings.behavior')}</div>
   <div class="opt">
-    <div class="t"><b>Cursor</b></div>
-    <div class="seg" role="radiogroup" aria-label="Cursor style">
+    <div class="t"><b>{t('terminal.settings.cursor')}</b></div>
+    <div class="seg" role="radiogroup" aria-label={t('terminal.settings.cursorStyle')}>
       {#each CURSORS as c (c)}
-        <button class:on={term.cursorStyle === c} role="radio" aria-checked={term.cursorStyle === c} onclick={() => setTerm('cursorStyle', c)}>{c[0].toUpperCase() + c.slice(1)}</button>
+        <button class:on={term.cursorStyle === c} role="radio" aria-checked={term.cursorStyle === c} onclick={() => setTerm('cursorStyle', c)}>{t(`terminal.settings.cursorStyles.${c}`)}</button>
       {/each}
     </div>
   </div>
   <div class="opt">
-    <div class="t"><b>Blinking cursor</b></div>
-    <button class="toggle" class:on={term.cursorBlink} role="switch" aria-checked={term.cursorBlink} aria-label="Blinking cursor" onclick={() => setTerm('cursorBlink', !term.cursorBlink)}></button>
+    <div class="t"><b>{t('terminal.settings.cursorBlink')}</b></div>
+    <button class="toggle" class:on={term.cursorBlink} role="switch" aria-checked={term.cursorBlink} aria-label={t('terminal.settings.cursorBlink')} onclick={() => setTerm('cursorBlink', !term.cursorBlink)}></button>
   </div>
   <div class="opt">
-    <div class="t"><b>Scrollback</b><small>Lines kept per terminal</small></div>
-    <input class="input mono num" type="number" min="500" max="200000" step="500" value={term.scrollback} onchange={(e) => setTerm('scrollback', num(e, 500, 200000, 10000))} aria-label="Scrollback lines" />
+    <div class="t"><b>{t('terminal.settings.scrollback')}</b><small>{t('terminal.settings.scrollbackHint')}</small></div>
+    <input class="input mono num" type="number" min="500" max="200000" step="500" value={term.scrollback} onchange={(e) => setTerm('scrollback', num(e, 500, 200000, 10000))} aria-label={t('terminal.settings.scrollbackLabel')} />
   </div>
   <div class="opt">
-    <div class="t"><b>Copy on select</b><small>Selected text goes to the clipboard right away</small></div>
-    <button class="toggle" class:on={term.copyOnSelect} role="switch" aria-checked={term.copyOnSelect} aria-label="Copy on select" onclick={() => setTerm('copyOnSelect', !term.copyOnSelect)}></button>
+    <div class="t"><b>{t('terminal.settings.copyOnSelect')}</b><small>{t('terminal.settings.copyOnSelectHint')}</small></div>
+    <button class="toggle" class:on={term.copyOnSelect} role="switch" aria-checked={term.copyOnSelect} aria-label={t('terminal.settings.copyOnSelect')} onclick={() => setTerm('copyOnSelect', !term.copyOnSelect)}></button>
   </div>
   <div class="opt">
-    <div class="t"><b>Bell</b></div>
-    <select class="input" value={term.bell} onchange={(e) => setTerm('bell', e.currentTarget.value as T.TerminalSettings['bell'])} aria-label="Bell">
-      <option value="visual">Flash the tab</option>
-      <option value="sound">Play a sound</option>
-      <option value="none">Off</option>
+    <div class="t"><b>{t('terminal.settings.bell')}</b></div>
+    <select class="input" value={term.bell} onchange={(e) => setTerm('bell', e.currentTarget.value as T.TerminalSettings['bell'])} aria-label={t('terminal.settings.bell')}>
+      <option value="visual">{t('terminal.settings.bellVisual')}</option>
+      <option value="sound">{t('terminal.settings.bellSound')}</option>
+      <option value="none">{t('terminal.settings.bellOff')}</option>
     </select>
   </div>
   <div class="opt">
-    <div class="t"><b>Renderer</b><small>Use DOM if text looks garbled; WebGL is fragile on some Linux drivers</small></div>
-    <select class="input" value={term.renderer} onchange={(e) => setTerm('renderer', e.currentTarget.value as T.TerminalSettings['renderer'])} aria-label="Renderer">
-      <option value="auto">Automatic</option>
-      <option value="webgl">WebGL (fastest)</option>
-      <option value="dom">DOM (most compatible)</option>
+    <div class="t"><b>{t('terminal.settings.renderer')}</b><small>{t('terminal.settings.rendererHint')}</small></div>
+    <select class="input" value={term.renderer} onchange={(e) => setTerm('renderer', e.currentTarget.value as T.TerminalSettings['renderer'])} aria-label={t('terminal.settings.renderer')}>
+      <option value="auto">{t('terminal.settings.rendererAuto')}</option>
+      <option value="webgl">{t('terminal.settings.rendererWebgl')}</option>
+      <option value="dom">{t('terminal.settings.rendererDom')}</option>
     </select>
   </div>
 </div>
 
 <div class="card">
-  <div class="hd">Highlight rules<span class="mut">· regular expressions colored in the output</span><span class="grow"></span><button class="btn sm" onclick={addRule}><Icon name="plus" size={13} />Add rule</button></div>
+  <div class="hd">{t('terminal.settings.rules.title')}<span class="mut">{t('terminal.settings.rules.hint')}</span><span class="grow"></span><button class="btn sm" onclick={addRule}><Icon name="plus" size={13} />{t('terminal.settings.rules.add')}</button></div>
   {#if rules.length}
     <div class="rules">
       {#each rules as r, i (i)}
         <div class="rule">
-          <input class="input mono" value={r.pattern} onchange={(e) => setRule(i, { pattern: e.currentTarget.value })} aria-label="Pattern" aria-invalid={!!ruleErrors[i]} spellcheck="false" />
-          <label class="cp" style="background:{safeColor(r.color) ?? 'transparent'}" title="Color">
-            <input type="color" value={r.color} onchange={(e) => setRule(i, { color: e.currentTarget.value })} aria-label="Highlight color" />
+          <input class="input mono" value={r.pattern} onchange={(e) => setRule(i, { pattern: e.currentTarget.value })} aria-label={t('terminal.settings.rules.pattern')} aria-invalid={!!ruleErrors[i]} spellcheck="false" />
+          <label class="cp" style="background:{safeColor(r.color) ?? 'transparent'}" title={t('terminal.settings.rules.color')}>
+            <input type="color" value={r.color} onchange={(e) => setRule(i, { color: e.currentTarget.value })} aria-label={t('terminal.settings.rules.colorLabel')} />
           </label>
-          <button class="toggle" class:on={r.enabled} role="switch" aria-checked={r.enabled} aria-label="Rule enabled" onclick={() => setRule(i, { enabled: !r.enabled })}></button>
-          <button class="iconbtn" onclick={() => removeRule(i)} aria-label="Remove rule"><Icon name="trash" size={14} /></button>
+          <button class="toggle" class:on={r.enabled} role="switch" aria-checked={r.enabled} aria-label={t('terminal.settings.rules.enabled')} onclick={() => setRule(i, { enabled: !r.enabled })}></button>
+          <button class="iconbtn" onclick={() => removeRule(i)} aria-label={t('terminal.settings.rules.remove')}><Icon name="trash" size={14} /></button>
           {#if ruleErrors[i]}<span class="err rerr">{ruleErrors[i]}</span>{/if}
         </div>
       {/each}
     </div>
   {:else}
-    <div class="bd"><p class="mut">No rules. Add one to color words like ERROR or WARN in every terminal.</p></div>
+    <div class="bd"><p class="mut">{t('terminal.settings.rules.empty')}</p></div>
   {/if}
 </div>
 

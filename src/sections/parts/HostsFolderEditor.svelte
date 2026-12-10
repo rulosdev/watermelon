@@ -4,6 +4,7 @@
   import Modal from '../../components/Modal.svelte';
   import Icon from '../../components/Icon.svelte';
   import { api } from '../../lib/api';
+  import { t } from '../../lib/i18n.svelte';
   import { store } from '../../lib/state.svelte';
   import type * as T from '../../lib/types';
   import HostsPicker from './HostsPicker.svelte';
@@ -41,10 +42,10 @@
   const inside = $derived(f.id ? store.library.hosts.filter((h) => h.folderId === f.id).length : 0);
 
   const ENVS: { v: T.Environment | null; label: string }[] = [
-    { v: null, label: 'Not set' },
-    { v: 'production', label: 'Production' },
-    { v: 'staging', label: 'Staging' },
-    { v: 'dev', label: 'Dev' },
+    { v: null, get label() { return t('hosts.folderEditor.notSet'); } },
+    { v: 'production', get label() { return t('common.env.production'); } },
+    { v: 'staging', get label() { return t('common.env.staging'); } },
+    { v: 'dev', get label() { return t('common.env.dev'); } },
   ];
 
   function setChain(next: string[]) {
@@ -62,12 +63,12 @@
   async function save() {
     error = null;
     if (!f.name.trim()) {
-      error = 'The folder needs a name.';
+      error = t('hosts.folderEditor.nameRequired');
       return;
     }
     const p = portText.trim() ? Number(portText) : null;
     if (p !== null && !isValidPort(p)) {
-      error = 'The default port must be between 1 and 65535.';
+      error = t('hosts.folderEditor.portRange');
       return;
     }
     f.defaults.port = p;
@@ -75,27 +76,27 @@
     saving = true;
     try {
       const saved = await api.folderSave({ ...($state.snapshot(f) as T.Folder), name: f.name.trim() });
-      store.toast('success', isNew ? `Folder “${saved.name}” created` : 'Folder saved');
+      store.toast('success', isNew ? t('hosts.folderEditor.created', { name: saved.name }) : t('hosts.folderEditor.saved'));
       onclose();
       onsaved?.(saved);
     } catch (e) {
-      store.error('Folder not saved', e);
+      store.error(t('hosts.folderEditor.notSaved'), e);
     } finally {
       saving = false;
     }
   }
 </script>
 
-<Modal title={isNew ? 'New folder' : `Folder · ${folder?.name ?? ''}`} icon="folder" width={600} onclose={picking ? null : onclose}>
+<Modal title={isNew ? t('hosts.folders.new') : t('hosts.folderEditor.titleEdit', { name: folder?.name ?? '' })} icon="folder" width={600} onclose={picking ? null : onclose}>
   <div class="grid2">
     <div class="field">
-      <label for="fd-name">Name</label>
-      <input id="fd-name" bind:this={nameEl} class="input" bind:value={f.name} placeholder="Production" onkeydown={(e) => e.key === 'Enter' && save()} />
+      <label for="fd-name">{t('hosts.folderEditor.name')}</label>
+      <input id="fd-name" bind:this={nameEl} class="input" bind:value={f.name} placeholder={t('hosts.folderEditor.namePlaceholder')} onkeydown={(e) => e.key === 'Enter' && save()} />
     </div>
     <div class="field">
-      <label for="fd-parent">Inside</label>
+      <label for="fd-parent">{t('hosts.folderEditor.inside')}</label>
       <select id="fd-parent" class="input" bind:value={f.parentId}>
-        <option value={null}>Top level</option>
+        <option value={null}>{t('hosts.folderEditor.topLevel')}</option>
         {#each parents as p (p.folder.id)}
           <option value={p.folder.id}>{'\u00A0\u00A0\u00A0'.repeat(p.depth)}{p.folder.name}</option>
         {/each}
@@ -103,30 +104,30 @@
     </div>
   </div>
 
-  <div class="label sect">Defaults for hosts inside{#if inside} <span class="mut">· {inside} {inside === 1 ? 'host' : 'hosts'}</span>{/if}</div>
-  <p class="mut hint">Hosts use these when they leave the field empty. A host can override any of them.</p>
+  <div class="label sect">{t('hosts.folderEditor.defaults')}{#if inside} <span class="mut">· {t('common.count.hosts', { count: inside })}</span>{/if}</div>
+  <p class="mut hint">{t('hosts.folderEditor.defaultsHint')}</p>
 
   <div class="grid3">
     <div class="field">
-      <label for="fd-user">User</label>
-      <input id="fd-user" class="input mono" value={f.defaults.user ?? ''} oninput={(e) => (f.defaults.user = e.currentTarget.value || null)} placeholder="not set" />
+      <label for="fd-user">{t('hosts.field.user')}</label>
+      <input id="fd-user" class="input mono" value={f.defaults.user ?? ''} oninput={(e) => (f.defaults.user = e.currentTarget.value || null)} placeholder={t('hosts.folderEditor.notSetPlaceholder')} />
     </div>
     <div class="field">
-      <label for="fd-port">Port</label>
+      <label for="fd-port">{t('hosts.field.port')}</label>
       <input id="fd-port" class="input mono" inputmode="numeric" bind:value={portText} placeholder="22" />
     </div>
     <div class="field">
-      <label for="fd-ident">Identity</label>
+      <label for="fd-ident">{t('hosts.field.identity')}</label>
       <select id="fd-ident" class="input" bind:value={f.defaults.identityId}>
-        <option value={null}>Not set</option>
+        <option value={null}>{t('hosts.folderEditor.notSet')}</option>
         {#each store.library.identities as i (i.id)}<option value={i.id}>{i.name}</option>{/each}
       </select>
     </div>
   </div>
 
   <div class="field">
-    <span class="label">Environment</span>
-    <div class="seg" role="radiogroup" aria-label="Environment">
+    <span class="label">{t('hosts.field.environment')}</span>
+    <div class="seg" role="radiogroup" aria-label={t('hosts.field.environment')}>
       {#each ENVS as e (e.label)}
         <button class:on={f.defaults.environment === e.v || (e.v === null && f.defaults.environment === 'none')} role="radio" aria-checked={f.defaults.environment === e.v} onclick={() => (f.defaults.environment = e.v)}>
           {e.label}
@@ -136,31 +137,31 @@
   </div>
 
   <div class="field">
-    <span class="label">Color</span>
+    <span class="label">{t('hosts.field.color')}</span>
     <div class="row swatches">
-      <button class="sw none" class:on={!f.defaults.color} onclick={() => (f.defaults.color = null)} aria-label="No color" title="No color"><Icon name="x" size={12} /></button>
+      <button class="sw none" class:on={!f.defaults.color} onclick={() => (f.defaults.color = null)} aria-label={t('hosts.field.noColor')} title={t('hosts.field.noColor')}><Icon name="x" size={12} /></button>
       {#each HOST_COLORS as c (c)}
-        <button class="sw" class:on={f.defaults.color?.toLowerCase() === c.toLowerCase()} style="background:{c}" onclick={() => (f.defaults.color = c)} aria-label="Color {c}" title={c}></button>
+        <button class="sw" class:on={f.defaults.color?.toLowerCase() === c.toLowerCase()} style="background:{c}" onclick={() => (f.defaults.color = c)} aria-label={t('hosts.field.colorSwatch', { color: c })} title={c}></button>
       {/each}
     </div>
   </div>
 
   <div class="field">
-    <span class="label">Jump chain</span>
+    <span class="label">{t('hosts.jump.chain')}</span>
     <div class="chainrow">
-      <span class="hop"><Icon name="home" size={13} />This computer</span>
+      <span class="hop"><Icon name="home" size={13} />{t('hosts.jump.thisComputer')}</span>
       {#each chain as id, i (id)}
         <Icon name="right" size={13} />
         <span class="hop">
-          <Icon name="server" size={13} />{store.hostById(id)?.label ?? 'missing host'}
-          <button class="mini" onclick={() => move(i, -1)} disabled={i === 0} aria-label="Move earlier"><Icon name="chevl" size={11} /></button>
-          <button class="mini" onclick={() => move(i, 1)} disabled={i === chain.length - 1} aria-label="Move later"><Icon name="chev" size={11} /></button>
-          <button class="mini" onclick={() => setChain(chain.filter((x) => x !== id))} aria-label="Remove hop"><Icon name="x" size={11} /></button>
+          <Icon name="server" size={13} />{store.hostById(id)?.label ?? t('hosts.jump.missingHost')}
+          <button class="mini" onclick={() => move(i, -1)} disabled={i === 0} aria-label={t('hosts.jump.moveEarlier')}><Icon name="chevl" size={11} /></button>
+          <button class="mini" onclick={() => move(i, 1)} disabled={i === chain.length - 1} aria-label={t('hosts.jump.moveLater')}><Icon name="chev" size={11} /></button>
+          <button class="mini" onclick={() => setChain(chain.filter((x) => x !== id))} aria-label={t('hosts.jump.removeHop')}><Icon name="x" size={11} /></button>
         </span>
       {/each}
       <Icon name="right" size={13} />
-      <span class="hop on"><Icon name="folder" size={13} />hosts in this folder</span>
-      <button class="btn sm ghost" onclick={() => (picking = true)}><Icon name="plus" size={13} />Add hop</button>
+      <span class="hop on"><Icon name="folder" size={13} />{t('hosts.jump.hostsInFolder')}</span>
+      <button class="btn sm ghost" onclick={() => (picking = true)}><Icon name="plus" size={13} />{t('hosts.jump.addHop')}</button>
     </div>
   </div>
 
@@ -168,17 +169,17 @@
 
   {#snippet footer()}
     <span class="grow"></span>
-    <button class="btn" onclick={onclose}>Cancel</button>
-    <button class="btn pri" onclick={save} disabled={saving}>{#if saving}<span class="spinner"></span>{:else}<Icon name="check" size={14} />{/if}{isNew ? 'Create folder' : 'Save folder'}</button>
+    <button class="btn" onclick={onclose}>{t('common.actions.cancel')}</button>
+    <button class="btn pri" onclick={save} disabled={saving}>{#if saving}<span class="spinner"></span>{:else}<Icon name="check" size={14} />{/if}{isNew ? t('hosts.folderEditor.create') : t('hosts.folderEditor.save')}</button>
   {/snippet}
 </Modal>
 
 {#if picking}
   <HostsPicker
-    title="Add a jump host"
+    title={t('hosts.jump.pickTitle')}
     multiple={false}
     exclude={chain}
-    confirmLabel="Add hop"
+    confirmLabel={t('hosts.jump.addHop')}
     onpick={(ids) => {
       setChain([...chain, ...ids]);
       picking = false;

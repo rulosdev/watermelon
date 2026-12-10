@@ -13,8 +13,10 @@
   import Logo from '../components/Logo.svelte';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
+  import Trans from '../components/Trans.svelte';
   import ProfilesPanel from '../components/ProfilesPanel.svelte';
   import { api, errorKind, errorMessage, isTauri } from '../lib/api';
+  import { fmtDay, t, tParts } from '../lib/i18n.svelte';
   import { store, type MenuItem } from '../lib/state.svelte';
   import { reloadLocalBookmarks } from '../lib/bookmarks.svelte';
   import { shake } from '../lib/motion';
@@ -38,7 +40,7 @@
   let box: HTMLElement | undefined = $state();
 
   let confirmText = $state('');
-  const CONFIRM = 'start over';
+  const CONFIRM = $derived(t('lock.startOver.phrase').toLowerCase());
 
   let profiles = $state<ProfileInfo[]>([]);
   let manage = $state(false);
@@ -92,6 +94,15 @@
 
   const runningTunnels = $derived(Object.values(store.tunnelStatus).filter((t) => t.status === 'running').length);
   const runningTransfers = $derived(store.transfers.filter((t) => t.state === 'running').length);
+  const runningText = $derived(
+    runningTunnels && runningTransfers
+      ? t('lock.unlock.both', { tunnels: t('lock.unlock.tunnelCount', { count: runningTunnels }), transfers: t('lock.unlock.transferCount', { count: runningTransfers }) })
+      : runningTunnels
+        ? t('lock.unlock.tunnels', { count: runningTunnels })
+        : t('lock.unlock.transfers', { count: runningTransfers }),
+  );
+  /** The name the core gives the archived vault (it names it in English, like this). */
+  const archivedName = $derived(`${current?.name ?? 'Default'} (archived ${new Date().toISOString().slice(0, 10)})`);
 
   function go(m: Mode) {
     mode = m;
@@ -151,7 +162,7 @@
       async () => {
         await api.vaultRecover();
         await store.afterUnlock();
-        store.toast('success', 'Vault opened with your recovery key', 'Your new master password is set. The recovery key still works; you can make a new one in Settings → Security.');
+        store.toast('success', t('lock.recover.done'), t('lock.recover.doneDetail'));
       },
       flowError,
     );
@@ -167,7 +178,7 @@
       store.resetWorkspace(archived.id);
       reloadLocalBookmarks();
       await store.refreshApp(); // no vault now: the setup screen takes over
-      store.toastNow('info', 'Your old vault is kept', `It is now the profile “${archived.name}”. Open it from the profile menu if you remember its password.`);
+      store.toastNow('info', t('lock.startOver.oldKept'), t('lock.startOver.oldKeptDetail', { name: archived.name }));
     } catch (err) {
       fail(errorMessage(err));
     } finally {
@@ -177,11 +188,11 @@
 
   function profileMenu(e: MouseEvent) {
     const items: MenuItem[] = [
-      { header: 'Profiles' },
+      { header: t('lock.profiles') },
       ...profiles.map((p) => ({ label: p.name, icon: p.active ? 'check' : 'user', run: () => switchProfile(p) })),
       { separator: true },
-      { label: 'New profile…', icon: 'plus', run: () => newProfile().then(() => api.profilesList().then((p) => (profiles = p))) },
-      { label: 'Manage profiles…', icon: 'gear', run: () => (manage = true) },
+      { label: t('lock.newProfile'), icon: 'plus', run: () => newProfile().then(() => api.profilesList().then((p) => (profiles = p))) },
+      { label: t('lock.manageProfiles'), icon: 'gear', run: () => (manage = true) },
     ];
     store.openMenuBelow(e, items);
   }
@@ -197,7 +208,7 @@
     if (e.key !== 'Enter' && e.key !== ' ' && e.target instanceof HTMLButtonElement) lockKey(e);
   }}
 >
-  <button class="prof" onclick={profileMenu} title="Switch profile">
+  <button class="prof" onclick={profileMenu} title={t('lock.switchProfile')}>
     <span class="av">{(current?.name ?? 'D').slice(0, 1).toUpperCase()}</span>
     <span class="ellipsis">{current?.name ?? 'Default'}</span>
     <Icon name="chevd" size={13} />
@@ -207,94 +218,95 @@
     {#if mode === 'unlock'}
       <div class="box" bind:this={box}>
         <Logo size={76} />
-        <h1>Watermelon is locked</h1>
+        <h1>{t('lock.unlock.title')}</h1>
         <p>
           {#if runningTunnels || runningTransfers}
-            {runningTunnels ? `${runningTunnels} tunnel${runningTunnels > 1 ? 's' : ''}` : ''}{runningTunnels && runningTransfers ? ' and ' : ''}{runningTransfers ? `${runningTransfers} transfer${runningTransfers > 1 ? 's' : ''}` : ''} keep running.
+            {runningText}
           {:else}
-            Your hosts, keys and passwords are encrypted until you unlock.
+            {t('lock.unlock.encrypted')}
           {/if}
         </p>
         {#if waiting}
           <div class="pending" role="status">
             <span class="pulse"></span>
-            <span>{waiting === 'recover' ? 'Use your recovery key in the Watermelon window.' : 'Enter your master password in the Watermelon window.'}</span>
+            <span>{waiting === 'recover' ? t('lock.unlock.waitingRecover') : t('lock.unlock.waitingUnlock')}</span>
           </div>
-          <button class="btn big" type="button" onclick={showWindow}><Icon name="external" size={15} />Show window</button>
+          <button class="btn big" type="button" onclick={showWindow}><Icon name="external" size={15} />{t('lock.showWindow')}</button>
         {:else}
-          <button class="btn pri big" type="button" onclick={unlock}><Icon name="unlock" size={15} />Unlock</button>
-          <small class="keyhint">or press <span class="kbd">Enter</span></small>
+          <button class="btn pri big" type="button" onclick={unlock}><Icon name="unlock" size={15} />{t('lock.unlock.button')}</button>
+          <small class="keyhint">{#each tParts('lock.unlock.orPress') as part, i (i)}{#if part.tag}<span class="kbd">{part.text}</span>{:else}{part.text}{/if}{/each}</small>
         {/if}
         {#if error}<div class="err"><Icon name="alert" size={14} />{error}</div>{/if}
-        <button class="link" type="button" onclick={() => go('forgot')}>Forgot your password?</button>
-        <small>Vault: Argon2id + XChaCha20-Poly1305 · your keys never leave this device</small>
+        <button class="link" type="button" onclick={() => go('forgot')}>{t('lock.forgot.title')}</button>
+        <small>{t('lock.unlock.footer')}</small>
       </div>
     {:else if mode === 'forgot'}
       <div class="box wide" bind:this={box}>
         <span class="badge-ico"><Icon name="key" size={26} /></span>
-        <h1>Forgot your password?</h1>
-        <p>Nobody can open the vault without it, not even Watermelon. This is what you can do:</p>
+        <h1>{t('lock.forgot.title')}</h1>
+        <p>{t('lock.forgot.intro')}</p>
         {#if waiting}
           <div class="pending" role="status">
             <span class="pulse"></span>
-            <span>{waiting === 'recover' ? 'The recovery window is open.' : 'The unlock window is still open. Close it first, or use “Forgot your password?” in it.'}</span>
-            <button class="btn sm" type="button" onclick={showWindow}>Show window</button>
+            <span>{waiting === 'recover' ? t('lock.forgot.recoverOpen') : t('lock.forgot.unlockOpen')}</span>
+            <button class="btn sm" type="button" onclick={showWindow}>{t('lock.showWindow')}</button>
           </div>
         {/if}
         <div class="opts">
           <button type="button" class="ocard" disabled={!recoveryAt || waiting === 'unlock'} onclick={recover}>
             <Icon name="key" size={18} class="acc" />
-            <span class="grow"><b>Use your recovery key</b><small>{recoveryAt ? `Made on ${new Date(recoveryAt).toLocaleDateString()}. Opens the vault and sets a new password.` : 'This vault has no recovery key.'}</small></span>
+            <span class="grow"><b>{t('lock.forgot.useKey')}</b><small>{recoveryAt ? t('lock.forgot.useKeyMade', { date: fmtDay(recoveryAt) }) : t('lock.forgot.useKeyNone')}</small></span>
             <Icon name="right" size={14} />
           </button>
           <button type="button" class="ocard" onclick={() => go('startover')}>
             <Icon name="refresh" size={18} class="acc" />
-            <span class="grow"><b>Start over</b><small>Begin with an empty vault. This one is kept, locked, as a separate profile in case you remember.</small></span>
+            <span class="grow"><b>{t('lock.forgot.startOver')}</b><small>{t('lock.forgot.startOverHint')}</small></span>
             <Icon name="right" size={14} />
           </button>
         </div>
-        <button class="link" type="button" onclick={() => go('unlock')}><Icon name="left" size={13} />Back</button>
+        <button class="link" type="button" onclick={() => go('unlock')}><Icon name="left" size={13} />{t('common.actions.back')}</button>
       </div>
     {:else if mode === 'recover'}
       <div class="box wide" bind:this={box}>
         <span class="badge-ico"><Icon name="key" size={26} /></span>
-        <h1>Use your recovery key</h1>
+        <h1>{t('lock.recover.title')}</h1>
         {#if waiting === 'recover'}
-          <p>Type the key you saved, then choose a new master password, in the Watermelon window.</p>
-          <div class="pending" role="status"><span class="pulse"></span><span>Waiting for the Watermelon window…</span></div>
-          <button class="btn big" type="button" onclick={showWindow}><Icon name="external" size={15} />Show window</button>
+          <p>{t('lock.recover.waiting')}</p>
+          <div class="pending" role="status"><span class="pulse"></span><span>{t('lock.recover.waitingStatus')}</span></div>
+          <button class="btn big" type="button" onclick={showWindow}><Icon name="external" size={15} />{t('lock.showWindow')}</button>
         {:else}
-          <p>The window was closed. Open it again to type your recovery key and choose a new master password.</p>
-          <button class="btn pri big" type="button" onclick={recover}><Icon name="key" size={15} />Enter recovery key</button>
+          <p>{t('lock.recover.closed')}</p>
+          <button class="btn pri big" type="button" onclick={recover}><Icon name="key" size={15} />{t('lock.recover.button')}</button>
         {/if}
         {#if error}<div class="err"><Icon name="alert" size={14} />{error}</div>{/if}
-        <button class="link" type="button" onclick={() => go('forgot')}><Icon name="left" size={13} />Back</button>
+        <button class="link" type="button" onclick={() => go('forgot')}><Icon name="left" size={13} />{t('common.actions.back')}</button>
       </div>
     {:else}
       <form class="box wide" bind:this={box} onsubmit={startOver}>
         <span class="badge-ico warn"><Icon name="refresh" size={26} /></span>
-        <h1>Start over</h1>
+        <h1>{t('lock.startOver.title')}</h1>
         <ul class="facts">
-          <li><Icon name="archive" size={14} />This vault is kept, still locked, as the profile <b>“{current?.name ?? 'Default'} (archived {new Date().toISOString().slice(0, 10)})”</b>. If the password comes back to you, open it from the profile menu.</li>
-          <li><Icon name="lock" size={14} />Then you create a new master password and start with an empty vault. An encrypted backup can be restored from Settings → Data.</li>
-          {#if runningTunnels || runningTransfers}<li><Icon name="alert" size={14} />Running tunnels and transfers stop.</li>{/if}
+          <li><Icon name="archive" size={14} /><Trans k="lock.startOver.kept" p={{ name: archivedName }} /></li>
+          <li><Icon name="lock" size={14} />{t('lock.startOver.then')}</li>
+          {#if runningTunnels || runningTransfers}<li><Icon name="alert" size={14} />{t('lock.startOver.stops')}</li>{/if}
         </ul>
         <div class="field full">
-          <label for="so-confirm">Type <b class="mono">{CONFIRM}</b> to confirm</label>
+          <!-- <code> in the message is the phrase to type, shown as before (bold, monospace) -->
+          <label for="so-confirm">{#each tParts('lock.startOver.confirm', { phrase: CONFIRM }) as part, i (i)}{#if part.tag}<b class="mono">{part.text}</b>{:else}{part.text}{/if}{/each}</label>
           <input id="so-confirm" class="input" bind:value={confirmText} spellcheck="false" autocomplete="off" disabled={busy} />
         </div>
         {#if error}<div class="err"><Icon name="alert" size={14} />{error}</div>{/if}
         <button class="btn pri danger big" type="submit" disabled={busy || confirmText.trim().toLowerCase() !== CONFIRM}>
-          {#if busy}<span class="spinner"></span>{/if}Start over
+          {#if busy}<span class="spinner"></span>{/if}{t('lock.startOver.button')}
         </button>
-        <button class="link" type="button" onclick={() => go('forgot')} disabled={busy}><Icon name="left" size={13} />Back</button>
+        <button class="link" type="button" onclick={() => go('forgot')} disabled={busy}><Icon name="left" size={13} />{t('common.actions.back')}</button>
       </form>
     {/if}
   {/key}
 </div>
 
 {#if manage}
-  <Modal title="Profiles" icon="user" width={500} onclose={() => { manage = false; api.profilesList().then((p) => (profiles = p)).catch(() => {}); }}>
+  <Modal title={t('lock.profiles')} icon="user" width={500} onclose={() => { manage = false; api.profilesList().then((p) => (profiles = p)).catch(() => {}); }}>
     <ProfilesPanel />
   </Modal>
 {/if}
@@ -335,6 +347,6 @@
   .facts { list-style: none; display: flex; flex-direction: column; gap: 10px; text-align: left; font-size: 12.5px; color: var(--muted); }
   .facts li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.5; }
   .facts li :global(svg) { flex: none; margin-top: 2px; color: var(--fg); }
-  .facts b { color: var(--fg); }
+  .facts :global(b) { color: var(--fg); }
   .full { width: 100%; text-align: left; }
 </style>

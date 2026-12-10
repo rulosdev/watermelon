@@ -2,15 +2,17 @@
   // Snippet library with {{placeholders}}: edit, then run in the active terminal,
   // on selected hosts or on every host in a folder (results in a grid).
   import Icon from '../components/Icon.svelte';
+  import Trans from '../components/Trans.svelte';
   import { untrack } from 'svelte';
-  import { api, copyText, errorMessage, pickFile } from '../lib/api';
-  import { store, type MenuItem } from '../lib/state.svelte';
+  import { api, copyText, errorKind, errorMessage, pickFile } from '../lib/api';
+  import { fmtNumber, fmtTime, t } from '../lib/i18n.svelte';
+  import { store, tabTitle, type MenuItem } from '../lib/state.svelte';
   import { isLiveTerminal, runInTerminal, stripControls } from '../lib/run';
   import type * as T from '../lib/types';
   import HostsConfirm from './parts/HostsConfirm.svelte';
   import HostsPicker from './parts/HostsPicker.svelte';
   import HostsTagInput from './parts/HostsTagInput.svelte';
-  import { ENV_BADGE, commandParts, deepCopy, folderPath, folderTree, hostsInFolder, placeholders, plural, renderCommand } from './parts/HostsUtil';
+  import { ENV_BADGE, commandParts, deepCopy, folderPath, folderTree, hostsInFolder, placeholders, renderCommand } from './parts/HostsUtil';
 
   type Mode = 'terminal' | 'hosts' | 'folder';
 
@@ -116,7 +118,7 @@
 
   async function confirmLeave(): Promise<boolean> {
     if (!dirty) return true;
-    return store.confirm('Discard changes?', `Your changes to “${draft?.name || 'this snippet'}” haven't been saved.`, 'Discard', true);
+    return store.confirm(t('snippets.discard.title'), draft?.name ? t('snippets.discard.named', { name: draft.name }) : t('snippets.discard.this'), t('snippets.discard.confirm'), true);
   }
 
   async function select(s: T.Snippet) {
@@ -141,7 +143,7 @@
   async function newSnippet() {
     if (!(await confirmLeave())) return;
     selId = null;
-    draft = { id: '', name: 'New snippet', command: '', description: '', tags: [], updatedAt: 0 };
+    draft = { id: '', name: t('snippets.newName'), command: '', description: '', tags: [], updatedAt: 0 };
     original = '';
     error = null;
     results = null;
@@ -152,14 +154,14 @@
     if (!draft?.id || !(await confirmLeave())) return;
     const src = store.snippets.find((x) => x.id === draft!.id) ?? (deepCopy($state.snapshot(draft)) as T.Snippet);
     const names = new Set(store.snippets.map((x) => x.name));
-    let name = `${src.name} copy`;
-    for (let i = 2; names.has(name); i++) name = `${src.name} copy ${i}`;
+    let name = t('snippets.copyName', { name: src.name });
+    for (let i = 2; names.has(name); i++) name = t('snippets.copyNameN', { name: src.name, n: i });
     try {
       const saved = await api.snippetSave({ ...deepCopy(src), id: '', name, updatedAt: 0 });
-      store.toast('success', `Duplicated as “${saved.name}”`);
+      store.toast('success', t('snippets.duplicated', { name: saved.name }));
       open(saved);
     } catch (e) {
-      store.error('Snippet not duplicated', e);
+      store.error(t('snippets.duplicateFailed'), e);
     }
   }
 
@@ -168,35 +170,35 @@
   async function exportSnippets(ids: string[] | null) {
     const one = ids?.length === 1 ? store.snippets.find((x) => x.id === ids[0]) : null;
     const file = one ? `${one.name.replace(/[^\w.-]+/g, '-').replace(/^-|-$/g, '') || 'snippet'}.json` : 'watermelon-snippets.json';
-    const path = await pickFile({ save: true, title: one ? `Export “${one.name}”` : 'Export snippets', defaultPath: file, filters: [{ name: 'JSON', extensions: ['json'] }] });
+    const path = await pickFile({ save: true, title: one ? t('snippets.export.one', { name: one.name }) : t('snippets.export.all'), defaultPath: file, filters: [{ name: 'JSON', extensions: ['json'] }] });
     if (!path) return;
     try {
       const n = await api.snippetsExportFile(path, ids);
-      store.toast('success', `Exported ${plural(n, 'snippet')}`, path);
+      store.toast('success', t('snippets.export.done', { count: n }), path);
     } catch (e) {
-      store.error('Export failed', e);
+      store.error(t('snippets.export.failed'), e);
     }
   }
 
   async function importSnippets() {
-    const path = await pickFile({ title: 'Import snippets', filters: [{ name: 'Snippets (JSON)', extensions: ['json'] }] });
+    const path = await pickFile({ title: t('snippets.import.title'), filters: [{ name: t('snippets.import.filter'), extensions: ['json'] }] });
     if (!path) return;
     try {
       const n = await api.snippetsImportFile(path);
       store.snippets = await api.snippetsList();
-      store.toast('success', n ? `Imported ${plural(n, 'snippet')}` : 'No new snippets in that file', n ? undefined : 'Snippets with the same name and command were skipped.');
+      store.toast('success', n ? t('snippets.import.done', { count: n }) : t('snippets.import.none'), n ? undefined : t('snippets.import.skipped'));
     } catch (e) {
-      store.error('Import failed', e);
+      store.error(t('snippets.import.failed'), e);
     }
   }
 
   function fileMenu(e: MouseEvent) {
     const items: MenuItem[] = [
-      { label: 'Import from a JSON file…', icon: 'download', run: importSnippets },
+      { label: t('snippets.menu.import'), icon: 'download', run: importSnippets },
       { separator: true },
-      { label: 'Export all snippets…', icon: 'upload', disabled: !store.snippets.length, run: () => exportSnippets(null) },
-      ...(draft?.id ? [{ label: `Export “${draft.name}”…`, icon: 'upload', run: () => exportSnippets([draft!.id]) }] : []),
-      ...(tagFilter ? [{ label: `Export tagged “${tagFilter}”…`, icon: 'upload', run: () => exportSnippets(store.snippets.filter((x) => x.tags.includes(tagFilter!)).map((x) => x.id)) }] : []),
+      { label: t('snippets.menu.exportAll'), icon: 'upload', disabled: !store.snippets.length, run: () => exportSnippets(null) },
+      ...(draft?.id ? [{ label: t('snippets.menu.exportOne', { name: draft.name }), icon: 'upload', run: () => exportSnippets([draft!.id]) }] : []),
+      ...(tagFilter ? [{ label: t('snippets.menu.exportTag', { tag: tagFilter }), icon: 'upload', run: () => exportSnippets(store.snippets.filter((x) => x.tags.includes(tagFilter!)).map((x) => x.id)) }] : []),
     ];
     store.openMenuBelow(e, items);
   }
@@ -205,17 +207,17 @@
     if (!draft || saving) return;
     error = null;
     if (!draft.name.trim()) {
-      error = 'The snippet needs a name.';
+      error = t('snippets.validate.name');
       return;
     }
     if (!draft.command.trim()) {
-      error = 'The command is empty.';
+      error = t('snippets.validate.command');
       return;
     }
     const opens = draft.command.split('{{').length - 1;
     const close = draft.command.split('}}').length - 1;
     if (opens !== close) {
-      error = 'A placeholder is missing its closing }}.';
+      error = t('snippets.validate.placeholder');
       return;
     }
     saving = true;
@@ -223,7 +225,7 @@
       const copy = deepCopy($state.snapshot(draft) as T.Snippet);
       copy.name = copy.name.trim();
       const saved = await api.snippetSave(copy);
-      store.toast('success', `Saved “${saved.name}”`);
+      store.toast('success', t('snippets.saved', { name: saved.name }));
       selId = saved.id;
       draft = deepCopy(saved);
       original = JSON.stringify(draft);
@@ -245,14 +247,14 @@
       store.snippets = store.snippets.filter((x) => x.id !== snap.id);
       selId = null;
       draft = null;
-      store.toast('success', `Deleted “${snap.name}”`, undefined, {
-        label: 'Undo',
+      store.toast('success', t('snippets.delete.done', { name: snap.name }), undefined, {
+        label: t('common.actions.undo'),
         run: () => {
-          api.snippetSave(snap).catch((e) => store.error('Snippet not restored', e));
+          api.snippetSave(snap).catch((e) => store.error(t('snippets.delete.restoreFailed'), e));
         },
       });
     } catch (e) {
-      store.error('Snippet not deleted', e);
+      store.error(t('snippets.delete.failed'), e);
     }
   }
 
@@ -289,7 +291,7 @@
 
   async function runOn(command: string, v: Record<string, string>, ids: string[], confirmed: boolean) {
     const seq = ++runSeq;
-    const name = draft?.name ?? 'Snippet';
+    const name = draft?.name ?? t('snippets.fallbackName');
     running = true;
     results = null;
     try {
@@ -297,7 +299,7 @@
       if (seq !== runSeq) {
         // another snippet is open now: say how it went instead of showing it there
         const failed = got.filter((r) => outcome(r) !== 'ok').length;
-        store.toast(failed ? 'warning' : 'success', `“${name}” finished`, `${got.length - failed} ok${failed ? ` · ${failed} failed` : ''}`);
+        store.toast(failed ? 'warning' : 'success', t('snippets.run.finished', { name }), [t('snippets.results.succeeded', { count: got.length - failed }), ...(failed ? [t('snippets.results.failed', { count: failed })] : [])].join(' · '));
         return;
       }
       results = got;
@@ -305,7 +307,7 @@
     } catch (e) {
       if (seq !== runSeq) return;
       runError = errorMessage(e);
-      if (!/^cancelled$/i.test(runError)) store.error('Run failed', e);
+      if (errorKind(e) !== 'cancelled' && !/^cancelled$/i.test(runError)) store.error(t('snippets.run.failed'), e);
       else runError = null;
     } finally {
       if (seq === runSeq) running = false;
@@ -322,9 +324,9 @@
   async function copyOut(r: T.RunResult) {
     try {
       await copyText([r.stdout, r.stderr].filter(Boolean).join('\n'));
-      store.toast('success', `Output of ${r.label} copied`);
+      store.toast('success', t('snippets.results.copied', { name: r.label }));
     } catch (e) {
-      store.error('Could not copy', e);
+      store.error(t('snippets.copyFailed'), e);
     }
   }
 
@@ -338,16 +340,16 @@
     }
   }
 
-  const runLabel = $derived(mode === 'terminal' ? 'Send to terminal' : targetHosts.length ? `Run on ${plural(targetHosts.length, 'host')}` : 'Run');
+  const runLabel = $derived(mode === 'terminal' ? t('snippets.run.toTerminal') : targetHosts.length ? t('snippets.run.onHosts', { count: targetHosts.length }) : t('common.actions.run'));
 </script>
 
 <div class="page">
   <div class="page-h">
-    <h1>Snippets</h1>
-    <span class="sub">{plural(store.snippets.length, 'snippet')} · run on one host or many</span>
+    <h1>{t('snippets.title')}</h1>
+    <span class="sub">{t('snippets.sub', { count: store.snippets.length })}</span>
     <div class="acts">
-      <button class="btn" onclick={fileMenu}><Icon name="swap" size={15} />Import / Export<Icon name="chevd" size={12} /></button>
-      <button class="btn pri" onclick={newSnippet}><Icon name="plus" size={15} />New snippet</button>
+      <button class="btn" onclick={fileMenu}><Icon name="swap" size={15} />{t('snippets.importExport')}<Icon name="chevd" size={12} /></button>
+      <button class="btn pri" onclick={newSnippet}><Icon name="plus" size={15} />{t('snippets.new')}</button>
     </div>
   </div>
 
@@ -356,11 +358,11 @@
       <div class="lh">
         <div class="search">
           <Icon name="search" size={14} />
-          <input bind:value={query} placeholder="Search snippets" aria-label="Search snippets" />
+          <input bind:value={query} placeholder={t('snippets.search')} aria-label={t('snippets.search')} />
         </div>
         {#if allTags.length}
           <div class="chips tags">
-            <button class:on={!tagFilter} onclick={() => (tagFilter = null)}>All</button>
+            <button class:on={!tagFilter} onclick={() => (tagFilter = null)}>{t('snippets.allTags')}</button>
             {#each allTags as t (t)}<button class:on={tagFilter === t} onclick={() => (tagFilter = tagFilter === t ? null : t)}>{t}</button>{/each}
           </div>
         {/if}
@@ -372,18 +374,18 @@
             <Icon name="bolt" class={selId === s.id ? 'acc' : ''} />
             <div class="grow">
               <b>{s.name}</b>
-              <small>{ph.length ? `${ph.map((p) => `{{${p}}}`).join(' ')}${ph.length > 1 ? ` · ${ph.length} vars` : ''}` : s.tags.length ? s.tags.join(' · ') : s.command}</small>
+              <small>{ph.length ? `${ph.map((p) => `{{${p}}}`).join(' ')}${ph.length > 1 ? ` · ${t('snippets.list.vars', { count: ph.length })}` : ''}` : s.tags.length ? s.tags.join(' · ') : s.command}</small>
             </div>
           </button>
         {:else}
           <div class="empty">
-            {#if store.snippets.length}<p>No snippet matches.</p>{:else}
+            {#if store.snippets.length}<p>{t('snippets.list.noMatch')}</p>{:else}
               <Icon name="bolt" size={22} class="acc" />
-              <h3>No snippets yet</h3>
-              <p>Save commands you type often. Use {'{{name}}'} for values asked at run time.</p>
+              <h3>{t('snippets.empty.title')}</h3>
+              <p>{t('snippets.empty.body', { example: '{{name}}' })}</p>
               <div class="row">
-                <button class="btn sm pri" onclick={newSnippet}><Icon name="plus" size={13} />New snippet</button>
-                <button class="btn sm" onclick={importSnippets}><Icon name="download" size={13} />Import…</button>
+                <button class="btn sm pri" onclick={newSnippet}><Icon name="plus" size={13} />{t('snippets.new')}</button>
+                <button class="btn sm" onclick={importSnippets}><Icon name="download" size={13} />{t('snippets.empty.import')}</button>
               </div>
             {/if}
           </div>
@@ -395,42 +397,42 @@
       {#if draft}
         <div class="card">
           <div class="hd">
-            {draft.id ? 'Edit snippet' : 'New snippet'}{#if dirty && draft.id}<span class="chip off">unsaved</span>{/if}
+            {draft.id ? t('snippets.editor.edit') : t('snippets.new')}{#if dirty && draft.id}<span class="chip off">{t('snippets.editor.unsaved')}</span>{/if}
             <span class="grow"></span>
             {#if draft.id}
-              <button class="btn sm ghost" onclick={duplicate} title="Save a copy and edit it"><Icon name="copy" size={13} />Duplicate</button>
-              <button class="btn sm ghost danger" onclick={() => (confirmDelete = true)}><Icon name="trash" size={13} />Delete</button>
+              <button class="btn sm ghost" onclick={duplicate} title={t('snippets.editor.duplicateHint')}><Icon name="copy" size={13} />{t('common.actions.duplicate')}</button>
+              <button class="btn sm ghost danger" onclick={() => (confirmDelete = true)}><Icon name="trash" size={13} />{t('common.actions.delete')}</button>
             {/if}
-            <button class="btn sm" onclick={save} disabled={saving || (!dirty && !!draft.id)}>{#if saving}<span class="spinner"></span>{:else}<Icon name="check" size={13} />{/if}Save</button>
+            <button class="btn sm" onclick={save} disabled={saving || (!dirty && !!draft.id)}>{#if saving}<span class="spinner"></span>{:else}<Icon name="check" size={13} />{/if}{t('common.actions.save')}</button>
           </div>
           <div class="bd">
             <div class="grid2">
               <div class="field">
-                <label for="sn-name">Name</label>
+                <label for="sn-name">{t('snippets.editor.name')}</label>
                 <input id="sn-name" class="input" bind:value={draft.name} onkeydown={editorKey} />
               </div>
               <div class="field">
-                <label for="sn-tags">Tags</label>
+                <label for="sn-tags">{t('snippets.editor.tags')}</label>
                 <HostsTagInput id="sn-tags" bind:tags={draft.tags} suggestions={allTags} />
               </div>
             </div>
             <div class="field">
-              <label for="sn-desc">Description</label>
-              <input id="sn-desc" class="input" bind:value={draft.description} placeholder="What it does, when to use it" onkeydown={editorKey} />
+              <label for="sn-desc">{t('snippets.editor.description')}</label>
+              <input id="sn-desc" class="input" bind:value={draft.description} placeholder={t('snippets.editor.descriptionPlaceholder')} onkeydown={editorKey} />
             </div>
             <div class="field">
-              <label for="sn-cmd">Command</label>
+              <label for="sn-cmd">{t('snippets.editor.command')}</label>
               <textarea id="sn-cmd" class="input mono cmd" bind:value={draft.command} spellcheck="false" placeholder={'sudo systemctl restart {{service}}'} onkeydown={editorKey}></textarea>
               {#if draft.command.trim()}
-                <div class="code selectable" aria-label="Command preview">{#each parts as p, i (i)}{#if p.v}<span class="var">{p.text}</span>{:else}{p.text}{/if}{/each}</div>
+                <div class="code selectable" aria-label={t('snippets.editor.preview')}>{#each parts as p, i (i)}{#if p.v}<span class="var">{p.text}</span>{:else}{p.text}{/if}{/each}</div>
               {/if}
-              {#if error}<span class="err">{error}</span>{:else}<span class="hint">Placeholders like {'{{service}}'} are asked for when the snippet runs. Ctrl+Enter runs, Ctrl+S saves.</span>{/if}
+              {#if error}<span class="err">{error}</span>{:else}<span class="hint">{t('snippets.editor.hint', { example: '{{service}}' })}</span>{/if}
             </div>
           </div>
         </div>
 
         <div class="card">
-          <div class="hd">Run</div>
+          <div class="hd">{t('snippets.run.title')}</div>
           <div class="bd">
             {#if names.length}
               <div class="vars">
@@ -443,11 +445,11 @@
               </div>
             {/if}
             <div class="field">
-              <span class="label">Run on</span>
-              <div class="seg" role="radiogroup" aria-label="Run on">
-                <button class:on={mode === 'terminal'} role="radio" aria-checked={mode === 'terminal'} onclick={() => (mode = 'terminal')}><Icon name="term" size={13} />Active terminal</button>
-                <button class:on={mode === 'hosts'} role="radio" aria-checked={mode === 'hosts'} onclick={() => (mode = 'hosts')}><Icon name="server" size={13} />Selected hosts</button>
-                <button class:on={mode === 'folder'} role="radio" aria-checked={mode === 'folder'} onclick={() => (mode = 'folder')}><Icon name="folder" size={13} />Folder</button>
+              <span class="label">{t('snippets.run.on')}</span>
+              <div class="seg" role="radiogroup" aria-label={t('snippets.run.on')}>
+                <button class:on={mode === 'terminal'} role="radio" aria-checked={mode === 'terminal'} onclick={() => (mode = 'terminal')}><Icon name="term" size={13} />{t('snippets.run.modeTerminal')}</button>
+                <button class:on={mode === 'hosts'} role="radio" aria-checked={mode === 'hosts'} onclick={() => (mode = 'hosts')}><Icon name="server" size={13} />{t('snippets.run.modeHosts')}</button>
+                <button class:on={mode === 'folder'} role="radio" aria-checked={mode === 'folder'} onclick={() => (mode = 'folder')}><Icon name="folder" size={13} />{t('snippets.run.modeFolder')}</button>
               </div>
             </div>
 
@@ -455,31 +457,31 @@
               {#if termTab}
                 {@const th = store.hostById(termTab.hostId)}
                 {@const env = store.envOf(th)}
-                <div class="target"><Icon name="term" size={14} />Types the command into <b>{termTab.title}</b>{#if env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}<span class="mut">and switches to that tab</span></div>
+                <div class="target"><Icon name="term" size={14} /><Trans k="snippets.target.typesInto" p={{ title: tabTitle(termTab) }} />{#if env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}<span class="mut">{t('snippets.target.switches')}</span></div>
               {:else}
-                <div class="target mut"><Icon name="info" size={14} />Open a terminal tab first, or run on hosts in the background.</div>
+                <div class="target mut"><Icon name="info" size={14} />{t('snippets.target.noTerminal')}</div>
               {/if}
             {:else if mode === 'hosts'}
               <div class="target wrap">
                 {#each targetHosts as h (h.id)}
                   {@const env = store.envOf(h)}
-                  <span class="tagc hostchip">{h.label}{#if env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}<button class="x" aria-label="Remove {h.label}" onclick={() => (hostIds = hostIds.filter((x) => x !== h.id))}><Icon name="x" size={10} stroke={2.4} /></button></span>
-                {:else}<span class="mut">No hosts chosen.</span>{/each}
-                <button class="btn sm" onclick={() => (picking = true)}><Icon name="plus" size={13} />Choose hosts…</button>
+                  <span class="tagc hostchip">{h.label}{#if env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}<button class="x" aria-label={t('snippets.target.remove', { name: h.label })} onclick={() => (hostIds = hostIds.filter((x) => x !== h.id))}><Icon name="x" size={10} stroke={2.4} /></button></span>
+                {:else}<span class="mut">{t('snippets.target.noHosts')}</span>{/each}
+                <button class="btn sm" onclick={() => (picking = true)}><Icon name="plus" size={13} />{t('snippets.target.chooseHosts')}</button>
               </div>
             {:else}
               <div class="target wrap">
-                <select class="input fsel" bind:value={folderId} aria-label="Folder">
-                  <option value={null}>Choose a folder…</option>
+                <select class="input fsel" bind:value={folderId} aria-label={t('snippets.run.modeFolder')}>
+                  <option value={null}>{t('snippets.target.chooseFolder')}</option>
                   {#each folders as f (f.folder.id)}<option value={f.folder.id}>{'   '.repeat(f.depth)}{f.folder.name} ({hostsInFolder(store.library, f.folder.id).length})</option>{/each}
                 </select>
-                {#if folderId}<span class="mut">{plural(targetHosts.length, 'host')} in {folderPath(store.library, folderId)}, including subfolders</span>{/if}
+                {#if folderId}<span class="mut">{t('snippets.target.inFolder', { count: targetHosts.length, path: folderPath(store.library, folderId) })}</span>{/if}
               </div>
             {/if}
 
             {#if runError}<div class="banner err"><Icon name="alert" /><span class="selectable">{runError}</span></div>{/if}
             <div class="runrow">
-              {#if prodTargets.length}<span class="mut">Includes {plural(prodTargets.length, 'production host')}: asks for confirmation first</span>{/if}
+              {#if prodTargets.length}<span class="mut">{t('snippets.run.includesProd', { count: prodTargets.length })}</span>{/if}
               <span class="grow"></span>
               <button class="btn pri" onclick={run} disabled={!canRun}>{#if running}<span class="spinner"></span>{:else}<Icon name="bolt" size={14} />{/if}{runLabel}</button>
             </div>
@@ -489,13 +491,13 @@
         {#if running || results}
           <div class="card resc">
             <div class="hd">
-              {running ? 'Running…' : 'Last run'}
-              {#if counts}<span class="mut">· {counts.ok} succeeded · {counts.fail} failed{counts.error ? ` · ${counts.error} not reached` : ''}{lastRunAt ? ` · ${new Date(lastRunAt).toLocaleTimeString()}` : ''}</span>{/if}
+              {running ? t('snippets.results.running') : t('snippets.results.last')}
+              {#if counts}<span class="mut">· {t('snippets.results.succeeded', { count: counts.ok })} · {t('snippets.results.failed', { count: counts.fail })}{counts.error ? ` · ${t('snippets.results.notReached', { count: counts.error })}` : ''}{lastRunAt ? ` · ${fmtTime(lastRunAt, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}</span>{/if}
               <span class="grow"></span>
-              {#if results && !running}<button class="iconbtn" onclick={() => (results = null)} aria-label="Clear results"><Icon name="x" size={13} /></button>{/if}
+              {#if results && !running}<button class="iconbtn" onclick={() => (results = null)} aria-label={t('snippets.results.clear')}><Icon name="x" size={13} /></button>{/if}
             </div>
             {#if running}
-              <div class="bd"><div class="row mut"><span class="spinner"></span>Running on {plural(targetHosts.length, 'host')}…</div></div>
+              <div class="bd"><div class="row mut"><span class="spinner"></span>{t('snippets.results.runningOn', { count: targetHosts.length })}</div></div>
             {:else if results}
               <div class="res scroll">
                 {#each results as r (r.hostId)}
@@ -504,13 +506,13 @@
                     <div class="rh">
                       <span class="ic"><Icon name={o === 'ok' ? 'check' : o === 'fail' ? 'x' : 'alert'} size={14} /></span>
                       <span class="ellipsis">{r.label}</span>
-                      <span class="mut meta">{o === 'error' ? 'not reached' : `exit ${r.exitCode ?? '?'}`} · {(r.durationMs / 1000).toFixed(1)} s</span>
-                      {#if r.stdout || r.stderr}<button class="iconbtn sm" onclick={() => copyOut(r)} aria-label="Copy output of {r.label}" title="Copy output"><Icon name="copy" size={12} /></button>{/if}
+                      <span class="mut meta">{o === 'error' ? t('snippets.results.notReachedOne') : t('snippets.results.exit', { code: String(r.exitCode ?? '?') })} · {t('common.duration.s', { s: fmtNumber(r.durationMs / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}</span>
+                      {#if r.stdout || r.stderr}<button class="iconbtn sm" onclick={() => copyOut(r)} aria-label={t('snippets.results.copyOf', { name: r.label })} title={t('snippets.results.copy')}><Icon name="copy" size={12} /></button>{/if}
                     </div>
                     {#if r.error}<pre class="e selectable">{r.error}</pre>{/if}
                     {#if r.stdout}<pre class="selectable">{r.stdout}</pre>{/if}
                     {#if r.stderr}<pre class="e selectable">{r.stderr}</pre>{/if}
-                    {#if !r.error && !r.stdout && !r.stderr}<pre class="faint">no output</pre>{/if}
+                    {#if !r.error && !r.stdout && !r.stderr}<pre class="faint">{t('snippets.results.noOutput')}</pre>{/if}
                   </div>
                 {/each}
               </div>
@@ -521,9 +523,9 @@
         <div class="card grow">
           <div class="empty">
             <Icon name="bolt" size={28} class="acc" />
-            <h3>Pick a snippet</h3>
-            <p>Or create one: a command with {'{{placeholders}}'} you can run in a terminal or on many hosts at once.</p>
-            <button class="btn pri" onclick={newSnippet}><Icon name="plus" size={15} />New snippet</button>
+            <h3>{t('snippets.pick.title')}</h3>
+            <p>{t('snippets.pick.body', { example: `{{${t('snippets.pick.placeholders')}}}` })}</p>
+            <button class="btn pri" onclick={newSnippet}><Icon name="plus" size={15} />{t('snippets.new')}</button>
           </div>
         </div>
       {/if}
@@ -533,9 +535,9 @@
 
 {#if picking}
   <HostsPicker
-    title="Run on…"
+    title={t('snippets.picker.title')}
     initial={hostIds}
-    confirmLabel="Use these hosts"
+    confirmLabel={t('snippets.picker.confirm')}
     onpick={(ids) => {
       hostIds = ids;
       picking = false;
@@ -547,8 +549,8 @@
 {#if confirmRun}
   {@const cr = confirmRun}
   <HostsConfirm
-    title="Run on production?"
-    confirmLabel="Run it"
+    title={t('snippets.confirmRun.title')}
+    confirmLabel={t('snippets.confirmRun.confirm')}
     width={540}
     onconfirm={async () => {
       const go = cr.go;
@@ -557,14 +559,14 @@
     }}
     oncancel={() => (confirmRun = null)}
   >
-    <p>This runs on {plural(cr.hosts.length, 'production host')}: <b>{cr.hosts.map((h) => h.label).join(', ')}</b>.</p>
+    <p><Trans k="snippets.confirmRun.body" p={{ count: cr.hosts.length, names: cr.hosts.map((h) => h.label).join(', ') }} /></p>
     <pre class="cmdprev">{cr.command}</pre>
   </HostsConfirm>
 {/if}
 
 {#if confirmDelete && draft}
-  <HostsConfirm title="Delete “{draft.name}”?" confirmLabel="Delete snippet" onconfirm={remove} oncancel={() => (confirmDelete = false)}>
-    <p>The snippet is removed from this device{store.settings?.sync.enabled && store.settings.sync.what.snippets ? ' and from synced devices' : ''}. You can undo right after.</p>
+  <HostsConfirm title={t('snippets.delete.title', { name: draft.name })} confirmLabel={t('snippets.delete.confirm')} onconfirm={remove} oncancel={() => (confirmDelete = false)}>
+    <p>{store.settings?.sync.enabled && store.settings.sync.what.snippets ? t('snippets.delete.bodySynced') : t('snippets.delete.body')}</p>
   </HostsConfirm>
 {/if}
 

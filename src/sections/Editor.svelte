@@ -10,6 +10,7 @@
   import EditorDiff from './parts/EditorDiff.svelte';
   import { api, errorKind, errorMessage, pickFile } from '../lib/api';
   import { store, fmtBytes, type Tab } from '../lib/state.svelte';
+  import { t } from '../lib/i18n.svelte';
   import { eolOf } from '../lib/diff';
   import { baseName, crumbs, extOf, shownName } from './parts/SftpFiles';
 
@@ -37,7 +38,9 @@
   let denied = $state(false);
   /** `truncated`: the server's copy is larger than BIG, so `server` is empty and nothing is merged. */
   let conflict = $state<{ server: string; serverMtime: number; mine: string; lossy: boolean; truncated: boolean; size: number } | null>(null);
-  let langName = $state('Plain text');
+  /** The file's language as languageFor names it: a product name (JavaScript, YAML…), or an
+   *  `editor.lang.*` key for the few that are words. Plain text when null. */
+  let langName = $state<string | null>(null);
   let pos = $state({ line: 1, col: 1, lines: 1, sel: 0 });
   /** The bytes weren't valid UTF-8: shown read-only, never saved from here. */
   let lossy = $state(false);
@@ -54,6 +57,7 @@
   const langComp = new Compartment();
   const roComp = new Compartment();
   const themeComp = new Compartment();
+  const phrasesComp = new Compartment();
 
   const host = $derived(store.hostById(hostId));
   const production = $derived(store.envOf(host) === 'production');
@@ -62,7 +66,9 @@
   const parts = $derived(crumbs(path));
   const deferred = $derived(!!tab.deferred);
   const readOnly = $derived(truncated || lossy);
-  const eolLabel = $derived((eol === '\r\n' ? 'CRLF' : eol === '\r' ? 'CR' : 'LF') + (mixedEol ? ' · mixed' : ''));
+  const eolName = $derived(eol === '\r\n' ? 'CRLF' : eol === '\r' ? 'CR' : 'LF');
+  const eolLabel = $derived(mixedEol ? t('editor.status.eolMixed', { eol: eolName }) : eolName);
+  const langLabel = $derived(langName === null ? t('editor.lang.plain') : langName.startsWith('editor.lang.') ? t(langName) : langName);
 
   // ------------------------------------------------------------ language
 
@@ -78,7 +84,7 @@
     const ext = dot >= 0 ? n.slice(dot + 1) : '';
     if (/^(docker|container)file([.-].*)?$/.test(n) || ext === 'dockerfile') return legacy('Dockerfile', async () => (await import('@codemirror/legacy-modes/mode/dockerfile')).dockerFile);
     if (/\/nginx\//.test(p) || ext === 'nginx' || n === 'nginx.conf') return legacy('nginx', async () => (await import('@codemirror/legacy-modes/mode/nginx')).nginx);
-    if (n.startsWith('.env')) return legacy('Environment', async () => (await import('@codemirror/legacy-modes/mode/properties')).properties);
+    if (n.startsWith('.env')) return legacy('editor.lang.env', async () => (await import('@codemirror/legacy-modes/mode/properties')).properties);
     switch (ext) {
       case 'js': case 'mjs': case 'cjs':
         return { name: 'JavaScript', ext: (await import('@codemirror/lang-javascript')).javascript() };
@@ -162,6 +168,39 @@
     ];
   }
 
+  /** CodeMirror's own words (search panel, folding, screen reader notices) in the UI's language. */
+  function phrases(): Extension {
+    return EditorState.phrases.of({
+      Find: t('editor.cm.find'),
+      Replace: t('editor.cm.replace'),
+      next: t('editor.cm.next'),
+      previous: t('editor.cm.previous'),
+      all: t('editor.cm.all'),
+      'match case': t('editor.cm.matchCase'),
+      regexp: t('editor.cm.regexp'),
+      'by word': t('editor.cm.byWord'),
+      replace: t('editor.cm.replaceOne'),
+      'replace all': t('editor.cm.replaceAll'),
+      close: t('editor.cm.close'),
+      'current match': t('editor.cm.currentMatch'),
+      'on line': t('editor.cm.onLine'),
+      'replaced $ matches': t('editor.cm.replacedMatches'),
+      'replaced match on line $': t('editor.cm.replacedMatchOnLine'),
+      'Go to line': t('editor.cm.goToLine'),
+      go: t('editor.cm.go'),
+      'Folded lines': t('editor.cm.foldedLines'),
+      'Unfolded lines': t('editor.cm.unfoldedLines'),
+      to: t('editor.cm.to'),
+      'folded code': t('editor.cm.foldedCode'),
+      unfold: t('editor.cm.unfold'),
+      'Fold line': t('editor.cm.foldLine'),
+      'Unfold line': t('editor.cm.unfoldLine'),
+      'Control character': t('editor.cm.controlCharacter'),
+      'Selection deleted': t('editor.cm.selectionDeleted'),
+      Completions: t('editor.cm.completions'),
+    });
+  }
+
   // ------------------------------------------------------------ editor
 
   function isLight(): boolean {
@@ -172,6 +211,7 @@
     return [
       basicSetup,
       themeComp.of(theme(isLight())),
+      phrasesComp.of(phrases()),
       langComp.of([]),
       roComp.of(EditorState.readOnly.of(truncated || lossy)),
       // only this exact separator splits lines, so CRLF (and mixed) files save byte for byte
@@ -235,14 +275,14 @@
     if (view && lang) {
       view.dispatch({ effects: langComp.reconfigure(lang.ext) });
       langName = lang.name;
-    } else langName = 'Plain text';
+    } else langName = null;
     view?.focus();
   }
 
   async function load(maxBytes?: number) {
     if (!hostId || !path) {
       status = 'error';
-      loadError = 'This tab has no file to open.';
+      loadError = t('editor.noFile');
       return;
     }
     status = 'loading';
@@ -271,21 +311,26 @@
   }
 
   async function reload() {
-    if (dirty && !(await store.confirm('Reload from the server?', `Your unsaved changes to ${shown} will be lost.`, 'Discard and reload', true))) return;
+    if (dirty && !(await store.confirm(t('editor.reload.title'), t('editor.reload.message', { name: shown }), t('editor.reload.confirm'), true))) return;
     await load(truncated && size <= BIG ? BIG : undefined);
   }
 
   async function loadWhole() {
-    if (dirty && !(await store.confirm('Load the whole file?', 'Your unsaved changes will be lost.', 'Discard and load', true))) return;
+    if (dirty && !(await store.confirm(t('editor.loadWhole.title'), t('editor.loadWhole.message'), t('editor.loadWhole.confirm'), true))) return;
     await load(BIG);
   }
 
   // ------------------------------------------------------------ saving
 
+  /** The core's own (English) words for an error, for matching: errorMessage() is in the UI's language. */
+  function coreText(e: unknown): string {
+    return e && typeof e === 'object' && 'message' in e ? String((e as { message: unknown }).message) : String(e);
+  }
+
   function connectionLost(e: unknown): boolean {
     const k = errorKind(e);
     if (k === 'connection' || k === 'timeout' || k === 'ssh') return true;
-    return /disconnect|connection (lost|closed|reset)|broken pipe|channel closed|not connected/i.test(errorMessage(e));
+    return /disconnect|connection (lost|closed|reset)|broken pipe|channel closed|not connected/i.test(coreText(e));
   }
 
   /** Saves the document. `expected` overrides the modification time the server's copy
@@ -293,11 +338,11 @@
   async function save(opts: { expected?: number | null } = {}) {
     if (!view || saving || status !== 'ready') return;
     if (truncated) {
-      store.toast('warning', 'Saving is off for this file', 'Only part of it is loaded, so saving would cut it short.');
+      store.toast('warning', t('editor.saveOff.title'), t('editor.saveOff.truncated'));
       return;
     }
     if (lossy) {
-      store.toast('warning', 'Saving is off for this file', "It isn't valid UTF-8 text, so saving it from here would change its bytes.");
+      store.toast('warning', t('editor.saveOff.title'), t('editor.saveOff.lossy'));
       return;
     }
     const content = text();
@@ -311,14 +356,14 @@
       size = new TextEncoder().encode(content).length;
       conflict = null;
       dirty = !sameAsBaseline();
-      store.toast('success', `Saved ${shown}`, sudo ? 'Written with sudo' : undefined);
+      store.toast('success', t('editor.saved.title', { name: shown }), sudo ? t('editor.saved.sudo') : undefined);
     } catch (e) {
       if (errorKind(e) === 'conflict') await showConflict(content);
       else if (connectionLost(e)) offline = errorMessage(e);
-      else if (/permission denied|not permitted|read-only/i.test(errorMessage(e))) {
+      else if (/permission denied|not permitted|read-only/i.test(coreText(e))) {
         denied = !sudo;
-        store.error('Could not save', e);
-      } else store.error('Could not save', e);
+        store.error(t('editor.saveFailed'), e);
+      } else store.error(t('editor.saveFailed'), e);
     } finally {
       saving = false;
     }
@@ -330,14 +375,14 @@
       if (f.binary) {
         // the user was told: the next save replaces it
         mtime = f.mtime;
-        store.toast('warning', 'The file on the server is now binary', 'Save yours to replace it, or reload.');
+        store.toast('warning', t('editor.conflict.binaryTitle'), t('editor.conflict.binaryBody'));
         return;
       }
       // a copy cut off at BIG can't be compared or merged: half of it would look deleted
       conflict = { server: f.truncated ? '' : f.content, serverMtime: f.mtime, mine, lossy: !!f.lossy, truncated: f.truncated, size: f.size };
     } catch (e) {
       if (connectionLost(e)) offline = errorMessage(e);
-      else store.error('The file changed on the server, but it could not be read', e);
+      else store.error(t('editor.conflict.readFailed'), e);
     }
   }
 
@@ -350,7 +395,7 @@
   async function takeServer() {
     const c = conflict;
     if (!c || !view) return;
-    if (c.mine !== c.server && !(await store.confirm('Discard your changes?', 'Your edits are replaced by the server version, and this can\'t be undone.', 'Use server version', true))) return;
+    if (c.mine !== c.server && !(await store.confirm(t('editor.takeServer.title'), t('editor.takeServer.message'), t('editor.takeServer.confirm'), true))) return;
     conflict = null;
     if (c.lossy || c.truncated) {
       // not valid UTF-8 any more, or too large: open it the way a fresh load would (read-only)
@@ -370,8 +415,7 @@
   /** Lines from a server copy that isn't valid UTF-8 would be saved with replacement characters. */
   function lossyMerge(c: { lossy: boolean; truncated: boolean }, merged: string | null): boolean {
     if (!(c.lossy || c.truncated) || merged === null) return false;
-    const why = c.lossy ? "It isn't valid UTF-8 text any more." : 'It is too large to compare.';
-    store.toast('warning', "Changes can't be taken from the server's copy", `${why} Keep yours, or take the whole server version.`);
+    store.toast('warning', t('editor.merge.title'), c.lossy ? t('editor.merge.lossy') : t('editor.merge.tooLarge'));
     return true;
   }
 
@@ -404,13 +448,13 @@
   }
 
   async function downloadCopy() {
-    const dir = await pickFile({ directory: true, title: 'Download to' });
+    const dir = await pickFile({ directory: true, title: t('editor.download.pickTitle') });
     if (!dir) return;
     try {
       await api.transferStart({ hostId, direction: 'download', sources: [path], destDir: dir });
-      store.toast('info', `Downloading ${shown}`, `To ${shownName(dir)}`, { label: 'Transfers', run: () => store.openSection('transfers') });
+      store.toast('info', t('editor.download.started', { name: shown }), t('editor.download.to', { path: shownName(dir) }), { label: t('editor.download.transfers'), run: () => store.openSection('transfers') });
     } catch (e) {
-      store.error('The download could not start', e);
+      store.error(t('editor.download.failed'), e);
     }
   }
 
@@ -419,12 +463,12 @@
     try {
       const r = await api.sftpOpenLocal(hostId, path);
       if (r.refused) {
-        if (await store.confirm(`Not opened: ${shown}`, `${r.refused} Download it instead?`, 'Download…')) downloadCopy();
+        if (await store.confirm(t('editor.openLocal.refusedTitle', { name: shown }), t('editor.openLocal.refusedMessage', { reason: r.refused }), t('editor.download.button'))) downloadCopy();
         return;
       }
-      store.toast('success', `Opened ${shown}`, 'Changes are uploaded when you save the file in the other app.');
+      store.toast('success', t('editor.openLocal.opened', { name: shown }), t('editor.openLocal.openedBody'));
     } catch (e) {
-      store.error('Could not open the file', e);
+      store.error(t('editor.openLocal.failed'), e);
     }
   }
 
@@ -462,6 +506,12 @@
     untrack(() => view?.dispatch({ effects: themeComp.reconfigure(theme(light)) }));
   });
 
+  // CodeMirror's own words follow the language (an open search panel keeps its words until reopened)
+  $effect(() => {
+    const p = phrases();
+    untrack(() => view?.dispatch({ effects: phrasesComp.reconfigure(p) }));
+  });
+
   // a tab restored from the last session opens its file only once it is shown
   $effect(() => {
     if (deferred || started) return;
@@ -485,8 +535,8 @@
     <div class="empty">
       <Icon name="fileCode" size={28} />
       <h3>{shown}</h3>
-      <p>Restored from your last session · {host?.label ?? 'server'}:{shownName(path)}</p>
-      <button class="btn pri" onclick={() => store.updateTab(tab.id, { deferred: false })}><Icon name="bolt" size={14} />Open</button>
+      <p>{t('editor.deferred.restored', { host: host?.label ?? t('editor.deferred.server'), path: shownName(path) })}</p>
+      <button class="btn pri" onclick={() => store.updateTab(tab.id, { deferred: false })}><Icon name="bolt" size={14} />{t('common.actions.open')}</button>
     </div>
   </div>
 {:else}
@@ -494,7 +544,7 @@
   <div class="bar">
     <Icon name="fileCode" size={15} class="acc" />
     <div class="crumb ellipsis" title={path}>
-      <span class="hn">{host?.label ?? 'Server'}</span>
+      <span class="hn">{host?.label ?? t('editor.server')}</span>
       {#if production}<span class="badge production">prod</span>{/if}
       {#each parts as c, i (c.path)}
         {#if i > 0}<i>›</i>{/if}
@@ -503,20 +553,20 @@
     </div>
     {#if status === 'ready'}
       {#if dirty}
-        <span class="chip warn" title="Unsaved changes"><span class="dot warn"></span>Unsaved</span>
+        <span class="chip warn" title={t('editor.bar.unsavedTitle')}><span class="dot warn"></span>{t('editor.bar.unsaved')}</span>
       {:else}
-        <span class="chip off">Saved</span>
+        <span class="chip off">{t('common.state.saved')}</span>
       {/if}
       <span class="mut nowrap sz">{fmtBytes(size)}</span>
     {/if}
     <span class="grow"></span>
-    {#if sudo}<span class="chip"><Icon name="lock" size={12} />editing with sudo</span>{/if}
-    <label class="sudo" title="Save through sudo, for files your user cannot write">
-      <button class="toggle" class:on={sudo} aria-label="Save with sudo" aria-pressed={sudo} onclick={() => (sudo = !sudo)}></button>sudo
+    {#if sudo}<span class="chip"><Icon name="lock" size={12} />{t('editor.bar.sudoEditing')}</span>{/if}
+    <label class="sudo" title={t('editor.bar.sudoTitle')}>
+      <button class="toggle" class:on={sudo} aria-label={t('editor.saveWithSudo')} aria-pressed={sudo} onclick={() => (sudo = !sudo)}></button>sudo
     </label>
-    <button class="btn ghost sm" onclick={reload} disabled={status === 'loading'} title="Reload from the server"><Icon name="refresh" size={13} />Reload</button>
-    <button class="btn pri sm" onclick={() => save()} disabled={status !== 'ready' || saving || readOnly || !!conflict} title={lossy ? "This file isn't valid UTF-8, so it can't be saved from here" : undefined}>
-      {#if saving}<span class="spinner"></span>{:else}<Icon name={sudo ? 'lock' : 'check'} size={13} />{/if}Save
+    <button class="btn ghost sm" onclick={reload} disabled={status === 'loading'} title={t('editor.bar.reloadTitle')}><Icon name="refresh" size={13} />{t('editor.bar.reload')}</button>
+    <button class="btn pri sm" onclick={() => save()} disabled={status !== 'ready' || saving || readOnly || !!conflict} title={lossy ? t('editor.bar.lossySaveTitle') : undefined}>
+      {#if saving}<span class="spinner"></span>{:else}<Icon name={sudo ? 'lock' : 'check'} size={13} />{/if}{t('common.actions.save')}
       <span class="kbd savek">Ctrl S</span>
     </button>
   </div>
@@ -524,30 +574,30 @@
   {#if offline}
     <div class="banner warn bn">
       <Icon name="alert" size={15} />
-      <span class="grow">Not saved: the connection to {host?.label ?? 'the server'} dropped. Your edits are kept in this tab and are saved when it reconnects.</span>
-      <button class="btn sm pri" onclick={() => save()} disabled={saving}>{#if saving}<span class="spinner"></span>{/if}Retry</button>
+      <span class="grow">{t('editor.banner.offline', { host: host?.label ?? t('editor.theServer') })}</span>
+      <button class="btn sm pri" onclick={() => save()} disabled={saving}>{#if saving}<span class="spinner"></span>{/if}{t('common.actions.retry')}</button>
     </div>
   {/if}
   {#if denied}
     <div class="banner err bn">
       <Icon name="lock" size={15} />
-      <span class="grow">Permission denied. You can save through sudo if your account is allowed to use it.</span>
-      <button class="btn sm pri" onclick={saveWithSudo}><Icon name="lock" size={13} />Save with sudo</button>
-      <button class="iconbtn" aria-label="Dismiss" onclick={() => (denied = false)}><Icon name="x" size={13} /></button>
+      <span class="grow">{t('editor.banner.denied')}</span>
+      <button class="btn sm pri" onclick={saveWithSudo}><Icon name="lock" size={13} />{t('editor.saveWithSudo')}</button>
+      <button class="iconbtn" aria-label={t('common.actions.dismiss')} onclick={() => (denied = false)}><Icon name="x" size={13} /></button>
     </div>
   {/if}
   {#if lossy && status === 'ready'}
     <div class="banner warn bn">
       <Icon name="lock" size={15} />
-      <span class="grow">This file isn't valid UTF-8 text, so it's open read-only: saving it from here would change its bytes. Characters that couldn't be read show as �.</span>
-      <button class="btn sm" onclick={openLocalApp}><Icon name="external" size={13} />Open with local app</button>
+      <span class="grow">{t('editor.banner.lossy')}</span>
+      <button class="btn sm" onclick={openLocalApp}><Icon name="external" size={13} />{t('editor.openLocal.button')}</button>
     </div>
   {/if}
   {#if truncated && status === 'ready'}
     <div class="banner warn bn">
       <Icon name="info" size={15} />
-      <span class="grow">Only the first {fmtBytes(5 * 1024 * 1024, 0)} of this {fmtBytes(size)} file are shown, read-only, so saving cannot cut it short.</span>
-      {#if size <= BIG}<button class="btn sm" onclick={loadWhole}>Load the whole file</button>{/if}
+      <span class="grow">{t('editor.banner.truncated', { shown: fmtBytes(5 * 1024 * 1024, 0), size: fmtBytes(size) })}</span>
+      {#if size <= BIG}<button class="btn sm" onclick={loadWhole}>{t('editor.banner.loadWhole')}</button>{/if}
     </div>
   {/if}
 
@@ -555,12 +605,12 @@
     {#if conflict?.truncated}
       <div class="empty">
         <Icon name="alert" size={26} />
-        <h3>The file changed on the server</h3>
-        <p>Its copy there is {fmtBytes(conflict.size)}, too large to compare with yours, so changes can't be merged.</p>
+        <h3>{t('editor.conflict.changedTitle')}</h3>
+        <p>{t('editor.conflict.tooLarge', { size: fmtBytes(conflict.size) })}</p>
         <div class="row">
-          <button class="btn" onclick={takeServer} disabled={saving}>Use the server version</button>
-          <button class="btn" onclick={() => keepEditing(null)} disabled={saving}>Back to editing</button>
-          <button class="btn pri" onclick={() => saveMine(null)} disabled={saving}>{#if saving}<span class="spinner"></span>{/if}Replace it with mine</button>
+          <button class="btn" onclick={takeServer} disabled={saving}>{t('editor.conflict.useServer')}</button>
+          <button class="btn" onclick={() => keepEditing(null)} disabled={saving}>{t('editor.conflict.backToEditing')}</button>
+          <button class="btn pri" onclick={() => saveMine(null)} disabled={saving}>{#if saving}<span class="spinner"></span>{/if}{t('editor.conflict.replaceWithMine')}</button>
         </div>
       </div>
     {:else if conflict}
@@ -580,24 +630,24 @@
     {/if}
     <div class="cm selectable" class:hidden={!!conflict || status !== 'ready'} bind:this={cmHost}></div>
     {#if status === 'loading'}
-      <div class="empty"><span class="spinner"></span><p>Opening {shown}…</p></div>
+      <div class="empty"><span class="spinner"></span><p>{t('editor.opening', { name: shown })}</p></div>
     {:else if status === 'error'}
       <div class="empty">
         <Icon name="alert" size={26} class="errico" />
-        <h3>Could not open {shown}</h3>
+        <h3>{t('editor.openFailed', { name: shown })}</h3>
         <p class="selectable">{loadError}</p>
-        <button class="btn pri" onclick={() => load()}><Icon name="refresh" size={14} />Retry</button>
+        <button class="btn pri" onclick={() => load()}><Icon name="refresh" size={14} />{t('common.actions.retry')}</button>
       </div>
     {:else if status === 'binary'}
       <div class="empty">
         <Icon name="file" size={28} />
-        <h3>This file looks binary</h3>
+        <h3>{t('editor.binary.title')}</h3>
         <!-- the full name and extension, so a disguised one (report.pdf.exe) shows -->
         <p class="fullname selectable" title={path}>{shown}</p>
-        <p>{ext ? `A .${shownName(ext)} file` : 'No extension'}, {fmtBytes(size)} on {host?.label ?? 'the server'}. The built-in editor only opens text.</p>
+        <p>{ext ? t('editor.binary.detailExt', { ext: shownName(ext), size: fmtBytes(size), host: host?.label ?? t('editor.theServer') }) : t('editor.binary.detailNoExt', { size: fmtBytes(size), host: host?.label ?? t('editor.theServer') })}</p>
         <div class="row">
-          <button class="btn pri" onclick={downloadCopy}><Icon name="download" size={14} />Download…</button>
-          <button class="btn" onclick={openLocalApp} title="Documents, images, audio and video only"><Icon name="external" size={14} />Open with local app</button>
+          <button class="btn pri" onclick={downloadCopy}><Icon name="download" size={14} />{t('editor.download.button')}</button>
+          <button class="btn" onclick={openLocalApp} title={t('editor.openLocal.title')}><Icon name="external" size={14} />{t('editor.openLocal.button')}</button>
         </div>
       </div>
     {/if}
@@ -605,15 +655,15 @@
 
   {#if status === 'ready' && !conflict}
     <div class="foot">
-      <span>Ln {pos.line}, Col {pos.col}</span>
-      {#if pos.sel}<span>{pos.sel} selected</span>{/if}
-      <span>{pos.lines.toLocaleString()} lines</span>
+      <span>{t('editor.status.position', { line: String(pos.line), col: String(pos.col) })}</span>
+      {#if pos.sel}<span>{t('common.count.selected', { count: pos.sel })}</span>{/if}
+      <span>{t('editor.status.lines', { count: pos.lines })}</span>
       <span class="grow"></span>
-      {#if readOnly}<span class="warnc">Read-only</span>{/if}
-      <span>{langName}</span>
-      <span title={mixedEol ? 'This file mixes line endings; they are kept as they are' : 'Line endings, kept as the file has them'}>{eolLabel}</span>
-      <span class:warnc={lossy} title={lossy ? 'Some bytes are not valid UTF-8' : undefined}>{lossy ? 'Not UTF-8' : bom ? 'UTF-8 with BOM' : 'UTF-8'}</span>
-      <span class="kbd">Ctrl F</span><span>Find</span>
+      {#if readOnly}<span class="warnc">{t('editor.status.readOnly')}</span>{/if}
+      <span>{langLabel}</span>
+      <span title={mixedEol ? t('editor.status.eolMixedTitle') : t('editor.status.eolTitle')}>{eolLabel}</span>
+      <span class:warnc={lossy} title={lossy ? t('editor.status.notUtf8Title') : undefined}>{lossy ? t('editor.status.notUtf8') : bom ? t('editor.status.utf8Bom') : 'UTF-8'}</span>
+      <span class="kbd">Ctrl F</span><span>{t('editor.status.find')}</span>
     </div>
   {/if}
 </div>

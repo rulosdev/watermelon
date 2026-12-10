@@ -5,15 +5,16 @@
   import { SvelteSet } from 'svelte/reactivity';
   import Icon from '../../components/Icon.svelte';
   import { api, errorMessage } from '../../lib/api';
+  import { t } from '../../lib/i18n.svelte';
   import { store } from '../../lib/state.svelte';
   import type * as T from '../../lib/types';
-  import { plural } from './HostsUtil';
 
   let {
     onfinish,
     onskip = null,
-    skipLabel = 'Start empty',
-    finishLabel = 'Continue',
+    // left empty, they read "Start empty" and "Continue" in the UI language
+    skipLabel,
+    finishLabel,
   }: {
     onfinish: (report: T.ImportReport | null) => void;
     onskip?: (() => void) | null;
@@ -49,11 +50,11 @@
   const hostCount = $derived(aliases.size + (putty ? (puttySrc?.count ?? 0) : 0) + (filezilla ? (fzSrc?.count ?? 0) : 0));
   const nothing = $derived(!hostCount && !keyPaths.size && !knownHosts);
   const importLabel = $derived.by(() => {
-    const parts: string[] = [];
-    if (hostCount) parts.push(plural(hostCount, 'host'));
-    if (keyPaths.size) parts.push(plural(keyPaths.size, 'key'));
-    if (!parts.length && knownHosts) return 'Import host keys';
-    return parts.length ? `Import ${parts.join(' and ')}` : 'Import';
+    if (hostCount && keyPaths.size) return t('welcome.import.importBoth', { hosts: t('common.count.hosts', { count: hostCount }), keys: t('welcome.count.keys', { count: keyPaths.size }) });
+    if (hostCount) return t('welcome.import.importHosts', { count: hostCount });
+    if (keyPaths.size) return t('welcome.import.importKeys', { count: keyPaths.size });
+    if (knownHosts) return t('welcome.import.importHostKeys');
+    return t('common.actions.import');
   });
 
   onMount(load);
@@ -106,7 +107,7 @@
         filezilla,
       });
     } catch (e) {
-      store.error('Import failed', e);
+      store.error(t('welcome.import.failed'), e);
     } finally {
       applying = false;
     }
@@ -122,22 +123,22 @@
 
 {#if report}
   <div class="card">
-    <div class="hd"><Icon name="check" class="acc" />Import finished</div>
+    <div class="hd"><Icon name="check" class="acc" />{t('welcome.import.finished')}</div>
     <div class="bd">
       <div class="banner ok">
         <Icon name="check" />
         <span>
-          Added {plural(report.hostsAdded, 'host')}, {plural(report.keysAdded, 'key')} and {plural(report.knownHostsAdded, 'trusted host key')}.
+          {t('welcome.import.added', { hosts: t('common.count.hosts', { count: report.hostsAdded }), keys: t('welcome.count.keys', { count: report.keysAdded }), hostKeys: t('welcome.import.trustedHostKeys', { count: report.knownHostsAdded }) })}
         </span>
       </div>
       {#if report.notes.length}
-        <div class="label">Changed on import</div>
+        <div class="label">{t('welcome.import.changedOnImport')}</div>
         <ul class="skipped scroll selectable">
           {#each report.notes as s, i (i)}<li>{s}</li>{/each}
         </ul>
       {/if}
       {#if report.skipped.length}
-        <div class="label">Skipped</div>
+        <div class="label">{t('welcome.import.skipped')}</div>
         <ul class="skipped scroll selectable">
           {#each report.skipped as s, i (i)}<li class="mono">{s}</li>{/each}
         </ul>
@@ -145,14 +146,14 @@
     </div>
   </div>
   <div class="acts">
-    <button class="btn pri" onclick={() => onfinish(report)}>{finishLabel}<Icon name="right" size={14} /></button>
+    <button class="btn pri" onclick={() => onfinish(report)}>{finishLabel ?? t('common.actions.continue')}<Icon name="right" size={14} /></button>
   </div>
 {:else}
   <div class="card imp">
     <div class="hd">
-      {#if loading}<span class="spinner"></span>Looking for existing setups…{:else}We found existing setups{/if}
-      <span class="grow"></span><span class="mut">nothing is uploaded</span>
-      <button class="iconbtn" onclick={load} disabled={loading} title="Scan again" aria-label="Scan again"><Icon name="refresh" size={14} /></button>
+      {#if loading}<span class="spinner"></span>{t('welcome.import.looking')}{:else}{t('welcome.import.found')}{/if}
+      <span class="grow"></span><span class="mut">{t('welcome.import.nothingUploaded')}</span>
+      <button class="iconbtn" onclick={load} disabled={loading} title={t('welcome.import.scanAgain')} aria-label={t('welcome.import.scanAgain')}><Icon name="refresh" size={14} /></button>
     </div>
     {#if scanError}
       <div class="bd"><div class="banner err"><Icon name="alert" />{scanError}</div></div>
@@ -160,19 +161,19 @@
       <div class="scroll body">
         <!-- ~/.ssh/config -->
         <div class="ir" class:dis={!sshSrc?.found}>
-          <button class="check {sshState === 'on' ? 'on' : ''}" class:part={sshState === 'part'} role="checkbox" aria-checked={sshState === 'on' ? true : sshState === 'part' ? 'mixed' : false} aria-label="Import hosts from SSH config" disabled={!sshHosts.length} onclick={() => toggleAll(aliases, sshAll)}></button>
+          <button class="check {sshState === 'on' ? 'on' : ''}" class:part={sshState === 'part'} role="checkbox" aria-checked={sshState === 'on' ? true : sshState === 'part' ? 'mixed' : false} aria-label={t('welcome.import.sshLabel')} disabled={!sshHosts.length} onclick={() => toggleAll(aliases, sshAll)}></button>
           <Icon name="file" class={sshSrc?.found ? 'acc' : ''} />
           <div class="grow">
             <b>{sshSrc?.path ?? '~/.ssh/config'}</b>
             <small>
               {#if sshSrc?.found}
-                {plural(sshHosts.length, 'host')}{#if jumpCount} · {plural(jumpCount, 'jump host')}{/if}{#if unsupportedHosts || scan.unsupportedOptions.length} · {plural(scan.unsupportedOptions.length || unsupportedHosts, 'unsupported option')} reported{/if}
-              {:else}{sshSrc?.detail || 'Not found on this system'}{/if}
+                {t('common.count.hosts', { count: sshHosts.length })}{#if jumpCount} · {t('welcome.import.jumpHosts', { count: jumpCount })}{/if}{#if unsupportedHosts || scan.unsupportedOptions.length} · {t('welcome.import.unsupportedReported', { count: scan.unsupportedOptions.length || unsupportedHosts })}{/if}
+              {:else}{sshSrc?.detail || t('welcome.import.notFound')}{/if}
             </small>
           </div>
           {#if sshHosts.length}
             <button class="btn sm ghost" onclick={() => (showHosts = !showHosts)} aria-expanded={showHosts}>
-              {aliases.size} of {sshHosts.length}<Icon name={showHosts ? 'chevd' : 'chev'} size={13} />
+              {t('welcome.import.nOfTotal', { n: aliases.size, total: sshHosts.length })}<Icon name={showHosts ? 'chevd' : 'chev'} size={13} />
             </button>
           {/if}
         </div>
@@ -183,10 +184,10 @@
                 <span class="check" class:on={aliases.has(h.alias)}></span>
                 <span class="nm">{h.alias}</span>
                 <span class="mono mut ellipsis grow">{h.user ? `${h.user}@` : ''}{h.hostname}{h.port && h.port !== 22 ? `:${h.port}` : ''}</span>
-                {#if h.proxyJump.length}<span class="chip info">via {h.proxyJump.join(' → ')}</span>{/if}
-                {#if h.localForwards.length + h.remoteForwards.length + h.dynamicForwards.length}<span class="chip off">{plural(h.localForwards.length + h.remoteForwards.length + h.dynamicForwards.length, 'tunnel')}</span>{/if}
-                {#if h.forwardAgent}<span class="chip warn" title="Agent forwarding stays off until you turn it on per host">agent forwarding off</span>{/if}
-                {#if h.unsupported.length}<span class="chip warn" title={h.unsupported.join('\n')}>{plural(h.unsupported.length, 'unsupported option')}</span>{/if}
+                {#if h.proxyJump.length}<span class="chip info">{t('welcome.import.via', { hops: h.proxyJump.join(' → ') })}</span>{/if}
+                {#if h.localForwards.length + h.remoteForwards.length + h.dynamicForwards.length}<span class="chip off">{t('welcome.import.tunnels', { count: h.localForwards.length + h.remoteForwards.length + h.dynamicForwards.length })}</span>{/if}
+                {#if h.forwardAgent}<span class="chip warn" title={t('welcome.import.agentOffTitle')}>{t('welcome.import.agentOff')}</span>{/if}
+                {#if h.unsupported.length}<span class="chip warn" title={h.unsupported.join('\n')}>{t('welcome.import.unsupported', { count: h.unsupported.length })}</span>{/if}
               </button>
             {/each}
           </div>
@@ -194,29 +195,29 @@
 
         <!-- known_hosts -->
         <div class="ir" class:dis={!khSrc?.found}>
-          <button class="check" class:on={knownHosts} role="checkbox" aria-checked={knownHosts} aria-label="Import known hosts" disabled={!khSrc?.found} onclick={() => (knownHosts = !knownHosts)}></button>
+          <button class="check" class:on={knownHosts} role="checkbox" aria-checked={knownHosts} aria-label={t('welcome.import.knownLabel')} disabled={!khSrc?.found} onclick={() => (knownHosts = !knownHosts)}></button>
           <Icon name="shield" class={khSrc?.found ? 'acc' : ''} />
           <div class="grow">
             <b>{khSrc?.path ?? '~/.ssh/known_hosts'}</b>
-            <small>{khSrc?.found ? `${plural(khSrc.count, 'host key')}, kept as trusted` : khSrc?.detail || 'Not found on this system'}</small>
+            <small>{khSrc?.found ? t('welcome.import.knownFound', { count: khSrc.count }) : khSrc?.detail || t('welcome.import.notFound')}</small>
           </div>
         </div>
 
         <!-- keys -->
         <div class="ir" class:dis={!foundKeys.length}>
-          <button class="check {keyState === 'on' ? 'on' : ''}" class:part={keyState === 'part'} role="checkbox" aria-checked={keyState === 'on' ? true : keyState === 'part' ? 'mixed' : false} aria-label="Import keys" disabled={!keyAll.length} onclick={() => toggleAll(keyPaths, keyAll)}></button>
+          <button class="check {keyState === 'on' ? 'on' : ''}" class:part={keyState === 'part'} role="checkbox" aria-checked={keyState === 'on' ? true : keyState === 'part' ? 'mixed' : false} aria-label={t('welcome.import.keysLabel')} disabled={!keyAll.length} onclick={() => toggleAll(keyPaths, keyAll)}></button>
           <Icon name="key" class={foundKeys.length ? 'acc' : ''} />
           <div class="grow">
-            <b>Keys in {keySrc?.path ?? '~/.ssh'}</b>
+            <b>{t('welcome.import.keysIn', { path: keySrc?.path ?? '~/.ssh' })}</b>
             <small>
               {#if foundKeys.length}
-                {foundKeys.map((k) => (k.path.split('/').pop() ?? k.path) + (k.encrypted ? ' (passphrase)' : '')).join(' · ')}
-              {:else}{keySrc?.detail || 'No private keys found'}{/if}
+                {foundKeys.map((k) => (k.encrypted ? t('welcome.import.keyWithPassphrase', { name: k.path.split('/').pop() ?? k.path }) : (k.path.split('/').pop() ?? k.path))).join(' · ')}
+              {:else}{keySrc?.detail || t('welcome.import.noKeys')}{/if}
             </small>
           </div>
           {#if foundKeys.length}
             <button class="btn sm ghost" onclick={() => (showKeys = !showKeys)} aria-expanded={showKeys}>
-              {keyPaths.size} of {foundKeys.length}<Icon name={showKeys ? 'chevd' : 'chev'} size={13} />
+              {t('welcome.import.nOfTotal', { n: keyPaths.size, total: foundKeys.length })}<Icon name={showKeys ? 'chevd' : 'chev'} size={13} />
             </button>
           {/if}
         </div>
@@ -228,21 +229,21 @@
                 <span class="check" class:on={keyPaths.has(k.path)}></span>
                 <span class="mono ellipsis grow">{k.path}</span>
                 <span class="mut">{k.algorithm}</span>
-                {#if k.encrypted}<span class="chip off">passphrase</span>{/if}
-                {#if dup}<span class="chip ok">already in the vault</span>{/if}
+                {#if k.encrypted}<span class="chip off">{t('welcome.import.passphrase')}</span>{/if}
+                {#if dup}<span class="chip ok">{t('welcome.import.inVault')}</span>{/if}
               </button>
             {/each}
           </div>
         {/if}
 
         <!-- other clients -->
-        {#each [{ s: puttySrc, name: 'PuTTY sessions', get: () => putty, set: (v: boolean) => (putty = v) }, { s: fzSrc, name: 'FileZilla sites', get: () => filezilla, set: (v: boolean) => (filezilla = v) }] as o (o.name)}
+        {#each [{ s: puttySrc, name: t('welcome.import.putty'), get: () => putty, set: (v: boolean) => (putty = v) }, { s: fzSrc, name: t('welcome.import.filezilla'), get: () => filezilla, set: (v: boolean) => (filezilla = v) }] as o (o.name)}
           <div class="ir" class:dis={!o.s?.found}>
-            <button class="check" class:on={o.get()} role="checkbox" aria-checked={o.get()} aria-label="Import {o.name}" disabled={!o.s?.found} onclick={() => o.set(!o.get())}></button>
+            <button class="check" class:on={o.get()} role="checkbox" aria-checked={o.get()} aria-label={t('welcome.import.importSource', { name: o.name })} disabled={!o.s?.found} onclick={() => o.set(!o.get())}></button>
             <Icon name="file" class={o.s?.found ? 'acc' : ''} />
             <div class="grow">
               <b class="ui">{o.name}</b>
-              <small>{o.s?.found ? `${plural(o.s.count, 'host')}${o.s.path ? ` · ${o.s.path}` : ''} · passwords are never imported` : o.s?.detail || 'Not found on this system'}</small>
+              <small>{o.s?.found ? (o.s.path ? t('welcome.import.clientFoundAt', { hosts: t('common.count.hosts', { count: o.s.count }), path: o.s.path }) : t('welcome.import.clientFound', { hosts: t('common.count.hosts', { count: o.s.count }) })) : o.s?.detail || t('welcome.import.notFound')}</small>
             </div>
           </div>
         {/each}
@@ -256,19 +257,19 @@
         {/each}
       </div>
     {:else if loading}
-      <div class="bd"><p class="mut">Reading ~/.ssh and other clients' settings on this computer…</p></div>
+      <div class="bd"><p class="mut">{t('welcome.import.reading')}</p></div>
     {/if}
   </div>
 
   {#if scan?.unsupportedOptions.length}
     <div class="banner warn">
       <Icon name="alert" />
-      <span class="grow">Not supported yet, so reported instead of silently dropped: <span class="mono">{scan.unsupportedOptions.join(', ')}</span></span>
+      <span class="grow">{t('welcome.import.unsupportedBanner')} <span class="mono">{scan.unsupportedOptions.join(', ')}</span></span>
     </div>
   {/if}
 
   <div class="acts">
-    {#if onskip}<button class="btn ghost" onclick={onskip} disabled={applying}>{skipLabel}</button>{/if}
+    {#if onskip}<button class="btn ghost" onclick={onskip} disabled={applying}>{skipLabel ?? t('welcome.import.startEmpty')}</button>{/if}
     <button class="btn pri" onclick={apply} disabled={applying || loading || nothing}>
       {#if applying}<span class="spinner"></span>{:else}<Icon name="download" size={15} />{/if}{importLabel}
     </button>

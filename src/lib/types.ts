@@ -233,7 +233,8 @@ export interface Settings {
   appearance: 'dark' | 'light' | 'system';
   /** 'system' follows the OS reduce-motion setting */
   motion: 'system' | 'full' | 'reduced';
-  language: 'en' | 'es';
+  /** 'system' follows the OS language */
+  language: 'system' | 'en' | 'es';
   terminal: TerminalSettings;
   security: SecuritySettings;
   transfers: TransferSettings;
@@ -409,6 +410,10 @@ export interface HostKeyPrompt {
   savedAt: number | null;
 }
 
+/** Keys the UI translates the core's text by, per field ("title", "message", "error",
+ *  "choice.<id>", "field.<n>"…); see crates/wm-core/src/texts.rs and coreText(). */
+export type CoreTexts = Record<string, { key: string; args?: Record<string, string> }>;
+
 export interface PromptField { label: string; echo: boolean }
 
 export interface AuthPrompt {
@@ -424,6 +429,7 @@ export interface AuthPrompt {
   error: string | null;
   /** Text the server chose (keyboard-interactive), already cleaned; shown as coming from the server. */
   serverMessage?: string | null;
+  tr?: CoreTexts;
 }
 
 export interface Choice { id: string; label: string; primary: boolean; danger: boolean }
@@ -436,15 +442,16 @@ export interface ChoicePrompt {
   defaultChoice: string;
   /** A trust decision, asked in the secure prompt window: the main window can't answer it. */
   secure?: boolean;
+  tr?: CoreTexts;
 }
 
 /** The vault's own questions, in the secure prompt window. The answers are, in order:
  *  unlock/confirm: the master password; create: the new password twice; change: current,
  *  new, new; recover: recovery key, new, new. */
 export type VaultPromptKind = 'unlock' | 'create' | 'change' | 'recover' | 'confirm';
-export interface VaultPrompt { promptId: string; kind: VaultPromptKind; title: string; message: string; profile: string | null; error: string | null }
-export interface TextView { promptId: string; title: string; message: string; label: string; placeholder: string; secret: boolean }
-export interface SecretShown { promptId: string; title: string; message: string; secret: string; qrSvg: string | null; ackLabel: string | null }
+export interface VaultPrompt { promptId: string; kind: VaultPromptKind; title: string; message: string; profile: string | null; error: string | null; tr?: CoreTexts }
+export interface TextView { promptId: string; title: string; message: string; label: string; placeholder: string; secret: boolean; tr?: CoreTexts }
+export interface SecretShown { promptId: string; title: string; message: string; secret: string; qrSvg: string | null; ackLabel: string | null; tr?: CoreTexts }
 /** What a prompt window shows (prompt_get). Only prompt windows can read it. */
 export type PromptView =
   | ({ type: 'auth' } & AuthPrompt)
@@ -454,7 +461,7 @@ export type PromptView =
   | ({ type: 'hostKey' } & HostKeyPrompt)
   | ({ type: 'choice' } & ChoicePrompt);
 /** What the main window learns about a vault, text or secret prompt: never the secret. */
-export interface PromptNotice { promptId: string; kind: VaultPromptKind | 'text' | 'secret'; title: string }
+export interface PromptNotice { promptId: string; kind: VaultPromptKind | 'text' | 'secret'; title: string; tr?: CoreTexts }
 /** A prompt open in a secure window, for the main window's "answer in the Watermelon window" notes. */
 export interface PendingPrompt {
   promptId: string;
@@ -464,6 +471,10 @@ export interface PendingPrompt {
   hostId?: string | null;
   /** Host-key and login prompts: the "address:port" connected to. */
   target?: string | null;
+  /** The core's key for `title` (shown translated with `coreText`). */
+  tr?: CoreTexts[string] | null;
+  /** A title of this app's own, translated when shown (host-key notes). */
+  titleKey?: { key: string; args?: Record<string, string> } | null;
 }
 
 export type ConnState = 'connecting' | 'authenticating' | 'connected' | 'reconnecting' | 'disconnected' | 'failed';
@@ -483,7 +494,7 @@ export type WmEvent =
   | { type: 'agentSessions'; sessions: AgentSession[] }
   | { type: 'vaultLocked' }
   | { type: 'libraryChanged' }
-  | { type: 'notify'; title: string; body: string; kind: string };
+  | { type: 'notify'; title: string; body: string; kind: string; tr?: CoreTexts };
 
 export interface RunResult {
   hostId: Id;
@@ -583,4 +594,6 @@ export interface ImportSelection { sshConfigAliases: string[]; knownHosts: boole
 /** `skipped`: records left out, with the reason. `notes`: what changed on the way in. */
 export interface ImportReport { hostsAdded: number; keysAdded: number; knownHostsAdded: number; skipped: string[]; notes: string[] }
 
-export interface WmError { kind: string; message: string }
+/** `detail`: the variable part of the message (a server's or the system's own words), for
+ *  kinds whose text the UI translates. */
+export interface WmError { kind: string; message: string; detail?: string | null }

@@ -4,6 +4,7 @@
   import type { DragDropEvent } from '@tauri-apps/api/webview';
   import Icon from '../components/Icon.svelte';
   import { api, copyText, errorMessage, isTauri, pickFile } from '../lib/api';
+  import { fmtNumber, t } from '../lib/i18n.svelte';
   import { profileKey, store, fmtBytes, fmtDuration, type MenuItem } from '../lib/state.svelte';
   import type { AgentProject, AgentSession } from '../lib/types';
   import { baseName, extOf, parentPath, joinPath, shellQuote } from './parts/SftpFiles';
@@ -14,7 +15,13 @@
     { id: 'gemini', label: 'Gemini CLI', command: 'gemini' },
     { id: 'aider', label: 'Aider', command: 'aider' },
     { id: 'opencode', label: 'OpenCode', command: 'opencode' },
-    { id: 'custom', label: 'Custom…', command: '' },
+    {
+      id: 'custom',
+      get label() {
+        return t('agents.custom');
+      },
+      command: '',
+    },
   ] as const;
   type AgentId = (typeof AGENTS)[number]['id'];
   const PREFS = profileKey('agentLauncher');
@@ -79,16 +86,16 @@
   }
 
   function openAgent(a: AgentSession) {
-    const t = tabFor(a);
-    if (t) store.activate(t.id);
-    else store.toast('info', 'That terminal tab is closed');
+    const tab = tabFor(a);
+    if (tab) store.activate(tab.id);
+    else store.toast('info', t('agents.toast.tabClosed'));
   }
 
   function stateText(a: AgentSession): string {
-    if (a.state === 'working') return 'Working…';
-    if (a.state === 'waiting') return 'Waiting for your answer';
-    if (a.state === 'finished') return 'Finished';
-    return 'Idle';
+    if (a.state === 'working') return t('agents.state.working');
+    if (a.state === 'waiting') return t('agents.state.waiting');
+    if (a.state === 'finished') return t('agents.state.finished');
+    return t('agents.state.idle');
   }
 
   async function refreshSettings() {
@@ -130,7 +137,7 @@
   // ------------------------------------------------------------ launcher
 
   async function browse() {
-    const p = await pickFile({ directory: true, title: 'Project folder', defaultPath: folder || home || undefined });
+    const p = await pickFile({ directory: true, title: t('agents.launcher.folder'), defaultPath: folder || home || undefined });
     if (p) folder = p;
   }
 
@@ -156,14 +163,14 @@
   async function launch() {
     const cwd = folder.trim().replace(/(.)\/+$/, '$1');
     if (!cwd) {
-      store.toast('error', 'Choose a project folder first');
+      store.toast('error', t('agents.toast.chooseFolder'));
       folderEl?.focus();
       return;
     }
     const def = AGENTS.find((a) => a.id === agentId) ?? AGENTS[0];
     const base = agentId === 'custom' ? custom.trim() : def.command;
     if (!base) {
-      store.toast('error', 'Enter the command to run');
+      store.toast('error', t('agents.toast.enterCommand'));
       return;
     }
     const command = args.trim() ? `${base} ${args.trim()}` : base;
@@ -173,7 +180,7 @@
       await api.projectRemember(cwd);
       await refreshSettings();
     } catch (e) {
-      store.error('The project was not remembered', e);
+      store.error(t('agents.project.rememberFailed'), e);
     }
     store.openLocal({ cwd, command, shell: shell || null, title: `${name} · ${baseName(cwd) || cwd}` });
   }
@@ -183,7 +190,7 @@
       await api.projectRemember(p.path, null, !p.pinned);
       await refreshSettings();
     } catch (e) {
-      store.error('Could not update the project', e);
+      store.error(t('agents.project.updateFailed'), e);
     }
   }
 
@@ -193,18 +200,18 @@
       if (folder === p.path) folder = '';
       await refreshSettings();
     } catch (e) {
-      store.error('Could not forget the project', e);
+      store.error(t('agents.project.forgetFailed'), e);
     }
   }
 
   function projectMenu(ev: MouseEvent, p: AgentProject) {
     const items: MenuItem[] = [
       { header: p.name },
-      { label: 'Use this folder', icon: 'folder', run: () => (folder = p.path) },
-      { label: p.pinned ? 'Unpin' : 'Pin', icon: 'star', run: () => pin(p) },
-      { label: 'Copy path', icon: 'copy', run: () => copyText(p.path).then(() => store.toast('success', 'Path copied')) },
+      { label: t('agents.project.use'), icon: 'folder', run: () => (folder = p.path) },
+      { label: p.pinned ? t('agents.project.unpin') : t('agents.project.pin'), icon: 'star', run: () => pin(p) },
+      { label: t('agents.project.copyPath'), icon: 'copy', run: () => copyText(p.path).then(() => store.toast('success', t('agents.project.pathCopied'))) },
       { separator: true },
-      { label: 'Forget', icon: 'x', danger: true, run: () => forget(p) },
+      { label: t('common.actions.forget'), icon: 'x', danger: true, run: () => forget(p) },
     ];
     store.openMenu(ev, items);
   }
@@ -216,24 +223,24 @@
 
   // ------------------------------------------------------------ attachments
 
-  function insertPath(path: string, what: string) {
+  function insertPath(path: string, n: number) {
     // After a line break the rest of a name would be sent as a prompt (or run): such names
     // are never typed, nor copied.
     // eslint-disable-next-line no-control-regex
     if (/[\u0000-\u001f\u007f-\u009f]/.test(path)) {
-      store.toast('error', `${what} not attached`, 'Its file name has a line break or another control character in it.');
+      store.toast('error', t('agents.attach.notAttached', { n }), t('agents.attach.controlChar'));
       return;
     }
-    const t = target;
-    const fn = t ? store.termInsert[t.sessionId] : undefined;
-    if (t && fn?.(shellQuote(path) + ' ')) {
-      store.toast('success', `${what} attached`, `Its path was typed into ${t.displayName}${t.cwd ? ` (${baseName(t.cwd)})` : ''}. Send it from there.`, {
-        label: 'Open',
-        run: () => openAgent(t),
+    const tgt = target;
+    const fn = tgt ? store.termInsert[tgt.sessionId] : undefined;
+    if (tgt && fn?.(shellQuote(path) + ' ')) {
+      store.toast('success', t('agents.attach.attached', { n }), tgt.cwd ? t('agents.attach.typedIntoIn', { agent: tgt.displayName, folder: baseName(tgt.cwd) }) : t('agents.attach.typedInto', { agent: tgt.displayName }), {
+        label: t('common.actions.open'),
+        run: () => openAgent(tgt),
       });
     } else {
       copyText(path).catch(() => {});
-      store.toast('info', `${what} saved`, 'No agent is running in a terminal, so its path was copied to the clipboard.');
+      store.toast('info', t('agents.attach.saved', { n }), t('agents.attach.copiedInstead'));
     }
   }
 
@@ -245,7 +252,7 @@
         const i = s.indexOf(',');
         resolve(i >= 0 ? s.slice(i + 1) : s);
       };
-      r.onerror = () => reject(r.error ?? new Error('Could not read the image'));
+      r.onerror = () => reject(r.error ?? new Error(t('agents.attach.readFailed')));
       r.readAsDataURL(blob);
     });
   }
@@ -261,7 +268,7 @@
 
   async function attachBlob(blob: Blob, name = '') {
     if (blob.size > MAX_IMAGE) {
-      store.toast('error', 'The image is too large', 'Images up to 25 MB can be attached.');
+      store.toast('error', t('agents.attach.tooLarge'), t('agents.attach.tooLargeBody'));
       return;
     }
     attaching++;
@@ -269,10 +276,10 @@
       const data = await toBase64(blob);
       const path = await api.agentAttachImage(data, extFor(blob.type, name));
       const n = ++imgSeq;
-      images = [...images, { n, path, url: URL.createObjectURL(blob), name: name || `Image ${n}` }];
-      insertPath(path, `Image ${n}`);
+      images = [...images, { n, path, url: URL.createObjectURL(blob), name: name || t('agents.attach.image', { n }) }];
+      insertPath(path, n);
     } catch (e) {
-      store.toast('error', 'Could not attach the image', errorMessage(e));
+      store.toast('error', t('agents.attach.failed'), errorMessage(e));
     } finally {
       attaching--;
     }
@@ -281,11 +288,11 @@
   function attachExisting(path: string) {
     const n = ++imgSeq;
     images = [...images, { n, path, url: null, name: baseName(path) }];
-    insertPath(path, `Image ${n}`);
+    insertPath(path, n);
   }
 
   async function chooseImage() {
-    const p = await pickFile({ title: 'Attach an image', filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }] });
+    const p = await pickFile({ title: t('agents.attach.dialogTitle'), filters: [{ name: t('agents.attach.filterName'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }] });
     if (p) attachExisting(p);
   }
 
@@ -318,7 +325,7 @@
     if (!ev.dataTransfer?.types.includes('Files')) return;
     ev.preventDefault();
     if (!files.length) {
-      if (!isTauri) store.toast('info', 'Only images can be attached');
+      if (!isTauri) store.toast('info', t('agents.attach.onlyImages'));
       return;
     }
     for (const f of files) attachBlob(f, f.name);
@@ -344,7 +351,7 @@
     if (!inside) return;
     const imgs = p.paths.filter((f) => IMAGE_EXT.has(extOf(f)));
     if (!imgs.length) {
-      store.toast('info', 'Only images can be attached', 'PNG, JPEG, GIF and WebP work.');
+      store.toast('info', t('agents.attach.onlyImages'), t('agents.attach.formats'));
       return;
     }
     for (const f of imgs) attachExisting(f);
@@ -367,41 +374,41 @@
 
 <div class="page">
   <div class="page-h">
-    <h1>AI agents</h1>
+    <h1>{t('agents.title')}</h1>
     <span class="sub">
-      {agents.length ? `${agents.length} session${agents.length === 1 ? '' : 's'}${waiting ? ` · ${waiting} need${waiting === 1 ? 's' : ''} you` : ''}` : 'Coding agents in your local terminals'}
+      {agents.length ? `${t('agents.sessions', { count: agents.length })}${waiting ? ` · ${t('agents.needYou', { count: waiting })}` : ''}` : t('agents.intro')}
     </span>
-    <div class="acts"><button class="btn pri" onclick={showLauncher}><Icon name="spark" size={14} />Launch agent</button></div>
+    <div class="acts"><button class="btn pri" onclick={showLauncher}><Icon name="spark" size={14} />{t('agents.launchAgent')}</button></div>
   </div>
 
   {#if agents.length}
     <div class="ags">
       {#each agents as a (a.sessionId)}
-        {@const t = tabFor(a)}
+        {@const tab = tabFor(a)}
         <div class="card ag" class:wait={a.state === 'waiting'}>
           <div class="top">
             <span class="av"><Icon name="spark" size={17} /></span>
             <div class="grow who">
-              <b>{a.cwd ? baseName(a.cwd) : 'agent'} · {a.displayName}</b>
-              <small title={a.cwd ?? undefined}>local · {tilde(a.cwd)}</small>
+              <b>{a.cwd ? baseName(a.cwd) : t('agents.card.agent')} · {a.displayName}</b>
+              <small title={a.cwd ?? undefined}>{t('agents.card.local', { path: tilde(a.cwd) })}</small>
             </div>
             {#if a.state === 'working'}
-              <span class="chip"><span class="pulse"></span>Working</span>
+              <span class="chip"><span class="pulse"></span>{t('agents.chip.working')}</span>
             {:else if a.state === 'waiting'}
-              <span class="chip warn">Needs you</span>
+              <span class="chip warn">{t('agents.chip.waiting')}</span>
             {:else if a.state === 'finished'}
-              <span class="chip ok">Finished</span>
+              <span class="chip ok">{t('agents.chip.finished')}</span>
             {:else}
-              <span class="chip off">Idle</span>
+              <span class="chip off">{t('agents.chip.idle')}</span>
             {/if}
           </div>
           <div class="msg ellipsis" title={a.title ?? undefined}>{a.title || stateText(a)}</div>
           <div class="meta">
-            <span title="Running time">{fmtDuration((now - a.startedAt) / 1000)}</span>
-            <span>CPU {a.cpuPercent.toFixed(0)}%</span>
+            <span title={t('agents.card.runningTime')}>{fmtDuration((now - a.startedAt) / 1000)}</span>
+            <span>{t('agents.card.cpu', { pct: fmtNumber(a.cpuPercent, { maximumFractionDigits: 0 }) })}</span>
             <span>{fmtBytes(a.memoryBytes)}</span>
-            <button class="btn sm" class:pri={a.state === 'waiting'} disabled={!t} title={t ? 'Show its terminal' : 'The tab is closed'} onclick={() => openAgent(a)}>
-              <Icon name="term" size={13} />{a.state === 'waiting' ? 'Answer' : 'Open'}
+            <button class="btn sm" class:pri={a.state === 'waiting'} disabled={!tab} title={tab ? t('agents.card.showTerminal') : t('agents.card.tabClosed')} onclick={() => openAgent(a)}>
+              <Icon name="term" size={13} />{a.state === 'waiting' ? t('agents.card.answer') : t('common.actions.open')}
             </button>
           </div>
         </div>
@@ -411,21 +418,18 @@
     <div class="card nothing">
       <div class="empty">
         <Icon name="spark" size={28} class="acc" />
-        <h3>No agents running</h3>
-        <p>
-          Watermelon notices Claude Code, Codex, Gemini CLI, Aider and OpenCode when they run in a local terminal tab. It shows here whether each one is
-          working, waiting for you or finished, and can notify you.
-        </p>
+        <h3>{t('agents.empty.title')}</h3>
+        <p>{t('agents.empty.body')}</p>
       </div>
     </div>
   {/if}
 
   <div class="bottom">
     <div class="card launch" bind:this={launcherEl}>
-      <div class="hd">Launch in a project</div>
+      <div class="hd">{t('agents.launcher.title')}</div>
       <div class="bd">
         <div class="field">
-          <label for="wm-ag-folder">Project folder</label>
+          <label for="wm-ag-folder">{t('agents.launcher.folder')}</label>
           <div class="row">
             <input
               id="wm-ag-folder"
@@ -436,32 +440,32 @@
               placeholder="~/projects/app"
               spellcheck="false"
             />
-            <button class="btn" onclick={browse}><Icon name="folderOpen" size={14} />Browse…</button>
+            <button class="btn" onclick={browse}><Icon name="folderOpen" size={14} />{t('common.actions.browse')}</button>
           </div>
-          <span class="hint">Tab completes folder names.</span>
+          <span class="hint">{t('agents.launcher.folderHint')}</span>
         </div>
         {#if projects.length}
           <div class="pchips">
             {#each projects as p (p.path)}
               <span class="pc" class:on={folder === p.path} title={p.path} oncontextmenu={(e) => projectMenu(e, p)} role="group">
                 <button class="pn" onclick={() => (folder = p.path)}>{p.pinned ? '★ ' : ''}{p.name}</button>
-                <button class="px" title={p.pinned ? 'Unpin' : 'Pin'} aria-label={p.pinned ? 'Unpin' : 'Pin'} onclick={() => pin(p)}><Icon name="star" size={11} /></button>
-                <button class="px" title="Forget" aria-label="Forget" onclick={() => forget(p)}><Icon name="x" size={11} /></button>
+                <button class="px" title={p.pinned ? t('agents.project.unpin') : t('agents.project.pin')} aria-label={p.pinned ? t('agents.project.unpin') : t('agents.project.pin')} onclick={() => pin(p)}><Icon name="star" size={11} /></button>
+                <button class="px" title={t('common.actions.forget')} aria-label={t('common.actions.forget')} onclick={() => forget(p)}><Icon name="x" size={11} /></button>
               </span>
             {/each}
           </div>
         {/if}
         <div class="grid2">
           <div class="field">
-            <label for="wm-ag-agent">Agent</label>
+            <label for="wm-ag-agent">{t('agents.launcher.agent')}</label>
             <select id="wm-ag-agent" class="input" bind:value={agentId}>
               {#each AGENTS as a (a.id)}<option value={a.id}>{a.label}</option>{/each}
             </select>
           </div>
           <div class="field">
-            <label for="wm-ag-shell">Shell</label>
+            <label for="wm-ag-shell">{t('agents.launcher.shell')}</label>
             <select id="wm-ag-shell" class="input" bind:value={shell}>
-              <option value="">Default shell</option>
+              <option value="">{t('agents.launcher.defaultShell')}</option>
               {#each shells as s (s)}<option value={s}>{baseName(s)}</option>{/each}
               {#if shell && !shells.includes(shell)}<option value={shell}>{baseName(shell)}</option>{/if}
             </select>
@@ -469,24 +473,24 @@
         </div>
         {#if agentId === 'custom'}
           <div class="field">
-            <label for="wm-ag-cmd">Command</label>
+            <label for="wm-ag-cmd">{t('agents.launcher.command')}</label>
             <input id="wm-ag-cmd" class="input mono" bind:value={custom} placeholder="my-agent --model fast" spellcheck="false" />
           </div>
         {/if}
         <div class="field">
-          <label for="wm-ag-args">Extra arguments <span class="faint">(optional)</span></label>
+          <label for="wm-ag-args">{t('agents.launcher.args')} <span class="faint">{t('agents.launcher.optional')}</span></label>
           <input id="wm-ag-args" class="input mono" bind:value={args} placeholder={agentId === 'claude' ? '--continue' : ''} spellcheck="false" onkeydown={(e) => e.key === 'Enter' && launch()} />
         </div>
         <div class="acts">
           <span class="mut cmdline mono ellipsis">{(agentId === 'custom' ? custom : AGENTS.find((a) => a.id === agentId)?.command) || ''}{args.trim() ? ' ' + args.trim() : ''}</span>
           <span class="grow"></span>
-          <button class="btn pri" onclick={launch} disabled={!folder.trim()}><Icon name="spark" size={14} />Launch</button>
+          <button class="btn pri" onclick={launch} disabled={!folder.trim()}><Icon name="spark" size={14} />{t('agents.launcher.launch')}</button>
         </div>
       </div>
     </div>
 
     <div class="card attach">
-      <div class="hd">Attachments &amp; alerts</div>
+      <div class="hd">{t('agents.attach.title')}</div>
       <div
         class="zone"
         class:over={zoneOver}
@@ -495,18 +499,18 @@
         ondragleave={() => (zoneOver = false)}
         ondrop={zoneDrop}
         role="region"
-        aria-label="Drop images here"
+        aria-label={t('agents.attach.dropLabel')}
       >
         {#if attaching}<span class="spinner"></span>{:else}<Icon name="upload" size={22} />{/if}
-        <span>Drop or paste a screenshot to attach it to {target ? target.displayName : 'an agent'}.</span>
-        <span class="mut small">It is saved to a private temp file, and only its path goes into the prompt.</span>
-        <button class="btn sm" onclick={chooseImage}><Icon name="image" size={13} />Choose image…</button>
+        <span>{target ? t('agents.attach.dropTo', { agent: target.displayName }) : t('agents.attach.dropAny')}</span>
+        <span class="mut small">{t('agents.attach.privacy')}</span>
+        <button class="btn sm" onclick={chooseImage}><Icon name="image" size={13} />{t('agents.attach.choose')}</button>
       </div>
       {#if running.length > 1}
         <div class="tgt">
-          <label for="wm-ag-target" class="label">Insert into</label>
+          <label for="wm-ag-target" class="label">{t('agents.attach.insertInto')}</label>
           <select id="wm-ag-target" class="input" bind:value={targetId}>
-            <option value="">Most recent ({target ? `${target.displayName}${target.cwd ? ' · ' + baseName(target.cwd) : ''}` : 'none'})</option>
+            <option value="">{t('agents.attach.mostRecent', { agent: target ? `${target.displayName}${target.cwd ? ' · ' + baseName(target.cwd) : ''}` : t('agents.attach.none') })}</option>
             {#each running as a (a.sessionId)}<option value={a.sessionId}>{a.displayName}{a.cwd ? ' · ' + baseName(a.cwd) : ''}</option>{/each}
           </select>
         </div>
@@ -515,20 +519,20 @@
         <div class="imgs">
           {#each images as im (im.n)}
             <span class="img" title={im.path}>
-              <button class="ib" onclick={() => insertPath(im.path, `Image ${im.n}`)} title="Insert the path again">[Image {im.n}]</button>
-              <button class="ix" aria-label="Remove" onclick={() => removeImage(im.n)}><Icon name="x" size={10} /></button>
-              {#if im.url}<img class="thumb" src={im.url} alt="Image {im.n}" />{/if}
+              <button class="ib" onclick={() => insertPath(im.path, im.n)} title={t('agents.attach.insertAgain')}>{t('agents.attach.chip', { n: im.n })}</button>
+              <button class="ix" aria-label={t('common.actions.remove')} onclick={() => removeImage(im.n)}><Icon name="x" size={10} /></button>
+              {#if im.url}<img class="thumb" src={im.url} alt={t('agents.attach.image', { n: im.n })} />{/if}
             </span>
           {/each}
         </div>
       {/if}
       <div class="opt">
-        <div class="t"><b>Notify when an agent needs input</b><small>An OS notification when an agent waits for you</small></div>
-        <button class="toggle" class:on={!!notif?.agentInput} aria-label="Notify when an agent needs input" aria-pressed={!!notif?.agentInput} onclick={() => toggleNotif('agentInput')}></button>
+        <div class="t"><b>{t('agents.notify.input')}</b><small>{t('agents.notify.inputHint')}</small></div>
+        <button class="toggle" class:on={!!notif?.agentInput} aria-label={t('agents.notify.input')} aria-pressed={!!notif?.agentInput} onclick={() => toggleNotif('agentInput')}></button>
       </div>
       <div class="opt">
-        <div class="t"><b>Notify when an agent finishes</b><small>An OS notification when it is done</small></div>
-        <button class="toggle" class:on={!!notif?.agentDone} aria-label="Notify when an agent finishes" aria-pressed={!!notif?.agentDone} onclick={() => toggleNotif('agentDone')}></button>
+        <div class="t"><b>{t('agents.notify.done')}</b><small>{t('agents.notify.doneHint')}</small></div>
+        <button class="toggle" class:on={!!notif?.agentDone} aria-label={t('agents.notify.done')} aria-pressed={!!notif?.agentDone} onclick={() => toggleNotif('agentDone')}></button>
       </div>
     </div>
   </div>

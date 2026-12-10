@@ -1,0 +1,64 @@
+{
+  "switchProfile": "Switch profile",
+  "profiles": "Profiles",
+  "newProfile": "New profile…",
+  "manageProfiles": "Manage profiles…",
+  "showWindow": "Show window",
+  "unlock": {
+    "title": "Watermelon is locked",
+    "encrypted": "Your hosts, keys and passwords are encrypted until you unlock.",
+    "tunnels": {
+      "one": "{count} tunnel keeps running.",
+      "other": "{count} tunnels keep running."
+    },
+    "transfers": {
+      "one": "{count} transfer keeps running.",
+      "other": "{count} transfers keep running."
+    },
+    "both": "{tunnels} and {transfers} keep running.",
+    "tunnelCount": {
+      "one": "{count} tunnel",
+      "other": "{count} tunnels"
+    },
+    "transferCount": {
+      "one": "{count} transfer",
+      "other": "{count} transfers"
+    },
+    "waitingRecover": "Use your recovery key in the Watermelon window.",
+    "waitingUnlock": "Enter your master password in the Watermelon window.",
+    "button": "Unlock",
+    "orPress": "or press <kbd>Enter</kbd>",
+    "footer": "Vault: Argon2id + XChaCha20-Poly1305 · your keys never leave this device"
+  },
+  "forgot": {
+    "title": "Forgot your password?",
+    "intro": "Nobody can open the vault without it, not even Watermelon. This is what you can do:",
+    "recoverOpen": "The recovery window is open.",
+    "unlockOpen": "The unlock window is still open. Close it first, or use “Forgot your password?” in it.",
+    "useKey": "Use your recovery key",
+    "useKeyMade": "Made on {date}. Opens the vault and sets a new password.",
+    "useKeyNone": "This vault has no recovery key.",
+    "startOver": "Start over",
+    "startOverHint": "Begin with an empty vault. This one is kept, locked, as a separate profile in case you remember."
+  },
+  "recover": {
+    "title": "Use your recovery key",
+    "waiting": "Type the key you saved, then choose a new master password, in the Watermelon window.",
+    "waitingStatus": "Waiting for the Watermelon window…",
+    "closed": "The window was closed. Open it again to type your recovery key and choose a new master password.",
+    "button": "Enter recovery key",
+    "done": "Vault opened with your recovery key",
+    "doneDetail": "Your new master password is set. The recovery key still works; you can make a new one in Settings → Security."
+  },
+  "startOver": {
+    "title": "Start over",
+    "kept": "This vault is kept, still locked, as the profile <b>“{name}”</b>. If the password comes back to you, open it from the profile menu.",
+    "then": "Then you create a new master password and start with an empty vault. An encrypted backup can be restored from Settings → Data.",
+    "stops": "Running tunnels and transfers stop.",
+    "phrase": "start over",
+    "confirm": "Type <code>{phrase}</code> to confirm",
+    "button": "Start over",
+    "oldKept": "Your old vault is kept",
+    "oldKeptDetail": "It is now the profile “{name}”. Open it from the profile menu if you remember its password."
+  }
+}

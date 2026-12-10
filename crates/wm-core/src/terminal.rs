@@ -126,7 +126,12 @@ impl Terminals {
             };
             if ended {
                 sink.emit(Event::TerminalLog { session_id: session, path: None });
-                sink.emit(Event::Notify { title: "Terminal log stopped".into(), body: format!("Writing the log failed: {err}"), kind: "error".into() });
+                sink.emit(Event::Notify {
+                    title: "Terminal log stopped".into(),
+                    body: format!("Writing the log failed: {err}"),
+                    kind: "error".into(),
+                    tr: crate::texts::Texts::new().with("title", "core.termLog.stopped.title", &[]).with("body", "core.termLog.stopped.body", &[("error", &err.to_string())]),
+                });
             }
         })?;
         let path = tap.path.clone();

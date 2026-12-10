@@ -6,9 +6,10 @@
   import Modal from '../components/Modal.svelte';
   import Sparkline from '../components/Sparkline.svelte';
   import { api, copyText, errorKind, errorMessage } from '../lib/api';
+  import { fmtNumber, t } from '../lib/i18n.svelte';
   import { store, fmtBytes, fmtRate, fmtDuration, fmtAgo, type Tab, type MenuItem } from '../lib/state.svelte';
   import type { Disk, Host, ServerStats, Service } from '../lib/types';
-  import { QUERY_HINT, matchesQuery, parseHostQuery, userAtHost } from './parts/HostsUtil';
+  import { queryHint, matchesQuery, parseHostQuery, userAtHost } from './parts/HostsUtil';
 
   let { tab }: { tab: Tab } = $props();
 
@@ -44,7 +45,7 @@
   const isActive = $derived(store.activeTabId === tab.id);
   const running = $derived(!!hostId && isActive && visible && !userPaused && !halted);
   const pausedReason = $derived(
-    halted ? (halted === 'notConnected' || halted === 'cancelled' ? 'Stopped · not connected' : 'Stopped') : userPaused ? 'Paused' : !visible ? 'Paused · window hidden' : !isActive ? 'Paused · tab hidden' : '',
+    halted ? (halted === 'notConnected' || halted === 'cancelled' ? t('stats.paused.stoppedNotConnected') : t('stats.paused.stopped')) : userPaused ? t('stats.paused.paused') : !visible ? t('stats.paused.windowHidden') : !isActive ? t('stats.paused.tabHidden') : '',
   );
   const connState = $derived(hostId ? store.conn[hostId]?.state : undefined);
   const root = $derived(stats ? rootDisk(stats.disks) : null);
@@ -58,6 +59,11 @@
       .filter((h) => !h.archived && matchesQuery(store.library, h, pq, { connected: on }))
       .sort((a, b) => Number(on(b)) - Number(on(a)) || (b.lastUsed ?? 0) - (a.lastUsed ?? 0) || a.label.localeCompare(b.label));
   });
+
+  /** A number with a fixed count of decimals, written for the language. */
+  function num(n: number, digits = 0): string {
+    return fmtNumber(n, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
 
   function rootDisk(disks: Disk[]): Disk | null {
     return disks.find((d) => d.mount === '/') ?? disks[0] ?? null;
@@ -129,7 +135,8 @@
       }
     } catch (e) {
       if (h === hostId) err = { msg: errorMessage(e), kind: errorKind(e) };
-      store.error(`Could not connect to ${store.hostById(h)?.label ?? 'the host'}`, e);
+      const label = store.hostById(h)?.label;
+      store.error(label ? t('stats.errors.connect', { name: label }) : t('stats.errors.connectUnknown'), e);
     } finally {
       connecting = false;
     }
@@ -193,18 +200,15 @@
   }
 
   function switchMenu(ev: MouseEvent) {
-    const items: MenuItem[] = [{ header: 'Show stats for' }];
+    const items: MenuItem[] = [{ header: t('stats.menu.showFor') }];
     for (const h of hostsSorted.slice(0, 14)) {
       items.push({ label: h.label, icon: store.conn[h.id]?.state === 'connected' ? 'dot' : 'server', disabled: h.id === hostId, run: () => chooseHost(h.id) });
     }
-    items.push({ separator: true }, { label: 'All hosts…', icon: 'search', run: () => (self().statsHost = null) });
+    items.push({ separator: true }, { label: t('stats.menu.allHosts'), icon: 'search', run: () => (self().statsHost = null) });
     store.openMenu(ev, items);
   }
 
   // ------------------------------------------------------------ services
-
-  const PAST: Record<Action, string> = { start: 'Started', stop: 'Stopped', restart: 'Restarted', reload: 'Reloaded' };
-  const VERB: Record<Action, string> = { start: 'Start', stop: 'Stop', restart: 'Restart', reload: 'Reload' };
 
   function svcName(s: Service): string {
     return s.name.replace(/\.service$/, '');
@@ -215,9 +219,9 @@
     if (!h || busySvc) return;
     if (env === 'production') {
       const ok = await store.confirm(
-        `${VERB[action]} ${s.name} on ${host?.label ?? 'this server'}?`,
-        `This is a production server. ${action === 'stop' ? 'The service stays stopped until someone starts it again.' : action === 'start' ? 'The service will start accepting work.' : 'The service may be briefly unavailable.'}`,
-        VERB[action],
+        t(`stats.service.confirm.${action}`, { name: s.name, host: host?.label ?? t('stats.thisServer') }),
+        t(`stats.service.prodWarning.${action === 'stop' || action === 'start' ? action : 'other'}`),
+        t(`stats.service.verb.${action}`),
         true,
       );
       if (!ok) return;
@@ -225,10 +229,10 @@
     busySvc = s.name;
     try {
       const out = await api.serviceAction(h, s.name, action);
-      store.toast('success', `${PAST[action]} ${s.name}`, out.trim().slice(0, 300) || undefined);
+      store.toast('success', t(`stats.service.done.${action}`, { name: s.name }), out.trim().slice(0, 300) || undefined);
       await poll(h);
     } catch (e) {
-      store.error(`Could not ${action} ${s.name}`, e);
+      store.error(t(`stats.service.failed.${action}`, { name: s.name }), e);
     } finally {
       busySvc = null;
     }
@@ -238,11 +242,11 @@
     const activeNow = s.state === 'active';
     store.openMenu(ev, [
       { header: s.name },
-      { label: 'Restart', icon: 'sync', disabled: !activeNow, run: () => service(s, 'restart') },
-      { label: 'Reload', icon: 'refresh', disabled: !activeNow, run: () => service(s, 'reload') },
-      activeNow ? { label: 'Stop', icon: 'pause', danger: true, run: () => service(s, 'stop') } : { label: 'Start', icon: 'play', run: () => service(s, 'start') },
+      { label: t('stats.service.verb.restart'), icon: 'sync', disabled: !activeNow, run: () => service(s, 'restart') },
+      { label: t('stats.service.verb.reload'), icon: 'refresh', disabled: !activeNow, run: () => service(s, 'reload') },
+      activeNow ? { label: t('stats.service.verb.stop'), icon: 'pause', danger: true, run: () => service(s, 'stop') } : { label: t('stats.service.verb.start'), icon: 'play', run: () => service(s, 'start') },
       { separator: true },
-      { label: 'Logs', icon: 'history', run: () => showLogs(s) },
+      { label: t('stats.service.logs'), icon: 'history', run: () => showLogs(s) },
     ]);
   }
 
@@ -275,13 +279,13 @@
 {#if !hostId}
   <div class="page">
     <div class="page-h">
-      <h1>Server stats</h1>
-      <span class="sub">CPU, memory, disks, services and processes, read over SSH. Nothing is installed on the server.</span>
+      <h1>{t('stats.title')}</h1>
+      <span class="sub">{t('stats.intro')}</span>
     </div>
     <div class="card pickcard">
       <div class="psearch">
         <Icon name="search" size={14} />
-        <input class="pinput" placeholder="Search hosts · tag:web env:prod is:connected" title={QUERY_HINT} bind:value={pickQuery} use:autofocus aria-label="Search hosts" spellcheck="false" />
+        <input class="pinput" placeholder={t('stats.pick.placeholder')} title={queryHint()} bind:value={pickQuery} use:autofocus aria-label={t('stats.pick.searchLabel')} spellcheck="false" />
       </div>
       <div class="list scroll">
         {#each hostsSorted as h (h.id)}
@@ -293,13 +297,13 @@
               <b>{h.label}{#if e !== 'none'}<span class="badge {e}">{e === 'production' ? 'prod' : e}</span>{/if}</b>
               <small class="mono">{userAtHost(store.library, h)}</small>
             </div>
-            <span class="mut when">{c === 'connected' ? 'connected' : h.lastUsed ? fmtAgo(h.lastUsed) : ''}</span>
+            <span class="mut when">{c === 'connected' ? t('stats.pick.connected') : h.lastUsed ? fmtAgo(h.lastUsed) : ''}</span>
             <Icon name="chev" size={14} />
           </button>
         {:else}
           <div class="empty">
-            <p>{pickQuery ? 'No hosts match.' : 'No hosts yet. Add one to see its stats.'}</p>
-            {#if !pickQuery}<button class="btn sm" onclick={() => store.newHost()}><Icon name="plus" size={13} />New host</button>{/if}
+            <p>{pickQuery ? t('stats.pick.noMatch') : t('stats.pick.noHosts')}</p>
+            {#if !pickQuery}<button class="btn sm" onclick={() => store.newHost()}><Icon name="plus" size={13} />{t('stats.pick.newHost')}</button>{/if}
           </div>
         {/each}
       </div>
@@ -309,14 +313,14 @@
   <div class="page">
     <div class="page-h">
       <h1 class="hh">
-        <button class="hostbtn" onclick={switchMenu} title="Switch host">{host?.label ?? 'Unknown host'}<Icon name="chevd" size={14} /></button>
+        <button class="hostbtn" onclick={switchMenu} title={t('stats.switchHost')}>{host?.label ?? t('stats.unknownHost')}<Icon name="chevd" size={14} /></button>
         {#if env !== 'none'}<span class="badge {env}">{env === 'production' ? 'prod' : env}</span>{/if}
       </h1>
       <span class="sub">
         {#if stats}
-          {stats.osName || stats.osId || 'Linux'} · up {fmtDuration(stats.uptimeSecs)} · {stats.cores} core{stats.cores === 1 ? '' : 's'} · read over SSH, nothing installed
+          {t('stats.summary', { os: stats.osName || stats.osId || 'Linux', uptime: fmtDuration(stats.uptimeSecs), count: stats.cores })}
         {:else}
-          Read over SSH, nothing installed
+          {t('stats.readOverSsh')}
         {/if}
       </span>
       <div class="acts">
@@ -325,12 +329,12 @@
         {:else if loading}
           <span class="spinner"></span>
         {:else if lastAt}
-          <span class="mut upd">Updated {Math.max(0, Math.round((now - lastAt) / 1000))} s ago</span>
+          <span class="mut upd">{t('stats.updated', { s: Math.max(0, Math.round((now - lastAt) / 1000)) })}</span>
         {/if}
         <button class="btn" onclick={() => (userPaused = !userPaused)}>
-          <Icon name={userPaused ? 'play' : 'pause'} size={14} />{userPaused ? 'Resume' : 'Pause'}
+          <Icon name={userPaused ? 'play' : 'pause'} size={14} />{userPaused ? t('stats.resume') : t('stats.pause')}
         </button>
-        <button class="btn" onclick={refresh} disabled={loading}><Icon name="refresh" size={14} />Refresh</button>
+        <button class="btn" onclick={refresh} disabled={loading}><Icon name="refresh" size={14} />{t('common.actions.refresh')}</button>
       </div>
     </div>
 
@@ -338,21 +342,27 @@
       <div class="banner err">
         <Icon name="alert" size={15} />
         <span class="grow">
-          {halted === 'notConnected' ? `${host?.label ?? 'The host'} isn't connected` : halted === 'cancelled' ? 'Connecting was cancelled' : unreachable ? `${host?.label ?? 'The host'} is unreachable: ${err.msg}` : `Could not read stats: ${err.msg}`}
-          {#if stats && lastAt}<span class="mut"> · showing the sample from {fmtAgo(lastAt)}</span>{/if}
+          {halted === 'notConnected'
+            ? host?.label ? t('stats.banner.notConnected', { name: host.label }) : t('stats.banner.notConnectedUnknown')
+            : halted === 'cancelled'
+              ? t('stats.banner.cancelled')
+              : unreachable
+                ? host?.label ? t('stats.banner.unreachable', { name: host.label, error: err.msg }) : t('stats.banner.unreachableUnknown', { error: err.msg })
+                : t('stats.banner.readFailed', { error: err.msg })}
+          {#if stats && lastAt}<span class="mut"> · {t('stats.banner.stale', { ago: fmtAgo(lastAt) })}</span>{/if}
         </span>
         {#if (halted === 'notConnected' || halted === 'cancelled') && connState !== 'connected'}
-          <button class="btn sm pri" onclick={connectNow} disabled={connecting || loading}>{#if connecting}<span class="spinner"></span>{:else}<Icon name="term" size={12} />{/if}Connect</button>
+          <button class="btn sm pri" onclick={connectNow} disabled={connecting || loading}>{#if connecting}<span class="spinner"></span>{:else}<Icon name="term" size={12} />{/if}{t('common.actions.connect')}</button>
         {:else}
-          <button class="btn sm pri" onclick={refresh} disabled={loading}>{#if loading}<span class="spinner"></span>{:else}<Icon name="refresh" size={12} />{/if}Retry</button>
+          <button class="btn sm pri" onclick={refresh} disabled={loading}>{#if loading}<span class="spinner"></span>{:else}<Icon name="refresh" size={12} />{/if}{t('common.actions.retry')}</button>
         {/if}
       </div>
-      {#if halted}<p class="mut haltnote">{halted === 'notConnected' || halted === 'cancelled' ? 'Stats are read over an open connection, so nothing is retried until you connect.' : halted === 'auth' ? 'Sign-in failed, so stats stopped refreshing. Check the host’s user and key, then retry.' : 'The host key wasn’t accepted, so stats stopped refreshing.'}</p>{:else if failures > 1}<p class="mut haltnote">Trying again every {Math.round(Math.min(60_000, INTERVAL * 2 ** Math.min(failures, 4)) / 1000)} s.</p>{/if}
+      {#if halted}<p class="mut haltnote">{halted === 'notConnected' || halted === 'cancelled' ? t('stats.halt.notConnected') : halted === 'auth' ? t('stats.halt.auth') : t('stats.halt.hostKey')}</p>{:else if failures > 1}<p class="mut haltnote">{t('stats.halt.retrying', { s: Math.round(Math.min(60_000, INTERVAL * 2 ** Math.min(failures, 4)) / 1000) })}</p>{/if}
     {/if}
 
     {#if !stats}
       {#if !err}
-        <div class="empty"><span class="spinner"></span><p>Reading /proc on {host?.label ?? 'the server'}…</p></div>
+        <div class="empty"><span class="spinner"></span><p>{t('stats.reading', { host: host?.label ?? t('stats.theServer') })}</p></div>
       {/if}
     {:else}
       {@const s = stats}
@@ -360,55 +370,55 @@
         <div class="card tile">
           <span class="lbl">CPU</span>
           {#if s.cpuPercent == null}
-            <span class="val">— <small>measuring…</small></span>
+            <span class="val">— <small>{t('stats.tile.measuring')}</small></span>
           {:else}
-            <span class="val">{s.cpuPercent.toFixed(0)} <small>% of {s.cores} core{s.cores === 1 ? '' : 's'}</small></span>
+            <span class="val">{num(s.cpuPercent)} <small>{t('stats.tile.cpuOf', { count: s.cores })}</small></span>
           {/if}
           <Sparkline values={hist.cpu.length > 1 ? hist.cpu : [0, 0]} />
         </div>
         <div class="card tile">
-          <span class="lbl">Memory</span>
+          <span class="lbl">{t('stats.tile.memory')}</span>
           <span class="val">{split(fmtBytes(s.memUsed))[0]} <small>{split(fmtBytes(s.memUsed))[1]} / {fmtBytes(s.memTotal)}</small></span>
           <Sparkline values={hist.mem.length > 1 ? hist.mem : [0, 0]} />
         </div>
         <div class="card tile">
-          <span class="lbl">Disk {root?.mount ?? '/'}</span>
+          <span class="lbl">{t('stats.tile.disk', { mount: root?.mount ?? '/' })}</span>
           {#if root && root.size}
-            <span class="val">{((root.used / root.size) * 100).toFixed(0)} <small>% · {fmtBytes(root.size - root.used)} free</small></span>
+            <span class="val">{num((root.used / root.size) * 100)} <small>{t('stats.tile.diskFree', { size: fmtBytes(root.size - root.used) })}</small></span>
           {:else}
             <span class="val">—</span>
           {/if}
           <Sparkline values={hist.disk.length > 1 ? hist.disk : [0, 0]} />
         </div>
         <div class="card tile">
-          <span class="lbl">Network</span>
+          <span class="lbl">{t('stats.tile.network')}</span>
           {#if s.netRxBps == null}
-            <span class="val">— <small>measuring…</small></span>
+            <span class="val">— <small>{t('stats.tile.measuring')}</small></span>
           {:else}
             <span class="val">{split(fmtRate(s.netRxBps))[0]} <small>{split(fmtRate(s.netRxBps))[1]} ↓ · {fmtRate(s.netTxBps)} ↑</small></span>
           {/if}
           <Sparkline values={hist.rx.length > 1 ? hist.rx : [0, 0]} second={hist.tx.length > 1 ? hist.tx : null} />
         </div>
         <div class="card tile">
-          <span class="lbl">Load</span>
-          <span class="val">{s.load[0].toFixed(2)} <small>{s.load[1].toFixed(2)} {s.load[2].toFixed(2)}</small></span>
+          <span class="lbl">{t('stats.tile.load')}</span>
+          <span class="val">{num(s.load[0], 2)} <small>{num(s.load[1], 2)} {num(s.load[2], 2)}</small></span>
           <Sparkline values={hist.load.length > 1 ? hist.load : [0, 0]} />
         </div>
       </div>
 
       <div class="r1">
         <div class="card chartc">
-          <div class="hd">CPU and memory<span class="mut">· CPU solid, memory dashed · % used</span><span class="grow"></span><span class="mut">{memPct.toFixed(0)}% memory{s.swapTotal ? ` · swap ${fmtBytes(s.swapUsed)} / ${fmtBytes(s.swapTotal)}` : ''}</span></div>
+          <div class="hd">{t('stats.chart.title')}<span class="mut">· {t('stats.chart.legend')}</span><span class="grow"></span><span class="mut">{t('stats.chart.memory', { pct: num(memPct) })}{s.swapTotal ? ` · ${t('stats.chart.swap', { used: fmtBytes(s.swapUsed), total: fmtBytes(s.swapTotal) })}` : ''}</span></div>
           <div class="chart">
             {#if hist.cpu.length > 1 || hist.mem.length > 1}
               <Sparkline values={hist.cpu.length > 1 ? hist.cpu : hist.mem.map(() => 0)} second={hist.mem.length > 1 ? hist.mem : null} height={124} />
             {:else}
-              <span class="mut wait">The chart fills in as samples arrive every 5 seconds.</span>
+              <span class="mut wait">{t('stats.chart.waiting')}</span>
             {/if}
           </div>
         </div>
         <div class="card svcs">
-          <div class="hd">Services<span class="mut">· systemd</span><span class="grow"></span><span class="mut">{s.services.length}</span></div>
+          <div class="hd">{t('stats.services.title')}<span class="mut">· systemd</span><span class="grow"></span><span class="mut">{s.services.length}</span></div>
           <div class="scroll">
             {#each s.services as svc (svc.name)}
               <div class="svc">
@@ -418,15 +428,15 @@
                 {#if busySvc === svc.name}
                   <span class="spinner"></span>
                 {:else if svc.state === 'active'}
-                  <button class="btn ghost sm" onclick={() => service(svc, 'restart')} disabled={!!busySvc}><Icon name="sync" size={12} />Restart</button>
+                  <button class="btn ghost sm" onclick={() => service(svc, 'restart')} disabled={!!busySvc}><Icon name="sync" size={12} />{t('stats.service.verb.restart')}</button>
                 {:else}
-                  <button class="btn ghost sm" onclick={() => service(svc, 'start')} disabled={!!busySvc}><Icon name="play" size={12} />Start</button>
+                  <button class="btn ghost sm" onclick={() => service(svc, 'start')} disabled={!!busySvc}><Icon name="play" size={12} />{t('stats.service.verb.start')}</button>
                 {/if}
-                <button class="btn ghost sm" onclick={() => showLogs(svc)}>Logs</button>
-                <button class="iconbtn" title="More" onclick={(e) => svcMenu(e, svc)}><Icon name="more" size={14} /></button>
+                <button class="btn ghost sm" onclick={() => showLogs(svc)}>{t('stats.service.logs')}</button>
+                <button class="iconbtn" title={t('stats.more')} onclick={(e) => svcMenu(e, svc)}><Icon name="more" size={14} /></button>
               </div>
             {:else}
-              <div class="empty small"><p>No systemd services were found.</p></div>
+              <div class="empty small"><p>{t('stats.services.none')}</p></div>
             {/each}
           </div>
         </div>
@@ -434,11 +444,11 @@
 
       <div class="r2">
         <div class="card disks">
-          <div class="hd">Disks<span class="grow"></span><span class="mut">{s.disks.length}</span></div>
+          <div class="hd">{t('stats.disks.title')}<span class="grow"></span><span class="mut">{s.disks.length}</span></div>
           <div class="scroll">
             <table class="tbl">
               <colgroup><col /><col style="width:64px" /><col style="width:78px" /><col style="width:130px" /></colgroup>
-              <thead><tr><th>Mount</th><th>FS</th><th>Size</th><th>Used</th></tr></thead>
+              <thead><tr><th>{t('stats.disks.mount')}</th><th>{t('stats.disks.fs')}</th><th>{t('stats.disks.size')}</th><th>{t('stats.disks.used')}</th></tr></thead>
               <tbody>
                 {#each s.disks as d (d.mount)}
                   {@const p = d.size ? (d.used / d.size) * 100 : 0}
@@ -447,9 +457,9 @@
                     <td>{d.fs}</td>
                     <td>{fmtBytes(d.size)}</td>
                     <td>
-                      <div class="use" title="{fmtBytes(d.used)} used">
+                      <div class="use" title={t('stats.disks.usedTitle', { size: fmtBytes(d.used) })}>
                         <div class="pb" class:warn={p >= 80 && p < 92}><i style="width:{p.toFixed(1)}%;{p >= 92 ? 'background:var(--danger)' : ''}"></i></div>
-                        <span>{p.toFixed(0)}%</span>
+                        <span>{num(p)}%</span>
                       </div>
                     </td>
                   </tr>
@@ -459,22 +469,22 @@
           </div>
         </div>
         <div class="card procs">
-          <div class="hd">Top processes<span class="grow"></span><span class="mut">by CPU</span></div>
+          <div class="hd">{t('stats.procs.title')}<span class="grow"></span><span class="mut">{t('stats.procs.byCpu')}</span></div>
           <div class="scroll">
             <table class="tbl">
               <colgroup><col style="width:72px" /><col style="width:96px" /><col style="width:66px" /><col style="width:66px" /><col /></colgroup>
-              <thead><tr><th>PID</th><th>User</th><th>CPU</th><th>Mem</th><th>Command</th></tr></thead>
+              <thead><tr><th>{t('stats.procs.pid')}</th><th>{t('stats.procs.user')}</th><th>{t('stats.procs.cpu')}</th><th>{t('stats.procs.mem')}</th><th>{t('stats.procs.command')}</th></tr></thead>
               <tbody>
                 {#each s.processes as p (p.pid)}
                   <tr>
                     <td class="mono">{p.pid}</td>
                     <td title={p.user}>{p.user}</td>
-                    <td>{p.cpu.toFixed(1)}%</td>
-                    <td>{p.mem.toFixed(1)}%</td>
+                    <td>{num(p.cpu, 1)}%</td>
+                    <td>{num(p.mem, 1)}%</td>
                     <td class="mono cmd" title={p.command}>{p.command}</td>
                   </tr>
                 {:else}
-                  <tr><td colspan="5" class="mut">No processes reported.</td></tr>
+                  <tr><td colspan="5" class="mut">{t('stats.procs.none')}</td></tr>
                 {/each}
               </tbody>
             </table>
@@ -487,20 +497,20 @@
 
 {#if logs}
   {@const l = logs}
-  <Modal title="Logs · {l.name}" icon="history" width={920} onclose={() => (logs = null)}>
+  <Modal title={t('stats.logs.title', { name: l.name })} icon="history" width={920} onclose={() => (logs = null)}>
     {#if l.error}
       <div class="banner err"><Icon name="alert" size={14} />{l.error}</div>
     {:else if l.text === null}
-      <div class="row"><span class="spinner"></span><span class="mut">Reading the journal…</span></div>
+      <div class="row"><span class="spinner"></span><span class="mut">{t('stats.logs.reading')}</span></div>
     {:else}
-      <pre class="logs selectable">{l.text || 'The journal is empty for this unit.'}</pre>
+      <pre class="logs selectable">{l.text || t('stats.logs.empty')}</pre>
     {/if}
     {#snippet footer()}
-      <span class="mut">Last lines from journalctl</span>
+      <span class="mut">{t('stats.logs.source')}</span>
       <span class="grow"></span>
-      <button class="btn" onclick={() => { const svc = stats?.services.find((x) => x.name === l.name); if (svc) showLogs(svc); }}><Icon name="refresh" size={14} />Refresh</button>
-      <button class="btn" disabled={!l.text} onclick={() => l.text && copyText(l.text).then(() => store.toast('success', 'Logs copied'))}><Icon name="copy" size={14} />Copy</button>
-      <button class="btn pri" onclick={() => (logs = null)}>Close</button>
+      <button class="btn" onclick={() => { const svc = stats?.services.find((x) => x.name === l.name); if (svc) showLogs(svc); }}><Icon name="refresh" size={14} />{t('common.actions.refresh')}</button>
+      <button class="btn" disabled={!l.text} onclick={() => l.text && copyText(l.text).then(() => store.toast('success', t('stats.logs.copied')))}><Icon name="copy" size={14} />{t('common.actions.copy')}</button>
+      <button class="btn pri" onclick={() => (logs = null)}>{t('common.actions.close')}</button>
     {/snippet}
   </Modal>
 {/if}

@@ -2,6 +2,8 @@
 // cursor); the others are fixed palettes. Settings → Terminal picks the default, and each
 // host can override it (Host → Terminal).
 
+import { t } from './i18n.svelte';
+
 export interface TermColors {
   background: string;
   foreground: string;
@@ -121,7 +123,7 @@ export const TERM_THEMES: TermTheme[] = [
     },
   },
   {
-    id: 'high-contrast', name: 'High contrast', light: false,
+    id: 'high-contrast', get name() { return t('terminal.themes.highContrast'); }, light: false,
     colors: {
       background: '#000000', foreground: '#ffffff', cursor: '#ffff00', cursorAccent: '#000000', selectionBackground: '#ffffff55',
       black: '#000000', red: '#ff4d4d', green: '#4dff4d', yellow: '#ffff4d', blue: '#66a3ff', magenta: '#ff66ff', cyan: '#4dffff', white: '#e6e6e6',

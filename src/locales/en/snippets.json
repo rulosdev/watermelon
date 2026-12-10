@@ -1,0 +1,164 @@
+{
+  "title": "Snippets",
+  "sub": {
+    "one": "{count} snippet · run on one host or many",
+    "other": "{count} snippets · run on one host or many"
+  },
+  "importExport": "Import / Export",
+  "new": "New snippet",
+  "search": "Search snippets",
+  "allTags": "All",
+  "newName": "New snippet",
+  "copyName": "{name} copy",
+  "copyNameN": "{name} copy {n}",
+  "duplicated": "Duplicated as “{name}”",
+  "duplicateFailed": "Snippet not duplicated",
+  "saved": "Saved “{name}”",
+  "fallbackName": "Snippet",
+  "copyFailed": "Could not copy",
+  "discard": {
+    "title": "Discard changes?",
+    "named": "Your changes to “{name}” haven't been saved.",
+    "this": "Your changes to this snippet haven't been saved.",
+    "confirm": "Discard"
+  },
+  "export": {
+    "one": "Export “{name}”",
+    "all": "Export snippets",
+    "done": {
+      "one": "Exported {count} snippet",
+      "other": "Exported {count} snippets"
+    },
+    "failed": "Export failed"
+  },
+  "import": {
+    "title": "Import snippets",
+    "filter": "Snippets (JSON)",
+    "done": {
+      "one": "Imported {count} snippet",
+      "other": "Imported {count} snippets"
+    },
+    "none": "No new snippets in that file",
+    "skipped": "Snippets with the same name and command were skipped.",
+    "failed": "Import failed"
+  },
+  "menu": {
+    "import": "Import from a JSON file…",
+    "exportAll": "Export all snippets…",
+    "exportOne": "Export “{name}”…",
+    "exportTag": "Export tagged “{tag}”…"
+  },
+  "validate": {
+    "name": "The snippet needs a name.",
+    "command": "The command is empty.",
+    "placeholder": "A placeholder is missing its closing }}."
+  },
+  "delete": {
+    "done": "Deleted “{name}”",
+    "restoreFailed": "Snippet not restored",
+    "failed": "Snippet not deleted",
+    "title": "Delete “{name}”?",
+    "confirm": "Delete snippet",
+    "body": "The snippet is removed from this device. You can undo right after.",
+    "bodySynced": "The snippet is removed from this device and from synced devices. You can undo right after."
+  },
+  "list": {
+    "vars": {
+      "one": "{count} var",
+      "other": "{count} vars"
+    },
+    "noMatch": "No snippet matches."
+  },
+  "empty": {
+    "title": "No snippets yet",
+    "body": "Save commands you type often. Use {example} for values asked at run time.",
+    "import": "Import…"
+  },
+  "editor": {
+    "edit": "Edit snippet",
+    "unsaved": "unsaved",
+    "duplicateHint": "Save a copy and edit it",
+    "name": "Name",
+    "tags": "Tags",
+    "description": "Description",
+    "descriptionPlaceholder": "What it does, when to use it",
+    "command": "Command",
+    "preview": "Command preview",
+    "hint": "Placeholders like {example} are asked for when the snippet runs. Ctrl+Enter runs, Ctrl+S saves."
+  },
+  "run": {
+    "title": "Run",
+    "on": "Run on",
+    "modeTerminal": "Active terminal",
+    "modeHosts": "Selected hosts",
+    "modeFolder": "Folder",
+    "toTerminal": "Send to terminal",
+    "onHosts": {
+      "one": "Run on {count} host",
+      "other": "Run on {count} hosts"
+    },
+    "includesProd": {
+      "one": "Includes {count} production host: asks for confirmation first",
+      "other": "Includes {count} production hosts: asks for confirmation first"
+    },
+    "finished": "“{name}” finished",
+    "failed": "Run failed"
+  },
+  "target": {
+    "typesInto": "Types the command into <b>{title}</b>",
+    "switches": "and switches to that tab",
+    "noTerminal": "Open a terminal tab first, or run on hosts in the background.",
+    "remove": "Remove {name}",
+    "noHosts": "No hosts chosen.",
+    "chooseHosts": "Choose hosts…",
+    "chooseFolder": "Choose a folder…",
+    "inFolder": {
+      "one": "{count} host in {path}, including subfolders",
+      "other": "{count} hosts in {path}, including subfolders"
+    }
+  },
+  "results": {
+    "running": "Running…",
+    "last": "Last run",
+    "succeeded": {
+      "one": "{count} succeeded",
+      "other": "{count} succeeded"
+    },
+    "failed": {
+      "one": "{count} failed",
+      "other": "{count} failed"
+    },
+    "notReached": {
+      "one": "{count} not reached",
+      "other": "{count} not reached"
+    },
+    "notReachedOne": "not reached",
+    "exit": "exit {code}",
+    "clear": "Clear results",
+    "runningOn": {
+      "one": "Running on {count} host…",
+      "other": "Running on {count} hosts…"
+    },
+    "copy": "Copy output",
+    "copyOf": "Copy output of {name}",
+    "copied": "Output of {name} copied",
+    "noOutput": "no output"
+  },
+  "pick": {
+    "title": "Pick a snippet",
+    "body": "Or create one: a command with {example} you can run in a terminal or on many hosts at once.",
+    "placeholders": "placeholders"
+  },
+  "picker": {
+    "title": "Run on…",
+    "confirm": "Use these hosts"
+  },
+  "confirmRun": {
+    "title": "Run on production?",
+    "confirm": "Run it",
+    "body": {
+      "one": "This runs on {count} production host: <b>{names}</b>.",
+      "other": "This runs on {count} production hosts: <b>{names}</b>."
+    }
+  }
+}

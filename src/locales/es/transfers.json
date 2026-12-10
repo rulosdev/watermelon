@@ -1,0 +1,118 @@
+{
+  "title": "Transferencias",
+  "status": {
+    "rate": "{rate} ahora mismo",
+    "waiting": "En espera",
+    "idle": "Inactivo"
+  },
+  "pauseAll": "Pausar todo",
+  "resumeAll": "Reanudar todo",
+  "resumeAllCount": "Reanudar todo ({count})",
+  "clearFinished": "Borrar terminadas",
+  "newTransfer": "Nueva transferencia",
+  "theServer": "el servidor",
+  "limit": {
+    "label": "Límite de ancho de banda",
+    "title": "Límite de ancho de banda para todas las transferencias",
+    "option": "Límite: {limit}",
+    "optionNone": "Límite: ninguno",
+    "custom": "Personalizado…",
+    "none": "Sin límite",
+    "message": "Megabytes por segundo para todas las transferencias juntas. 0 quita el límite.",
+    "placeholder": "p. ej., 20",
+    "set": "Fijar límite",
+    "invalid": "Escribe un número de megabytes por segundo"
+  },
+  "tiles": {
+    "active": "Activas",
+    "queued": "En cola",
+    "paused": "{count} en pausa",
+    "movedToday": "Movido hoy",
+    "avgSpeed": "Velocidad media"
+  },
+  "throughput": {
+    "title": "Rendimiento",
+    "window": "· últimos 2 minutos",
+    "peak": "pico {rate}",
+    "idle": "Nada en movimiento ahora mismo"
+  },
+  "history": {
+    "title": "Historial",
+    "finished": { "one": "{count} terminada", "other": "{count} terminadas" },
+    "nameFiles": { "one": "{name} ({count} archivo)", "other": "{name} ({count} archivos)" },
+    "detail": "{host} · {size} · {ago}",
+    "detailCancelled": "{host} · {size} · cancelada · {ago}",
+    "checksumOk": "checksum correcto",
+    "checksumOkTitle": "El SHA-256 coincide en ambos lados",
+    "checksumMismatch": "checksum distinto",
+    "openOn": "Abrir {name} en {host}",
+    "openOnServer": "Abrir {name} en el servidor",
+    "showInFolder": "Mostrar en la carpeta",
+    "underSecond": "< 1 s",
+    "empty": "Las transferencias terminadas aparecen aquí."
+  },
+  "queue": {
+    "title": "Cola",
+    "active": { "one": "{count} activa", "other": "{count} activas" },
+    "queued": { "one": "{count} en cola", "other": "{count} en cola" },
+    "paused": { "one": "{count} en pausa", "other": "{count} en pausa" },
+    "parallel": { "one": "{count} en paralelo", "other": "{count} en paralelo" },
+    "files": { "one": "{done}/{count} archivo", "other": "{done}/{count} archivos" },
+    "progress": "{done} de {total}",
+    "retry": "reintento {n}/{max}",
+    "statePaused": "en pausa",
+    "stateQueued": "en cola",
+    "starting": "iniciando…",
+    "resume": "Reanudar",
+    "pause": "Pausar",
+    "emptyTitle": "No hay transferencias en la cola",
+    "emptyBody": "Arrastra archivos entre los paneles de una pestaña Archivos, o inicia una aquí. Las transferencias siguen aunque se cierre su pestaña."
+  },
+  "cancel": {
+    "title": "¿Cancelar {name}?",
+    "message": "Ya se transfirieron {done} de {total}.",
+    "confirm": "Cancelar transferencia"
+  },
+  "paused": {
+    "title": "Transferencias en pausa",
+    "body": "Reanúdalas desde la cola, o todas a la vez con Reanudar todo."
+  },
+  "error": {
+    "refresh": "No se pudieron actualizar las transferencias",
+    "retry": "No se pudo reintentar",
+    "cancel": "No se pudo cancelar",
+    "pause": "No se pudo pausar",
+    "resume": "No se pudo reanudar",
+    "resumeSome": { "one": "{count} transferencia no se pudo reanudar", "other": "{count} transferencias no se pudieron reanudar" },
+    "clear": "No se pudo borrar el historial",
+    "openFolder": "No se pudo abrir la carpeta"
+  },
+  "new": {
+    "title": "Nueva subida",
+    "from": "Desde esta computadora",
+    "addFiles": "Agregar archivos…",
+    "addFolders": "Agregar carpetas…",
+    "pickFiles": "Archivos para subir",
+    "pickFolders": "Carpetas para subir",
+    "noneSelected": "Aún no hay nada seleccionado",
+    "toServerLabel": "Al servidor",
+    "hostConnected": "{host} · conectado",
+    "conflictLabel": "Si el archivo ya existe",
+    "conflict": {
+      "ask": "Preguntarme",
+      "overwrite": "Reemplazarlo",
+      "skip": "Omitirlo",
+      "rename": "Conservar ambos (renombrar)",
+      "newer": "Reemplazar solo si es más antiguo"
+    },
+    "destLabel": "Carpeta en el servidor",
+    "destPlaceholder": "Carpeta personal",
+    "destHint": "Déjalo vacío para usar la carpeta personal. Se completa con la última carpeta que abriste en este servidor.",
+    "start": "Iniciar subida",
+    "startedOne": "Subiendo {name}",
+    "startedMany": { "one": "Subiendo {count} elemento", "other": "Subiendo {count} elementos" },
+    "toHost": "A {host}: {path}",
+    "toServer": "Al servidor: {path}",
+    "failed": "No se pudo iniciar la subida"
+  }
+}

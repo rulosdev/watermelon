@@ -1,0 +1,101 @@
+{
+  "title": "AI agents",
+  "intro": "Coding agents in your local terminals",
+  "sessions": {
+    "one": "{count} session",
+    "other": "{count} sessions"
+  },
+  "needYou": {
+    "one": "{count} needs you",
+    "other": "{count} need you"
+  },
+  "launchAgent": "Launch agent",
+  "custom": "Custom…",
+  "chip": {
+    "working": "Working",
+    "waiting": "Needs you",
+    "finished": "Finished",
+    "idle": "Idle"
+  },
+  "state": {
+    "working": "Working…",
+    "waiting": "Waiting for your answer",
+    "finished": "Finished",
+    "idle": "Idle"
+  },
+  "card": {
+    "agent": "agent",
+    "local": "local · {path}",
+    "runningTime": "Running time",
+    "cpu": "CPU {pct}%",
+    "showTerminal": "Show its terminal",
+    "tabClosed": "The tab is closed",
+    "answer": "Answer"
+  },
+  "empty": {
+    "title": "No agents running",
+    "body": "Watermelon notices Claude Code, Codex, Gemini CLI, Aider and OpenCode when they run in a local terminal tab. It shows here whether each one is working, waiting for you or finished, and can notify you."
+  },
+  "launcher": {
+    "title": "Launch in a project",
+    "folder": "Project folder",
+    "folderHint": "Tab completes folder names.",
+    "agent": "Agent",
+    "shell": "Shell",
+    "defaultShell": "Default shell",
+    "command": "Command",
+    "args": "Extra arguments",
+    "optional": "(optional)",
+    "launch": "Launch"
+  },
+  "project": {
+    "use": "Use this folder",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "copyPath": "Copy path",
+    "pathCopied": "Path copied",
+    "rememberFailed": "The project was not remembered",
+    "updateFailed": "Could not update the project",
+    "forgetFailed": "Could not forget the project"
+  },
+  "toast": {
+    "tabClosed": "That terminal tab is closed",
+    "chooseFolder": "Choose a project folder first",
+    "enterCommand": "Enter the command to run"
+  },
+  "attach": {
+    "title": "Attachments & alerts",
+    "dropLabel": "Drop images here",
+    "dropTo": "Drop or paste a screenshot to attach it to {agent}.",
+    "dropAny": "Drop or paste a screenshot to attach it to an agent.",
+    "privacy": "It is saved to a private temp file, and only its path goes into the prompt.",
+    "choose": "Choose image…",
+    "dialogTitle": "Attach an image",
+    "filterName": "Images",
+    "insertInto": "Insert into",
+    "mostRecent": "Most recent ({agent})",
+    "none": "none",
+    "image": "Image {n}",
+    "chip": "[Image {n}]",
+    "insertAgain": "Insert the path again",
+    "attached": "Image {n} attached",
+    "typedInto": "Its path was typed into {agent}. Send it from there.",
+    "typedIntoIn": "Its path was typed into {agent} ({folder}). Send it from there.",
+    "saved": "Image {n} saved",
+    "copiedInstead": "No agent is running in a terminal, so its path was copied to the clipboard.",
+    "notAttached": "Image {n} not attached",
+    "controlChar": "Its file name has a line break or another control character in it.",
+    "tooLarge": "The image is too large",
+    "tooLargeBody": "Images up to 25 MB can be attached.",
+    "failed": "Could not attach the image",
+    "readFailed": "Could not read the image",
+    "onlyImages": "Only images can be attached",
+    "formats": "PNG, JPEG, GIF and WebP work."
+  },
+  "notify": {
+    "input": "Notify when an agent needs input",
+    "inputHint": "An OS notification when an agent waits for you",
+    "done": "Notify when an agent finishes",
+    "doneHint": "An OS notification when it is done"
+  }
+}

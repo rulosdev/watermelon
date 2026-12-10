@@ -1,0 +1,533 @@
+{
+  "query": {
+    "hint": "Name, address or notes · tag:web user:root env:prod folder:eu port:2222 is:fav is:prod · quote values with spaces, -tag:x excludes"
+  },
+  "ssh": {
+    "dashAddress": "The address starts with '-', which ssh would read as an option.",
+    "dashUser": "The user name starts with '-', which ssh would read as an option.",
+    "edgeSpace": "The user name starts or ends with a space.",
+    "spaceDash": "The user name has '-' right after a space, which ssh would read as an option.",
+    "containsAddress": "The address contains {char}.",
+    "containsUser": "The user name contains {char}.",
+    "endsBackslash": "The user name ends with “\\”.",
+    "unsafeHost": "{host}: {reason}",
+    "aHost": "A host"
+  },
+  "auth": {
+    "missingIdentity": "missing identity",
+    "missingKey": "missing key",
+    "agent": "agent",
+    "password": "password",
+    "keyboardInteractive": "keyboard-interactive",
+    "none": "none"
+  },
+  "snippet": {
+    "unclosed": "A placeholder is missing its closing }}",
+    "noValue": "No value for {placeholder}"
+  },
+  "keyAlgo": {
+    "ed25519": "Recommended: small, fast and widely supported",
+    "ecdsaP256": "For servers or policies that require NIST curves",
+    "ecdsaP384": "NIST curve with a larger key",
+    "rsa3072": "For old servers without Ed25519",
+    "rsa4096": "Slower; only when RSA is required"
+  },
+  "keyWarning": {
+    "weak": "weak · rotate",
+    "weakTitle": "RSA below 3072 bits or DSA. Rotate it to a new key.",
+    "noPassphrase": "no passphrase",
+    "noPassphraseTitle": "Anyone who can unlock the vault, or read the exported file, can use this key.",
+    "sha1Only": "SHA-1 only",
+    "sha1OnlyTitle": "Only works with legacy ssh-rsa signatures."
+  },
+  "copy": {
+    "sshCopied": "SSH command copied",
+    "addressCopied": "Address copied",
+    "addressWithPort": "{address} · port {port}",
+    "failed": "Could not copy"
+  },
+  "menu": {
+    "newSession": "New session",
+    "connectWithFiles": "Connect with files beside",
+    "openSftp": "Open SFTP",
+    "serverStats": "Server stats",
+    "newTunnel": "New tunnel through this host…",
+    "edit": "Edit…",
+    "copySsh": "Copy SSH command",
+    "copyAddress": "Copy address",
+    "addFavorite": "Add to favorites",
+    "removeFavorite": "Remove from favorites",
+    "archive": "Archive",
+    "unarchive": "Restore from archive",
+    "delete": "Delete…",
+    "duplicated": "Duplicated as {name}",
+    "duplicateFailed": "Could not duplicate the host",
+    "disconnectFailed": "Could not disconnect {name}"
+  },
+  "bulk": {
+    "notSaved": "Hosts not saved",
+    "notUndone": "Not undone",
+    "favAdded": {
+      "one": "{name} added to favorites",
+      "other": "{count} hosts added to favorites"
+    },
+    "favRemoved": {
+      "one": "{name} removed from favorites",
+      "other": "{count} hosts removed from favorites"
+    },
+    "archived": {
+      "one": "{name} archived",
+      "other": "{count} hosts archived"
+    },
+    "unarchived": {
+      "one": "{name} restored from the archive",
+      "other": "{count} hosts restored from the archive"
+    },
+    "moved": {
+      "one": "Moved {name} to {folder}",
+      "other": "Moved {count} hosts to {folder}"
+    },
+    "movedNoFolder": {
+      "one": "Moved {name} to no folder",
+      "other": "Moved {count} hosts to no folder"
+    },
+    "theNewFolder": "the new folder",
+    "notMoved": "Hosts not moved",
+    "moveTo": {
+      "one": "Move {name} to",
+      "other": "Move {count} hosts to"
+    },
+    "noFolder": "No folder",
+    "newFolder": "New folder…",
+    "envFollowFolder": {
+      "one": "{count} host follows its folder's environment",
+      "other": "{count} hosts follow their folder's environment"
+    },
+    "envSet": {
+      "one": "{count} host set to {env}",
+      "other": "{count} hosts set to {env}"
+    },
+    "environment": "Environment",
+    "envNone": "None (use the folder’s)",
+    "addTagTitle": {
+      "one": "Add a tag to {name}",
+      "other": "Add a tag to {count} hosts"
+    },
+    "tagsInUse": "Tags in use: {tags}",
+    "addTagConfirm": "Add tag",
+    "tagged": {
+      "one": "Tagged {count} host “{tag}”",
+      "other": "Tagged {count} hosts “{tag}”"
+    },
+    "addTag": "Add tag…",
+    "removeTag": "Remove tag",
+    "untagged": {
+      "one": "Removed “{tag}” from {count} host",
+      "other": "Removed “{tag}” from {count} hosts"
+    },
+    "signInAs": {
+      "one": "{count} host now signs in as {name}",
+      "other": "{count} hosts now sign in as {name}"
+    },
+    "ownUserKey": {
+      "one": "{count} host uses its own user and key",
+      "other": "{count} hosts use their own user and key"
+    },
+    "signInWith": "Sign in with",
+    "noIdentities": "No identities yet",
+    "noIdentity": "No identity (own user and key)",
+    "manageIdentities": "Manage identities…",
+    "connectTo": "Connect to {count}",
+    "moveToMenu": "Move to…",
+    "deleteN": "Delete {count}…",
+    "manyTerminals": {
+      "one": "Open terminals for {count} host?",
+      "other": "Open terminals for {count} hosts?"
+    },
+    "manySftp": {
+      "one": "Open SFTP for {count} host?",
+      "other": "Open SFTP for {count} hosts?"
+    },
+    "manyBody": "Each host gets its own tab. Hosts with a terminal already open are brought forward instead of connecting again.",
+    "manyBodyProd": {
+      "one": "Each host gets its own tab, including {count} production host. Hosts with a terminal already open are brought forward instead of connecting again.",
+      "other": "Each host gets its own tab, including {count} production hosts. Hosts with a terminal already open are brought forward instead of connecting again."
+    },
+    "manyConfirm": {
+      "one": "Open {count} tab",
+      "other": "Open {count} tabs"
+    },
+    "toolbarAria": "Selected hosts",
+    "hiddenTitle": "Hidden by the current filter or group; bulk actions still apply to them",
+    "hidden": {
+      "one": "({count} hidden)",
+      "other": "({count} hidden)"
+    },
+    "broadcastTab": "Broadcast · {count}",
+    "broadcastTitle": "Open the hosts side by side and type into all of them",
+    "broadcast": "Broadcast",
+    "runSnippet": "Run snippet",
+    "moveToButton": "Move to",
+    "tags": "Tags",
+    "identity": "Identity",
+    "favorite": "Favorite",
+    "unfavorite": "Unfavorite",
+    "archive": "Archive",
+    "unarchive": "Unarchive",
+    "clearSelection": "Clear selection"
+  },
+  "delete": {
+    "done": {
+      "one": "Deleted {name}",
+      "other": "Deleted {count} hosts"
+    },
+    "doneBody": "Tunnels, saved passwords and history went with them.",
+    "restored": {
+      "one": "Host restored",
+      "other": "{count} hosts restored"
+    },
+    "notRestored": "Not restored",
+    "notDeleted": {
+      "one": "{name} not deleted",
+      "other": "Hosts not deleted"
+    },
+    "names": "{names}.",
+    "namesMore": "{names} and {count} more.",
+    "askBody": "Their saved tunnels, saved password and command history are removed too. You can undo right after.",
+    "prodOne": "This is a production host.",
+    "prodMany": {
+      "one": "{count} of them is a production host.",
+      "other": "{count} of them are production hosts."
+    },
+    "title": {
+      "one": "Delete {name}?",
+      "other": "Delete {count} hosts?"
+    },
+    "confirm": {
+      "one": "Delete host",
+      "other": "Delete {count} hosts"
+    },
+    "typeMany": {
+      "one": "delete {count} host",
+      "other": "delete {count} hosts"
+    },
+    "andMore": "and {count} more",
+    "dialogBody": "Their saved tunnels, saved password and command history are removed too. Hosts that jump through them lose that hop. You can undo right after."
+  },
+  "list": {
+    "title": "Hosts",
+    "chipAll": "All",
+    "chipFavorites": "Favorites",
+    "chipRecent": "Recently used",
+    "chipArchived": "Archived",
+    "filterPlaceholder": "Filter · tag: env: user: is:fav",
+    "filterAria": "Filter hosts. {hint}",
+    "clearFilter": "Clear filter",
+    "folders": "Folders",
+    "newHost": "New host",
+    "emptyTitle": "No hosts yet",
+    "emptyBody": "Add a server by hand, or bring in the hosts you already have in ~/.ssh/config. Nothing leaves this computer.",
+    "importFromConfigButton": "Import from ~/.ssh/config",
+    "groupsAria": "Host groups",
+    "dropAria": "Drop to move",
+    "dropMove": {
+      "one": "Move {count} host to",
+      "other": "Move {count} hosts to"
+    },
+    "selectAll": "Select all visible hosts",
+    "colName": "Name",
+    "colAddress": "Address",
+    "colUser": "User",
+    "colAuth": "Auth",
+    "colFolder": "Folder",
+    "colLastUsed": "Last used",
+    "colTags": "Tags",
+    "selectRow": "Select {name}",
+    "folderColor": "Folder color",
+    "fromIdentity": "From the identity {name}",
+    "fromFolder": "From the folder {name}",
+    "noMatch": "No hosts match “{query}”",
+    "noMatchIn": "No hosts match “{query}” in {group}",
+    "thisGroup": "this group",
+    "searchHelp": "Search looks at names, addresses, users, tags, notes and folders. Narrow it with <code>tag:</code>, <code>user:</code>, <code>env:</code>, <code>folder:</code>, <code>port:</code>, <code>is:fav</code> or <code>is:prod</code>.",
+    "searchAll": "Search all hosts",
+    "noFavTitle": "No favorites yet",
+    "noFavBody": "Favorites stay pinned at the top of the sidebar. Right-click a host and choose “Add to favorites”, or select a few and press Favorite.",
+    "showAll": "Show all hosts",
+    "noRecentTitle": "Nothing used recently",
+    "noRecentBody": "Hosts you connect to show up here, newest first.",
+    "folderEmptyTitle": "{name} is empty",
+    "folderEmptyBody": "Add a host here, or drag hosts from another group onto the “{name}” chip.",
+    "newHostIn": "New host in {name}",
+    "nothingHere": "Nothing here",
+    "folderNewHost": "New host in this folder",
+    "folderEdit": "Rename and edit defaults…",
+    "folderNewSub": "New subfolder…",
+    "folderMoveHere": {
+      "one": "Move {count} selected host here",
+      "other": "Move {count} selected hosts here"
+    },
+    "manageFolders": "Manage folders…",
+    "exportTitle": "Export hosts",
+    "exported": {
+      "one": "Exported {count} host",
+      "other": "Exported {count} hosts"
+    },
+    "exportedBody": "Keys, key paths and passwords are left out of the file.",
+    "exportFailed": "Export failed",
+    "importTitle": "Import hosts",
+    "importFilter": "Hosts (JSON or CSV)",
+    "imported": {
+      "one": "Imported {count} host",
+      "other": "Imported {count} hosts"
+    },
+    "importedNone": "No new hosts in that file",
+    "importFailed": "Import failed",
+    "importFromConfig": "From ~/.ssh/config and other apps…",
+    "importFromFile": "From a file (JSON or CSV)…",
+    "importModalTitle": "Import from ~/.ssh/config and other apps"
+  },
+  "field": {
+    "port": "Port",
+    "user": "User",
+    "folder": "Folder",
+    "environment": "Environment",
+    "color": "Color",
+    "noColor": "No color",
+    "colorSwatch": "Color {color}",
+    "tags": "Tags",
+    "identity": "Identity",
+    "key": "Key"
+  },
+  "editor": {
+    "tabGeneral": "General",
+    "tabAuth": "Authentication",
+    "tabJump": "Jump & proxy",
+    "tabTerminal": "Terminal",
+    "tabTunnels": "Tunnels",
+    "tabAdvanced": "Advanced",
+    "encodingCyrillic": "Windows-1251 (Cyrillic)",
+    "portRange": "Use a port from 1 to 65535.",
+    "keepaliveRange": "Use 0 to 3600 seconds.",
+    "envNoName": "Give the variable a name.",
+    "envBadName": "Letters, digits and _ only, not starting with a digit.",
+    "envTwice": "{name} is set twice.",
+    "addressRequired": "The address is required.",
+    "addressSpaces": "The address can't contain spaces.",
+    "addressPath": "Use a host name or IP address, without a path.",
+    "portInvalid": "The port must be a number between 1 and 65535.",
+    "keepaliveInvalid": "Keepalive must be between 0 and 3600 seconds.",
+    "envErrorNamed": "Environment variable “{name}”: {error}",
+    "envErrorNumber": "Environment variable {n}: {error}",
+    "added": "Added {name}",
+    "saved": "Saved {name}",
+    "passwordForgotten": "Saved password forgotten",
+    "passwordForgottenBody": "You will be asked for it next time.",
+    "passwordForgetFailed": "Could not forget the password",
+    "keyInAgent": "in agent",
+    "keyWeak": "weak",
+    "titleNew": "New host",
+    "titleEdit": "Edit host",
+    "unsaved": "unsaved",
+    "label": "Label",
+    "address": "Address",
+    "addressPlaceholder": "10.0.4.11 or user@host:port",
+    "addressHint": "You can paste user@host:port or a full ssh command.",
+    "portInherited": "Connects on port <b>{port}</b> from “{folder}”. Leave 22 to use the folder's port.",
+    "portLeave22": "Leave 22 to use the folder's port ({port}).",
+    "userFromIdentity": "{user} (from identity {source})",
+    "userFromFolder": "{user} (from {source})",
+    "userLocal": "your local user",
+    "envInherited": "Inherits <b>{env}</b> from the folder “{folder}”.",
+    "notes": "Notes",
+    "notesPlaceholder": "Runbook links, who owns it, quirks…",
+    "favorite": "Favorite",
+    "favoriteHint": "Pinned in the sidebar and the Favorites list",
+    "pasteWarning": "Multi-line paste warning",
+    "pasteAlwaysProd": "Always on for production hosts",
+    "pasteFollowsAlways": "Follows Settings: always",
+    "pasteFollowsProduction": "Follows Settings: production only",
+    "pasteFollowsNever": "Follows Settings: never",
+    "prodBanner": "Production host: its tabs get a colored frame, multi-line paste always warns, and broadcast input and SFTP delete or overwrite ask first.",
+    "identityFromFolder": "From folder: {name}",
+    "identityNone": "None, set user and key here",
+    "identityHint": "An identity bundles a user with a key, agent or password, shared by many hosts.",
+    "keyNone": "none",
+    "agent": "Agent",
+    "password": "Password",
+    "yes": "yes",
+    "no": "no",
+    "editIdentities": "Edit identities in Keys",
+    "noSpecificKey": "No specific key",
+    "keyWeakWarning": "This key is weak. Consider rotating it from the Keys section.",
+    "noKeys": "No keys yet. Generate or import one in Keys.",
+    "agentKeys": "Keys in the SSH agent",
+    "agentKeysHint": "System agent, 1Password, Bitwarden, KeePassXC…",
+    "agentKeysAria": "Use the SSH agent",
+    "passwordHint": "Asked in a secure window when the server wants it",
+    "passwordAria": "Allow password",
+    "kbdInteractive": "Keyboard-interactive",
+    "kbdInteractiveHint": "One-time codes and 2FA prompts",
+    "kbdInteractiveAria": "Allow keyboard-interactive",
+    "savedPassword": "Saved password",
+    "savedPasswordYes": "Remembered on this device, encrypted in the vault",
+    "savedPasswordNew": "You can choose to remember it the first time you connect",
+    "savedPasswordNo": "No password saved for this host",
+    "savedChip": "saved",
+    "noneChip": "none",
+    "noAuth": "No way to sign in is enabled. Pick a key or turn on one of the methods.",
+    "passwordBanner": "Passwords are never typed in this window. When the server asks for one, Watermelon opens a separate secure window that this page can't read, and you can choose to remember it there.",
+    "agentForwarding": "Agent forwarding",
+    "agentForwardingHint": "Off by default · only for hosts you fully trust",
+    "agentForwardingBanner": "While you are connected, anyone with root on this server can ask your agent to sign in to other servers as you. Each use is confirmed in a prompt that shows the host chain.",
+    "proxiesPlanned": "ProxyCommand, SOCKS5 and HTTP CONNECT proxies are planned.",
+    "tmux": "Attach a tmux session",
+    "tmuxHint": "Work survives a dropped connection. Starts a plain shell when tmux isn't installed.",
+    "tmuxName": "tmux session name",
+    "shellIntegration": "Shell integration",
+    "shellIntegrationHint": "Command blocks, exit codes and “SFTP follows the terminal folder”. Injected for the session only; your dotfiles are never edited.",
+    "encoding": "Text encoding",
+    "encodingHint": "UTF-8 unless the server uses a legacy encoding",
+    "theme": "Color theme",
+    "themeHint": "A different look for this host helps tell servers apart",
+    "themeAria": "Terminal color theme",
+    "themeDefault": "Same as Settings ({theme})",
+    "startup": "Startup command",
+    "startupHint": "Typed into the shell after login.",
+    "envVars": "Environment variables",
+    "envAdd": "Add variable",
+    "envNamePlaceholder": "NAME",
+    "envValuePlaceholder": "value",
+    "envName": "Variable name",
+    "envValue": "Variable value",
+    "envRemove": "Remove variable",
+    "envHint": "Sent when the session opens. The server only accepts names listed in its AcceptEnv setting.",
+    "envEmpty": "None. Variables like LANG or EDITOR can be set for this host only.",
+    "tunnelsSaveFirst": "Save the host first",
+    "tunnelsSaveFirstBody": "Then add local, remote or SOCKS tunnels that go through it, started by hand or when the host connects.",
+    "tunnelsTitle": "Tunnels through this host",
+    "tunnelsOpen": "Open Tunnels",
+    "tunnelsNew": "New tunnel",
+    "tunnelAutoStart": "auto-start",
+    "tunnelRunning": {
+      "one": "running · {count} connection",
+      "other": "running · {count} connections"
+    },
+    "tunnelError": "error",
+    "tunnelStopped": "stopped",
+    "tunnelsEmpty": "No tunnels go through this host yet. “New tunnel” opens the Tunnels page with this host picked, with presets for PostgreSQL, Redis, SOCKS and more.",
+    "autoReconnect": "Reconnect automatically",
+    "autoReconnectHint": "After sleep or a network change, with backoff. Transfers resume by themselves.",
+    "keepalive": "Keepalive",
+    "keepaliveHint": "Seconds between keepalive messages, at least 10. 0 sends one every 2 minutes, so a dead connection is still noticed.",
+    "keepaliveAria": "Keepalive seconds",
+    "compression": "Compression",
+    "compressionHint": "Off by default: on shared connections it can leak what you type through packet sizes",
+    "legacy": "Legacy algorithms",
+    "legacyHint": "ssh-rsa (SHA-1) signatures and CBC ciphers, for old devices only",
+    "sftpStart": "SFTP start folder",
+    "sftpStartHint": "Where the file browser opens; empty uses the last folder or home",
+    "archived": "Archived",
+    "archivedHint": "Hidden from lists and search, settings kept",
+    "legacyBanner": "Legacy algorithms are weaker against tampering and downgrade attacks. Keep this on only while the server can't be updated.",
+    "compressionBanner": "Compression is on. Turn it off unless the link is very slow.",
+    "testing": "Testing the connection… answer any prompt that appears.",
+    "testConnectedAs": "Connected as <b>{user}</b>",
+    "testLatency": "{ms} ms",
+    "testVia": "via {chain}",
+    "testServer": "Server",
+    "testKex": "Key exchange",
+    "testCipher": "Cipher",
+    "testHostKey": "Host key",
+    "test": "Test connection",
+    "addHost": "Add host",
+    "saveHost": "Save host",
+    "deleteBody": "The host is removed with its saved tunnels, saved password and command history. Hosts that jump through it lose that hop. You can undo right after.",
+    "discardTitle": "Discard changes?",
+    "discard": "Discard",
+    "discardBody": "Your changes to {name} haven't been saved.",
+    "discardBodyThis": "Your changes to this host haven't been saved."
+  },
+  "jump": {
+    "chain": "Jump chain",
+    "thisComputer": "This computer",
+    "missingHost": "missing host",
+    "missingHostTitle": "Missing host",
+    "thisHost": "this host",
+    "inherited": "Inherited from the folder “{folder}”. Add a hop below to use a different chain for this host.",
+    "hops": "Hops",
+    "hopsOrder": "· connected in this order",
+    "addHop": "Add hop",
+    "deletedHop": "This host was deleted; remove the hop",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "moveEarlier": "Move earlier",
+    "moveLater": "Move later",
+    "removeHop": "Remove hop",
+    "direct": "Direct connection. Add a bastion or jump host if this server is only reachable through another one. Each hop uses its own saved user and key.",
+    "hostsInFolder": "hosts in this folder",
+    "pickTitle": "Add a jump host"
+  },
+  "folders": {
+    "title": "Folders",
+    "intro": "Folders pass settings down to the hosts inside them. A host can override any of them.",
+    "sumUser": "user {user}",
+    "sumPort": "port {port}",
+    "sumIdentity": "identity {name}",
+    "sumVia": "via {chain}",
+    "deleted": "Folder “{name}” deleted",
+    "deletedBody": "Its hosts and subfolders moved up one level.",
+    "notDeleted": "Folder not deleted",
+    "newSub": "New subfolder",
+    "newSubIn": "New subfolder in {name}",
+    "edit": "Rename and edit defaults",
+    "editName": "Edit {name}",
+    "delete": "Delete folder",
+    "deleteName": "Delete {name}",
+    "emptyTitle": "No folders yet",
+    "emptyBody": "Group hosts by project or environment. Folders can set a default user, port, identity, jump host and environment.",
+    "new": "New folder",
+    "deleteTitle": "Delete folder “{name}”?",
+    "deleteBodyHosts": {
+      "one": "The folder is removed. Its {count} host and any subfolders move to <b>{parent}</b> and stop using this folder's defaults. No host is deleted.",
+      "other": "The folder is removed. Its {count} hosts and any subfolders move to <b>{parent}</b> and stop using this folder's defaults. No host is deleted."
+    },
+    "deleteBodyEmpty": "The folder is removed. Any subfolders move to <b>{parent}</b> and stop using this folder's defaults. No host is deleted.",
+    "topLevel": "the top level"
+  },
+  "folderEditor": {
+    "notSet": "Not set",
+    "nameRequired": "The folder needs a name.",
+    "portRange": "The default port must be between 1 and 65535.",
+    "created": "Folder “{name}” created",
+    "saved": "Folder saved",
+    "notSaved": "Folder not saved",
+    "titleEdit": "Folder · {name}",
+    "name": "Name",
+    "namePlaceholder": "Production",
+    "inside": "Inside",
+    "topLevel": "Top level",
+    "defaults": "Defaults for hosts inside",
+    "defaultsHint": "Hosts use these when they leave the field empty. A host can override any of them.",
+    "notSetPlaceholder": "not set",
+    "create": "Create folder",
+    "save": "Save folder"
+  },
+  "picker": {
+    "title": "Choose hosts",
+    "choose": "Choose",
+    "filterPlaceholder": "Filter: name, tag:web, env:prod, folder:eu…",
+    "filterAria": "Filter hosts",
+    "noMatch": "No hosts match.",
+    "nothingSelected": "Nothing selected"
+  },
+  "confirm": {
+    "confirm": "Confirm",
+    "typeToConfirm": "Type <b>{text}</b> to confirm"
+  },
+  "tagInput": {
+    "placeholder": "Add tag…",
+    "label": "Tags",
+    "remove": "Remove tag {tag}"
+  }
+}

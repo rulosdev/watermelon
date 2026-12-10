@@ -1,0 +1,136 @@
+{
+  "title": "Server stats",
+  "intro": "CPU, memory, disks, services and processes, read over SSH. Nothing is installed on the server.",
+  "unknownHost": "Unknown host",
+  "theServer": "the server",
+  "thisServer": "this server",
+  "switchHost": "Switch host",
+  "more": "More",
+  "pick": {
+    "placeholder": "Search hosts · tag:web env:prod is:connected",
+    "searchLabel": "Search hosts",
+    "connected": "connected",
+    "noMatch": "No hosts match.",
+    "noHosts": "No hosts yet. Add one to see its stats.",
+    "newHost": "New host"
+  },
+  "menu": {
+    "showFor": "Show stats for",
+    "allHosts": "All hosts…"
+  },
+  "summary": {
+    "one": "{os} · up {uptime} · {count} core · read over SSH, nothing installed",
+    "other": "{os} · up {uptime} · {count} cores · read over SSH, nothing installed"
+  },
+  "readOverSsh": "Read over SSH, nothing installed",
+  "updated": "Updated {s} s ago",
+  "pause": "Pause",
+  "resume": "Resume",
+  "paused": {
+    "stoppedNotConnected": "Stopped · not connected",
+    "stopped": "Stopped",
+    "paused": "Paused",
+    "windowHidden": "Paused · window hidden",
+    "tabHidden": "Paused · tab hidden"
+  },
+  "banner": {
+    "notConnected": "{name} isn't connected",
+    "notConnectedUnknown": "The host isn't connected",
+    "cancelled": "Connecting was cancelled",
+    "unreachable": "{name} is unreachable: {error}",
+    "unreachableUnknown": "The host is unreachable: {error}",
+    "readFailed": "Could not read stats: {error}",
+    "stale": "showing the sample from {ago}"
+  },
+  "halt": {
+    "notConnected": "Stats are read over an open connection, so nothing is retried until you connect.",
+    "auth": "Sign-in failed, so stats stopped refreshing. Check the host’s user and key, then retry.",
+    "hostKey": "The host key wasn’t accepted, so stats stopped refreshing.",
+    "retrying": "Trying again every {s} s."
+  },
+  "errors": {
+    "connect": "Could not connect to {name}",
+    "connectUnknown": "Could not connect to the host"
+  },
+  "reading": "Reading /proc on {host}…",
+  "tile": {
+    "measuring": "measuring…",
+    "cpuOf": {
+      "one": "% of {count} core",
+      "other": "% of {count} cores"
+    },
+    "memory": "Memory",
+    "disk": "Disk {mount}",
+    "diskFree": "% · {size} free",
+    "network": "Network",
+    "load": "Load"
+  },
+  "chart": {
+    "title": "CPU and memory",
+    "legend": "CPU solid, memory dashed · % used",
+    "memory": "{pct}% memory",
+    "swap": "swap {used} / {total}",
+    "waiting": "The chart fills in as samples arrive every 5 seconds."
+  },
+  "services": {
+    "title": "Services",
+    "none": "No systemd services were found."
+  },
+  "service": {
+    "verb": {
+      "start": "Start",
+      "stop": "Stop",
+      "restart": "Restart",
+      "reload": "Reload"
+    },
+    "done": {
+      "start": "Started {name}",
+      "stop": "Stopped {name}",
+      "restart": "Restarted {name}",
+      "reload": "Reloaded {name}"
+    },
+    "failed": {
+      "start": "Could not start {name}",
+      "stop": "Could not stop {name}",
+      "restart": "Could not restart {name}",
+      "reload": "Could not reload {name}"
+    },
+    "confirm": {
+      "start": "Start {name} on {host}?",
+      "stop": "Stop {name} on {host}?",
+      "restart": "Restart {name} on {host}?",
+      "reload": "Reload {name} on {host}?"
+    },
+    "prodWarning": {
+      "start": "This is a production server. The service will start accepting work.",
+      "stop": "This is a production server. The service stays stopped until someone starts it again.",
+      "other": "This is a production server. The service may be briefly unavailable."
+    },
+    "logs": "Logs"
+  },
+  "disks": {
+    "title": "Disks",
+    "mount": "Mount",
+    "fs": "FS",
+    "size": "Size",
+    "used": "Used",
+    "usedTitle": "{size} used"
+  },
+  "procs": {
+    "title": "Top processes",
+    "byCpu": "by CPU",
+    "pid": "PID",
+    "user": "User",
+    "cpu": "CPU",
+    "mem": "Mem",
+    "command": "Command",
+    "none": "No processes reported."
+  },
+  "logs": {
+    "title": "Logs · {name}",
+    "reading": "Reading the journal…",
+    "empty": "The journal is empty for this unit.",
+    "source": "Last lines from journalctl",
+    "copied": "Logs copied"
+  }
+}

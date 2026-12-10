@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use crate::model::Id;
 use crate::prompts::{AuthPrompt, ChoicePrompt, HostKeyPrompt, PromptNotice};
+use crate::texts::Texts;
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -97,7 +98,14 @@ pub enum Event {
     AgentSessions { sessions: Vec<AgentSession> },
     VaultLocked,
     LibraryChanged,
-    Notify { title: String, body: String, kind: String },
+    /// `tr`: the keys the UI translates title and body by (see `texts`).
+    Notify {
+        title: String,
+        body: String,
+        kind: String,
+        #[serde(skip_serializing_if = "Texts::is_empty")]
+        tr: Texts,
+    },
 }
 
 pub trait EventSink: Send + Sync + 'static {

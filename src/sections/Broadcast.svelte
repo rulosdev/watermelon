@@ -3,7 +3,8 @@
   import Icon from '../components/Icon.svelte';
   import { api } from '../lib/api';
   import { untrack } from 'svelte';
-  import { store, type Tab } from '../lib/state.svelte';
+  import { store, tabTitle, type Tab } from '../lib/state.svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let { tab, active }: { tab: Tab; active: boolean } = $props();
   // the grid is built once from the members the tab was opened with
@@ -65,8 +66,8 @@
       focused = p.id;
     };
     store.openMenuBelow(e, [
-      { header: 'Add a pane' },
-      { label: 'Local terminal', icon: 'term', run: () => add({ id: newPaneId(), kind: 'local', title: 'Local' }) },
+      { header: t('terminal.broadcast.addPaneMenu') },
+      { label: t('terminal.broadcast.localTerminal'), icon: 'term', run: () => add({ id: newPaneId(), kind: 'local', title: 'Local' }) },
       ...store.library.hosts
         .filter((h) => !h.archived)
         .slice(0, 30)
@@ -89,22 +90,22 @@
 {#if tab.deferred}
   <div class="deferred-grid">
     <Icon name="cast" size={28} />
-    <b>{tab.title}</b>
-    <span class="mut">{panes.length} panes, restored from your last session.</span>
-    <button class="btn pri" onclick={() => (tab.deferred = false)}><Icon name="bolt" size={14} />Connect all</button>
+    <b>{tabTitle(tab)}</b>
+    <span class="mut">{t('terminal.broadcast.restored', { count: panes.length })}</span>
+    <button class="btn pri" onclick={() => (tab.deferred = false)}><Icon name="bolt" size={14} />{t('terminal.broadcast.connectAll')}</button>
   </div>
 {:else}
 <div class="grid-wrap">
   <div class="bc" class:off={!enabled}>
     <Icon name="cast" size={15} />
     {#if enabled}
-      <span>Broadcasting to {targets.length} pane{targets.length === 1 ? '' : 's'}{prodCount ? ` · ${prodCount} production` : ''}. Each keystroke goes to all of them.</span>
+      <span>{prodCount ? t('terminal.broadcast.onProduction', { count: targets.length, prod: prodCount }) : t('terminal.broadcast.on', { count: targets.length })}</span>
     {:else}
-      <span>Broadcast is off: each pane gets its own input.</span>
+      <span>{t('terminal.broadcast.off')}</span>
     {/if}
     <span class="grow"></span>
-    <button class="btn sm" onclick={addPane}><Icon name="plus" size={13} />Pane</button>
-    <button class="btn sm {enabled ? '' : 'pri'}" onclick={() => (enabled = !enabled)}>{enabled ? 'Stop broadcasting' : 'Broadcast'}</button>
+    <button class="btn sm" onclick={addPane}><Icon name="plus" size={13} />{t('terminal.broadcast.addPane')}</button>
+    <button class="btn sm {enabled ? '' : 'pri'}" onclick={() => (enabled = !enabled)}>{enabled ? t('terminal.broadcast.stop') : t('terminal.broadcast.start')}</button>
   </div>
   <div class="panes" style="grid-template-columns: repeat({cols}, minmax(0, 1fr))">
     {#each panes as p, i (p.id)}
@@ -123,11 +124,11 @@
       >
         <div class="ph">
           {#if prod}<span class="badge production">prod</span>{/if}
-          <span class="ellipsis">{p.title}</span>
-          {#if dead}<span class="chip off">ended</span>{/if}
+          <span class="ellipsis">{tabTitle(p)}</span>
+          {#if dead}<span class="chip off">{t('terminal.broadcast.ended')}</span>{/if}
           <span class="grow"></span>
-          <button class="iconbtn" class:on={on[p.id]} title={on[p.id] ? 'Included in broadcast' : 'Not broadcasting'} aria-pressed={!!on[p.id]} onclick={() => (on[p.id] = !on[p.id])}><Icon name="cast" size={13} /></button>
-          <button class="iconbtn" title="Remove pane" onclick={() => remove(p)}><Icon name="x" size={13} /></button>
+          <button class="iconbtn" class:on={on[p.id]} title={on[p.id] ? t('terminal.broadcast.included') : t('terminal.broadcast.excluded')} aria-pressed={!!on[p.id]} onclick={() => (on[p.id] = !on[p.id])}><Icon name="cast" size={13} /></button>
+          <button class="iconbtn" title={t('terminal.broadcast.removePane')} onclick={() => remove(p)}><Icon name="x" size={13} /></button>
         </div>
         <div class="pt">
           <Terminal

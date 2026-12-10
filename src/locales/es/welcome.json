@@ -1,0 +1,111 @@
+{
+  "steps": {
+    "protect": "Protege tu bóveda",
+    "recovery": "Guarda una clave de recuperación",
+    "import": "Trae lo que ya tienes",
+    "look": "Elige un estilo"
+  },
+  "title": "Te damos la bienvenida a Watermelon",
+  "tagline": "SSH y SFTP rápido y privado. Sin cuenta: todo se queda en esta computadora a menos que actives la sincronización.",
+  "foot": "Código abierto · MIT · sin telemetría",
+  "showWindow": "Mostrar ventana",
+  "finishFailed": "No se pudo terminar la configuración",
+  "create": {
+    "title": "Crea tu bóveda",
+    "intro": "Tus hosts, claves, contraseñas e historial de comandos se guardan en una bóveda cifrada en esta computadora, protegida con una contraseña maestra.",
+    "factWindow": "La escribes en una ventana aparte de Watermelon que nada más en la app puede leer.",
+    "factKey": "Después recibes una <b>clave de recuperación</b>, la única otra forma de entrar si olvidas la contraseña.",
+    "factCrypto": "Argon2id + XChaCha20-Poly1305. No hay cuenta ni copias en ningún otro lugar.",
+    "waiting": "Elige tu contraseña maestra en la ventana de Watermelon.",
+    "button": "Crear contraseña maestra…"
+  },
+  "key": {
+    "title": "Guarda tu clave de recuperación",
+    "intro": "Si alguna vez olvidas la contraseña maestra, esta clave abre la bóveda y te permite establecer una nueva. <b>Se muestra solo una vez</b>, y cualquiera que la tenga puede abrir la bóveda, así que guárdala tan bien como la contraseña: en un gestor de contraseñas o en papel.",
+    "waiting": "Tu clave de recuperación está en la ventana de Watermelon.",
+    "resumed": "La configuración se detuvo antes de guardar tu clave de recuperación. Créala ahora: es la única forma de volver a entrar si olvidas la contraseña maestra.",
+    "dismissed": "La ventana se cerró antes de que confirmaras que guardaste la clave, así que no se conservó. Muestra una nueva cuando quieras.",
+    "closed": "La ventana se cerró antes de crear una clave.",
+    "showNew": "Mostrar una nueva clave de recuperación",
+    "show": "Mostrar mi clave de recuperación"
+  },
+  "skipEmpty": "Omitir y empezar vacío",
+  "look": {
+    "title": "Elige un estilo",
+    "hint": "cámbialo cuando quieras en Configuración",
+    "imported": "Se importaron {hosts} y {keys}. Te esperan en Hosts.",
+    "start": "Empezar a usar Watermelon"
+  },
+  "count": {
+    "keys": {
+      "one": "{count} clave",
+      "other": "{count} claves"
+    }
+  },
+  "import": {
+    "startEmpty": "Empezar vacío",
+    "importHosts": {
+      "one": "Importar {count} host",
+      "other": "Importar {count} hosts"
+    },
+    "importKeys": {
+      "one": "Importar {count} clave",
+      "other": "Importar {count} claves"
+    },
+    "importBoth": "Importar {hosts} y {keys}",
+    "importHostKeys": "Importar claves de host",
+    "failed": "Falló la importación",
+    "finished": "Importación terminada",
+    "added": "Se agregaron {hosts}, {keys} y {hostKeys}.",
+    "trustedHostKeys": {
+      "one": "{count} clave de host de confianza",
+      "other": "{count} claves de host de confianza"
+    },
+    "changedOnImport": "Cambiado al importar",
+    "skipped": "Omitido",
+    "looking": "Buscando configuraciones existentes…",
+    "found": "Encontramos configuraciones existentes",
+    "nothingUploaded": "no se sube nada",
+    "scanAgain": "Buscar de nuevo",
+    "sshLabel": "Importar hosts de la configuración SSH",
+    "jumpHosts": {
+      "one": "{count} host de salto",
+      "other": "{count} hosts de salto"
+    },
+    "unsupportedReported": {
+      "one": "se informa {count} opción no admitida",
+      "other": "se informan {count} opciones no admitidas"
+    },
+    "notFound": "No se encontró en este sistema",
+    "nOfTotal": "{n} de {total}",
+    "via": "vía {hops}",
+    "tunnels": {
+      "one": "{count} túnel",
+      "other": "{count} túneles"
+    },
+    "agentOff": "reenvío del agente desactivado",
+    "agentOffTitle": "El reenvío del agente queda desactivado hasta que lo actives por host",
+    "unsupported": {
+      "one": "{count} opción no admitida",
+      "other": "{count} opciones no admitidas"
+    },
+    "knownLabel": "Importar hosts conocidos",
+    "knownFound": {
+      "one": "{count} clave de host, se conserva como de confianza",
+      "other": "{count} claves de host, se conservan como de confianza"
+    },
+    "keysLabel": "Importar claves",
+    "keysIn": "Claves en {path}",
+    "keyWithPassphrase": "{name} (con frase de contraseña)",
+    "noKeys": "No se encontraron claves privadas",
+    "passphrase": "frase de contraseña",
+    "inVault": "ya está en la bóveda",
+    "putty": "Sesiones de PuTTY",
+    "filezilla": "Sitios de FileZilla",
+    "importSource": "Importar {name}",
+    "clientFound": "{hosts} · las contraseñas nunca se importan",
+    "clientFoundAt": "{hosts} · {path} · las contraseñas nunca se importan",
+    "reading": "Leyendo ~/.ssh y la configuración de otros clientes en esta computadora…",
+    "unsupportedBanner": "Aún no se admite, así que se informa en lugar de descartarse sin aviso:"
+  }
+}

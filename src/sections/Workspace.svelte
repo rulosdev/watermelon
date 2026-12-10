@@ -3,7 +3,8 @@
   import Terminal from '../components/Terminal.svelte';
   import FilePane from '../components/FilePane.svelte';
   import Icon from '../components/Icon.svelte';
-  import { store, type Tab } from '../lib/state.svelte';
+  import { store, tabTitle, type Tab } from '../lib/state.svelte';
+  import { t } from '../lib/i18n.svelte';
   import { binding, pretty } from '../lib/keys';
   import { slideIn, slideOut } from '../lib/motion';
 
@@ -125,7 +126,7 @@
 </script>
 
 {#snippet filesButton()}
-  <button class="filesbtn" title="Files beside the terminal ({filesKey})" onclick={() => (tab.companion = true)}>
+  <button class="filesbtn" title={t('app.withShortcut', { label: t('app.termView.filesBeside'), key: filesKey })} onclick={() => (tab.companion = true)}>
     <Icon name="folder" size={14} />
   </button>
 {/snippet}
@@ -141,13 +142,13 @@
       onfocusin={() => (focused = 'main')}
       role="presentation"
     >
-      {#if production}<span class="envtag">PRODUCTION</span>{/if}
+      {#if production}<span class="envtag">{t('app.termView.production')}</span>{/if}
       {#if tab.deferred}
         <div class="deferred">
           <Icon name="term" size={28} />
-          <b>{tab.title}</b>
-          <span class="mut">Restored from your last session.</span>
-          <button class="btn pri" onclick={() => (tab.deferred = false)}><Icon name="bolt" size={14} />{tab.kind === 'local' ? 'Start shell' : 'Connect'}</button>
+          <b>{tabTitle(tab)}</b>
+          <span class="mut">{t('app.termView.restored')}</span>
+          <button class="btn pri" onclick={() => (tab.deferred = false)}><Icon name="bolt" size={14} />{tab.kind === 'local' ? t('app.termView.startShell') : t('common.actions.connect')}</button>
         </div>
       {:else}
         <Terminal
@@ -164,7 +165,7 @@
       {#if !tab.companion && !splitTab}{@render filesButton()}{/if}
     </div>
     {#if splitTab}
-      <div class="divider" class:on={dragging === 'split'} onpointerdown={(e) => startDrag('split', e)} ondblclick={resetRatio} role="separator" aria-orientation="vertical" aria-label="Resize the split" title="Drag to resize, double-click to make both halves equal"></div>
+      <div class="divider" class:on={dragging === 'split'} onpointerdown={(e) => startDrag('split', e)} ondblclick={resetRatio} role="separator" aria-orientation="vertical" aria-label={t('app.termView.resizeSplit')} title={t('app.termView.resizeSplitTitle')}></div>
       <div
         class="tpane second"
         class:prod={production}
@@ -185,20 +186,20 @@
         />
         <div class="corner">
           {#if !tab.companion}{@render filesButton()}{/if}
-          <button class="filesbtn" title="Close the split ({splitKey})" aria-label="Close the split" onclick={closeSplit}><Icon name="x" size={13} /></button>
+          <button class="filesbtn" title={t('app.withShortcut', { label: t('app.termView.closeSplit'), key: splitKey })} aria-label={t('app.termView.closeSplit')} onclick={closeSplit}><Icon name="x" size={13} /></button>
         </div>
       </div>
     {/if}
   </div>
   {#if tab.companion}
-    <div class="divider" class:on={dragging === 'files'} onpointerdown={(e) => startDrag('files', e)} role="separator" aria-orientation="vertical" aria-label="Resize the file pane"></div>
+    <div class="divider" class:on={dragging === 'files'} onpointerdown={(e) => startDrag('files', e)} role="separator" aria-orientation="vertical" aria-label={t('app.termView.resizeFiles')}></div>
     <div class="fpane" style="width:{paneWidth}px" in:slideIn out:slideOut>
       <div class="fhead">
         <Icon name="folder" size={14} />
-        <span class="grow ellipsis">{tab.kind === 'local' ? 'This computer' : host?.label}</span>
-        {#if follow}<span class="chip" title="The file pane follows the shell's folder"><Icon name="sync" size={11} />Follows terminal</span>{/if}
-        <button class="iconbtn" title="Open in a full SFTP tab" onclick={() => tab.hostId && store.openSftp(tab.hostId, follow)} disabled={!tab.hostId}><Icon name="external" size={14} /></button>
-        <button class="iconbtn" title="Hide ({filesKey})" onclick={() => (tab.companion = false)}><Icon name="x" size={14} /></button>
+        <span class="grow ellipsis">{tab.kind === 'local' ? t('app.thisComputer') : host?.label}</span>
+        {#if follow}<span class="chip" title={t('app.termView.followsTitle')}><Icon name="sync" size={11} />{t('app.termView.follows')}</span>{/if}
+        <button class="iconbtn" title={t('app.termView.openFullSftp')} onclick={() => tab.hostId && store.openSftp(tab.hostId, follow)} disabled={!tab.hostId}><Icon name="external" size={14} /></button>
+        <button class="iconbtn" title={t('app.withShortcut', { label: t('common.actions.hide'), key: filesKey })} onclick={() => (tab.companion = false)}><Icon name="x" size={14} /></button>
       </div>
       <div class="fbody">
         <FilePane hostId={tab.kind === 'local' ? null : (tab.hostId ?? null)} {follow} compact {active} />

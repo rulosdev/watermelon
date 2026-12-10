@@ -1,0 +1,111 @@
+{
+  "steps": {
+    "protect": "Protect your vault",
+    "recovery": "Save a recovery key",
+    "import": "Bring in what you already have",
+    "look": "Pick a look"
+  },
+  "title": "Welcome to Watermelon",
+  "tagline": "Fast, private SSH and SFTP. No account needed: everything stays on this computer unless you turn on sync.",
+  "foot": "Open source · MIT · no telemetry",
+  "showWindow": "Show window",
+  "finishFailed": "Could not finish setup",
+  "create": {
+    "title": "Create your vault",
+    "intro": "Your hosts, keys, passwords and command history are kept in an encrypted vault on this computer, locked with a master password.",
+    "factWindow": "You type it in a separate Watermelon window that nothing else in the app can read.",
+    "factKey": "Next you get a <b>recovery key</b>, the only other way in if you forget the password.",
+    "factCrypto": "Argon2id + XChaCha20-Poly1305. There is no account and no copy anywhere else.",
+    "waiting": "Choose your master password in the Watermelon window.",
+    "button": "Create master password…"
+  },
+  "key": {
+    "title": "Save your recovery key",
+    "intro": "If you ever forget the master password, this key opens the vault and lets you set a new one. <b>It is shown only once</b>, and anyone who has it can open the vault, so keep it as safe as the password: in a password manager, or on paper.",
+    "waiting": "Your recovery key is in the Watermelon window.",
+    "resumed": "Setup stopped before your recovery key was saved. Make it now: it is the only way back in if you forget the master password.",
+    "dismissed": "The window closed before you confirmed saving the key, so that key was not kept. Show a new one when you are ready.",
+    "closed": "The window was closed before a key was made.",
+    "showNew": "Show a new recovery key",
+    "show": "Show my recovery key"
+  },
+  "skipEmpty": "Skip, start empty",
+  "look": {
+    "title": "Pick a look",
+    "hint": "change it any time in Settings",
+    "imported": "Imported {hosts} and {keys}. They are waiting in Hosts.",
+    "start": "Start using Watermelon"
+  },
+  "count": {
+    "keys": {
+      "one": "{count} key",
+      "other": "{count} keys"
+    }
+  },
+  "import": {
+    "startEmpty": "Start empty",
+    "importHosts": {
+      "one": "Import {count} host",
+      "other": "Import {count} hosts"
+    },
+    "importKeys": {
+      "one": "Import {count} key",
+      "other": "Import {count} keys"
+    },
+    "importBoth": "Import {hosts} and {keys}",
+    "importHostKeys": "Import host keys",
+    "failed": "Import failed",
+    "finished": "Import finished",
+    "added": "Added {hosts}, {keys} and {hostKeys}.",
+    "trustedHostKeys": {
+      "one": "{count} trusted host key",
+      "other": "{count} trusted host keys"
+    },
+    "changedOnImport": "Changed on import",
+    "skipped": "Skipped",
+    "looking": "Looking for existing setups…",
+    "found": "We found existing setups",
+    "nothingUploaded": "nothing is uploaded",
+    "scanAgain": "Scan again",
+    "sshLabel": "Import hosts from SSH config",
+    "jumpHosts": {
+      "one": "{count} jump host",
+      "other": "{count} jump hosts"
+    },
+    "unsupportedReported": {
+      "one": "{count} unsupported option reported",
+      "other": "{count} unsupported options reported"
+    },
+    "notFound": "Not found on this system",
+    "nOfTotal": "{n} of {total}",
+    "via": "via {hops}",
+    "tunnels": {
+      "one": "{count} tunnel",
+      "other": "{count} tunnels"
+    },
+    "agentOff": "agent forwarding off",
+    "agentOffTitle": "Agent forwarding stays off until you turn it on per host",
+    "unsupported": {
+      "one": "{count} unsupported option",
+      "other": "{count} unsupported options"
+    },
+    "knownLabel": "Import known hosts",
+    "knownFound": {
+      "one": "{count} host key, kept as trusted",
+      "other": "{count} host keys, kept as trusted"
+    },
+    "keysLabel": "Import keys",
+    "keysIn": "Keys in {path}",
+    "keyWithPassphrase": "{name} (passphrase)",
+    "noKeys": "No private keys found",
+    "passphrase": "passphrase",
+    "inVault": "already in the vault",
+    "putty": "PuTTY sessions",
+    "filezilla": "FileZilla sites",
+    "importSource": "Import {name}",
+    "clientFound": "{hosts} · passwords are never imported",
+    "clientFoundAt": "{hosts} · {path} · passwords are never imported",
+    "reading": "Reading ~/.ssh and other clients' settings on this computer…",
+    "unsupportedBanner": "Not supported yet, so reported instead of silently dropped:"
+  }
+}

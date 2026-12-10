@@ -1,0 +1,80 @@
+{
+  "profile": "Perfil",
+  "capsLock": "Bloq Mayús está activado",
+  "gone": "Esta solicitud ya no está abierta.",
+  "strength": {
+    "idle": "Al menos 8 caracteres. Unas cuantas palabras al azar son fáciles de recordar y difíciles de adivinar.",
+    "tooShort": "Muy corta",
+    "tooShortHint": "Usa al menos 8 caracteres.",
+    "weak": "Débil",
+    "weakHint": "Fácil de adivinar. Agrega más palabras o caracteres.",
+    "fair": "Aceptable",
+    "fairHint": "Unos cuantos caracteres más marcan una gran diferencia.",
+    "good": "Buena",
+    "strong": "Fuerte"
+  },
+  "vault": {
+    "masterPassword": "Contraseña maestra",
+    "repeat": "Repítela",
+    "currentPassword": "Contraseña actual",
+    "newPassword": "Nueva contraseña",
+    "repeatNew": "Repite la nueva contraseña",
+    "recoveryKey": "Clave de recuperación",
+    "newMasterPassword": "Nueva contraseña maestra",
+    "unlock": "Desbloquear",
+    "unlocking": "Desbloqueando…",
+    "confirm": "Confirmar",
+    "checking": "Comprobando…",
+    "create": "Crear bóveda",
+    "creating": "Creando…",
+    "change": "Cambiar contraseña",
+    "changing": "Cambiando…",
+    "recover": "Abrir bóveda",
+    "recovering": "Abriendo…",
+    "mismatch": "Las contraseñas no coinciden.",
+    "forgot": "¿Olvidaste tu contraseña?"
+  },
+  "auth": {
+    "serverMessage": "Mensaje del servidor",
+    "askedByServer": "Pregunta del servidor",
+    "remember": "Recordar en la bóveda",
+    "setPassphrase": "Establecer frase de contraseña"
+  },
+  "secret": {
+    "hint": "Pégala en tu gestor de contraseñas o escríbela en papel.",
+    "copiedHint": "Copiada como contraseña: los gestores del portapapeles la ignoran y se borra al cabo de un rato.",
+    "copyFailed": "No se pudo copiar: {error}",
+    "qrAlt": "Código QR: {title}"
+  },
+  "hostKey": {
+    "picture": "Imagen de la clave",
+    "server": "Servidor",
+    "keyType": "Tipo de clave",
+    "fingerprint": "Huella",
+    "saved": "Guardada",
+    "new": "Nueva",
+    "received": "Recibida",
+    "first": {
+      "title": "Primera conexión",
+      "message": "Watermelon nunca se ha conectado a este servidor. Compara su huella con la que te dé el administrador del servidor antes de confiar en él.",
+      "trust": "Confiar y conectar"
+    },
+    "newType": {
+      "title": "Nuevo tipo de clave en un servidor conocido",
+      "message": "{target} se conoce con otras claves y ahora ofrece una clave {algorithm} que no está guardada. Es normal tras una actualización del servidor, pero también es lo que intentaría alguien que intercepte la conexión.",
+      "compared": "Comparé la nueva huella con una del administrador del servidor",
+      "trust": "Confiar también en esta clave"
+    },
+    "changed": {
+      "title": "La clave del host cambió",
+      "sub": "{target} · conexión bloqueada",
+      "message": "{target} envió una clave distinta de la guardada {when}. Puede que se haya reinstalado el servidor o que alguien esté interceptando la conexión.",
+      "messageNoDate": "{target} envió una clave distinta de la guardada. Puede que se haya reinstalado el servidor o que alguien esté interceptando la conexión.",
+      "askAdmin": "Pide la nueva huella al administrador del servidor antes de reemplazar la clave guardada.",
+      "typeHost": "Escribe <b>{host}</b> para reemplazar la clave guardada",
+      "reveal": "Reemplazar clave guardada…",
+      "replace": "Reemplazar y conectar",
+      "keep": "Mantener bloqueada"
+    }
+  }
+}

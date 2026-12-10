@@ -21,6 +21,7 @@ use crate::events::{ConnState, Event};
 use crate::model::{ConnectionDetails, Host, Id, KnownHost, SecretBinding, now_ms};
 use crate::prompts::{AuthAnswer, AuthPrompt, Choice, ChoicePrompt, HostKeyDecision, HostKeyPrompt, KnownKey, PromptField};
 use crate::sshconfig::KnownHostsEntry;
+use crate::texts::{Said, Texts};
 use crate::{agentfwd, keys, sshconfig};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -278,10 +279,22 @@ impl AgentState {
         }
         let _open = ClearOnDrop(&self.prompt_open);
         let fp = req.fingerprint();
-        let key = match agent_key_comment(&req.key_blob).await {
-            Some(comment) if !comment.is_empty() => format!("the key “{}” ({fp})", clean_server_text(&comment, false)),
-            _ => format!("the key {fp}"),
+        let comment = agent_key_comment(&req.key_blob).await.map(|c| clean_server_text(&c, false)).filter(|c| !c.is_empty());
+        let key = match &comment {
+            Some(comment) => format!("the key “{comment}” ({fp})"),
+            None => format!("the key {fp}"),
         };
+        let (purpose_kind, word, purpose) = req.purpose_kind();
+        // One message per purpose and per named or unnamed key: word order differs.
+        let named = comment.as_deref().unwrap_or_default();
+        let args = [("host", self.label.as_str()), ("target", self.target.as_str()), ("word", &word), ("name", named), ("fingerprint", &fp)];
+        let variant = format!("core.agentUse.message.{purpose_kind}{}", if comment.is_some() { "Named" } else { "" });
+        let tr = Texts::new()
+            .with("title", "core.agentUse.title", &[])
+            .with("message", &variant, &args)
+            .with("choice.deny", "core.agentUse.deny", &[])
+            .with("choice.window", "core.agentUse.window", &[])
+            .with("choice.once", "core.agentUse.once", &[]);
         let prompt = ChoicePrompt {
             prompt_id: String::new(),
             title: "Allow agent use?".into(),
@@ -289,7 +302,7 @@ impl AgentState {
                 "{} ({}) asks your SSH agent to sign {} with {key}.\n\nOnly allow this if you just started that on the server: while it can use your agent, the server can log in elsewhere as you.",
                 self.label,
                 self.target,
-                req.purpose()
+                purpose
             ),
             choices: vec![
                 Choice { id: "deny".into(), label: "Deny".into(), primary: false, danger: false },
@@ -299,6 +312,7 @@ impl AgentState {
             default_choice: "deny".into(),
             // A trust decision: only the isolated prompt window may answer it.
             secure: true,
+            tr,
         };
         match core.prompts.ask_choice(core.sink.as_ref(), prompt).await.as_str() {
             "once" => true,
@@ -1255,21 +1269,23 @@ fn cut_bytes(s: &str, max: usize) -> String {
 /// wrote (its name for the round, instructions and field labels) is cleaned and cut short,
 /// and the name and instructions are shown apart, as the server's message. `note` is the
 /// app's (why a saved password wasn't sent).
-fn ki_prompt(label: &str, target: &SecretBinding, name: &str, instructions: &str, fields: &[(String, bool)], note: Option<String>, can_remember: bool) -> Result<AuthPrompt> {
+fn ki_prompt(label: &str, target: &SecretBinding, name: &str, instructions: &str, fields: &[(String, bool)], note: Option<Said>, can_remember: bool) -> Result<AuthPrompt> {
     if fields.len() > MAX_KI_FIELDS {
         return Err(Error::Auth(format!("the server asked {} questions at once (at most {MAX_KI_FIELDS} are answered)", fields.len())));
     }
     let name = cut_chars(clean_server_text(name, false).trim(), MAX_KI_LABEL_CHARS);
     let instructions = cut_bytes(clean_server_text(instructions, true).trim(), MAX_KI_INSTRUCTIONS_BYTES);
     let message = [name, instructions].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
+    let described = target.describe();
+    let tr = Texts::new().with("title", "core.ki.title", &[("host", label), ("target", &described)]).said("instructions", note.as_ref());
     Ok(AuthPrompt {
         prompt_id: String::new(),
         kind: "keyboardInteractive".into(),
-        title: format!("{label} ({}) asks", target.describe()),
+        title: format!("{label} ({described}) asks"),
         host: Some(format!("{}:{}", target.address, target.port)),
         user: Some(target.user.clone()),
         key_name: None,
-        instructions: note.unwrap_or_default(),
+        instructions: note.map(|n| n.text).unwrap_or_default(),
         fields: fields
             .iter()
             .map(|(l, echo)| PromptField { label: cut_chars(clean_server_text(l, false).trim(), MAX_KI_LABEL_CHARS), echo: *echo })
@@ -1277,23 +1293,30 @@ fn ki_prompt(label: &str, target: &SecretBinding, name: &str, instructions: &str
         can_remember,
         error: None,
         server_message: (!message.is_empty()).then_some(message),
+        tr,
     })
 }
 
 /// Whether a saved password may go out by itself. When not, the reason is shown to the
 /// user, who types the password instead (and remembering it binds it to this account).
-fn saved_password_use(binding: &SecretUse, key_known: bool, target: &SecretBinding) -> std::result::Result<(), String> {
+fn saved_password_use(binding: &SecretUse, key_known: bool, target: &SecretBinding) -> std::result::Result<(), Said> {
     // A key accepted just now (a new host, a new key type, a replaced key) may belong to
     // someone else: they would get the password.
     if !key_known {
-        return Err("A password is saved for this host, but this server's key was only just accepted, so it isn't sent by itself. Enter it to continue.".into());
+        return Err(Said::new(
+            "core.password.newKeyNote",
+            &[],
+            "A password is saved for this host, but this server's key was only just accepted, so it isn't sent by itself. Enter it to continue.",
+        ));
     }
     match binding {
         SecretUse::Bound | SecretUse::Unbound => Ok(()),
         SecretUse::Elsewhere(list) => {
             let was: Vec<String> = list.iter().take(3).map(SecretBinding::describe).collect();
             let more = if list.len() > 3 { " and others" } else { "" };
-            Err(format!("The saved password was for {}{more}, not {}. Enter it again to use it here.", was.join(", "), target.describe()))
+            let (was, here) = (was.join(", "), target.describe());
+            let key = if list.len() > 3 { "core.password.elsewhereMoreNote" } else { "core.password.elsewhereNote" };
+            Err(Said::new(key, &[("was", &was), ("here", &here)], format!("The saved password was for {was}{more}, not {here}. Enter it again to use it here.")))
         }
     }
 }
@@ -1357,7 +1380,14 @@ async fn may_offer_vault_key(core: &Arc<Core>, r: &ResolvedHost, key_id: &str) -
         r.secret_target().describe(),
         rec.name
     );
-    crate::prompts::confirm(core, "Offer this key?", &message, "Use the key").await
+    let (target, name) = (r.secret_target().describe(), rec.name.clone());
+    crate::prompts::confirm(
+        core,
+        Said::new("core.offerKey.title", &[], "Offer this key?"),
+        Said::new("core.offerKey.message", &[("target", &target), ("name", &name)], message),
+        Said::new("core.offerKey.action", &[], "Use the key"),
+    )
+    .await
 }
 
 /// `key_known`: the host key was trusted before this connection (see `KeyTrust`).
@@ -1502,7 +1532,7 @@ async fn authenticate(core: &Arc<Core>, handle: &mut client::Handle<Client>, r: 
                 return Ok(());
             }
             methods = remaining(&res);
-            error = Some("The saved password was rejected".to_string());
+            error = Some(Said::new("core.password.savedRejected", &[], "The saved password was rejected"));
         }
         for _ in 0..3 {
             if !allows(&methods, MethodKind::Password) {
@@ -1511,7 +1541,7 @@ async fn authenticate(core: &Arc<Core>, handle: &mut client::Handle<Client>, r: 
             if !interactive() {
                 return Err(needs_user("A password"));
             }
-            let Some(ans) = ask_password(core, host, &user, error.clone(), note.clone().unwrap_or_default(), can_remember).await else {
+            let Some(ans) = ask_password(core, host, &user, error.clone(), note.clone(), can_remember).await else {
                 return Err(Error::Cancelled);
             };
             let pw = ans.answers.first().cloned().unwrap_or_default();
@@ -1523,7 +1553,7 @@ async fn authenticate(core: &Arc<Core>, handle: &mut client::Handle<Client>, r: 
                 return Ok(());
             }
             methods = remaining(&res);
-            error = Some("Wrong password, try again".into());
+            error = Some(Said::new("core.password.wrong", &[], "Wrong password, try again"));
         }
     }
 
@@ -1584,7 +1614,12 @@ async fn authenticate(core: &Arc<Core>, handle: &mut client::Handle<Client>, r: 
     }))
 }
 
-async fn ask_password(core: &Arc<Core>, host: &Host, user: &str, error: Option<String>, instructions: String, can_remember: bool) -> Option<AuthAnswer> {
+async fn ask_password(core: &Arc<Core>, host: &Host, user: &str, error: Option<Said>, note: Option<Said>, can_remember: bool) -> Option<AuthAnswer> {
+    let tr = Texts::new()
+        .with("title", "core.password.title", &[("user", user), ("host", &host.label)])
+        .with("field.0", "core.field.password", &[])
+        .said("instructions", note.as_ref())
+        .said("error", error.as_ref());
     let prompt = AuthPrompt {
         prompt_id: String::new(),
         kind: "password".into(),
@@ -1592,11 +1627,12 @@ async fn ask_password(core: &Arc<Core>, host: &Host, user: &str, error: Option<S
         host: Some(format!("{}:{}", host.address, host.port)),
         user: Some(user.to_string()),
         key_name: None,
-        instructions,
+        instructions: note.map(|n| n.text).unwrap_or_default(),
         fields: vec![PromptField { label: "Password".into(), echo: false }],
         can_remember,
-        error,
+        error: error.map(|e| e.text),
         server_message: None,
+        tr,
     };
     core.prompts.ask_auth(core.sink.as_ref(), prompt).await
 }
@@ -1645,6 +1681,11 @@ pub(crate) async fn load_key(core: &Arc<Core>, key_id: &str, use_cache: bool) ->
             can_remember: false,
             error: error.clone(),
             server_message: None,
+            tr: Texts::new()
+                .with("title", "core.keyPassphrase.title", &[("name", &rec.name)])
+                .with("instructions", "core.keyPassphrase.instructions", &[])
+                .with("field.0", "core.field.passphrase", &[])
+                .with("error", "core.key.error.wrongPassphrase", &[]),
         };
         let Some(ans) = core.prompts.ask_auth(core.sink.as_ref(), prompt).await else { return Err(Error::Cancelled) };
         let pass = ans.answers.first().cloned().unwrap_or_default();
@@ -1733,7 +1774,8 @@ mod tests {
         assert!(saved_password_use(&SecretUse::Bound, true, &here).is_ok());
         assert!(saved_password_use(&SecretUse::Unbound, true, &here).is_ok(), "bound on first use");
         let why = saved_password_use(&SecretUse::Elsewhere(vec![there.clone()]), true, &here).unwrap_err();
-        assert!(why.contains("deploy@10.0.0.9:22") && why.contains("deploy@web:22"), "{why}");
+        assert!(why.text.contains("deploy@10.0.0.9:22") && why.text.contains("deploy@web:22"), "{}", why.text);
+        assert_eq!(why.tr.unwrap().args["here"], "deploy@web:22", "the UI's text gets the same accounts");
         // A key accepted on this very connection (new host, new type, replaced key) never.
         for b in [SecretUse::Bound, SecretUse::Unbound] {
             assert!(saved_password_use(&b, false, &here).is_err());
@@ -1749,7 +1791,7 @@ mod tests {
 
         let target = SecretBinding { address: "web".into(), port: 2222, user: "me".into() };
         let fields = vec![("Password:\u{202e}".to_string(), false), ("x".repeat(500), true)];
-        let p = ki_prompt("Web", &target, "Pretend\u{1b}]0;title", &"i".repeat(5000), &fields, Some("note".into()), true).unwrap();
+        let p = ki_prompt("Web", &target, "Pretend\u{1b}]0;title", &"i".repeat(5000), &fields, Some(Said::plain("note")), true).unwrap();
         assert_eq!(p.title, "Web (me@web:2222) asks", "the title is the app's");
         assert_eq!(p.instructions, "note");
         let msg = p.server_message.unwrap();

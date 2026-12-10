@@ -1172,6 +1172,11 @@ pub async fn sudo_exec(core: &Arc<Core>, conn: &Connection, cmd: &str) -> Result
             can_remember: false,
             error: error.clone(),
             server_message: None,
+            tr: crate::texts::Texts::new()
+                .with("title", "core.sudo.title", &[("host", &conn.label)])
+                .with("instructions", "core.sudo.instructions", &[])
+                .with("field.0", "core.field.password", &[])
+                .with("error", "core.sudo.wrong", &[]),
         };
         let Some(ans) = core.prompts.ask_auth(core.sink.as_ref(), prompt).await else { return Err(Error::Cancelled) };
         let mut input = ans.answers.first().map(|s| s.as_bytes().to_vec()).unwrap_or_default();

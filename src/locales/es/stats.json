@@ -1,0 +1,136 @@
+{
+  "title": "Estadísticas del servidor",
+  "intro": "CPU, memoria, discos, servicios y procesos, leídos por SSH. No se instala nada en el servidor.",
+  "unknownHost": "Host desconocido",
+  "theServer": "el servidor",
+  "thisServer": "este servidor",
+  "switchHost": "Cambiar de host",
+  "more": "Más",
+  "pick": {
+    "placeholder": "Buscar hosts · tag:web env:prod is:connected",
+    "searchLabel": "Buscar hosts",
+    "connected": "conectado",
+    "noMatch": "Ningún host coincide.",
+    "noHosts": "Aún no hay hosts. Agrega uno para ver sus estadísticas.",
+    "newHost": "Nuevo host"
+  },
+  "menu": {
+    "showFor": "Ver estadísticas de",
+    "allHosts": "Todos los hosts…"
+  },
+  "summary": {
+    "one": "{os} · activo {uptime} · {count} núcleo · leído por SSH, sin instalar nada",
+    "other": "{os} · activo {uptime} · {count} núcleos · leído por SSH, sin instalar nada"
+  },
+  "readOverSsh": "Leído por SSH, sin instalar nada",
+  "updated": "Actualizado hace {s} s",
+  "pause": "Pausar",
+  "resume": "Reanudar",
+  "paused": {
+    "stoppedNotConnected": "Detenido · sin conexión",
+    "stopped": "Detenido",
+    "paused": "En pausa",
+    "windowHidden": "En pausa · ventana oculta",
+    "tabHidden": "En pausa · pestaña oculta"
+  },
+  "banner": {
+    "notConnected": "{name} no está conectado",
+    "notConnectedUnknown": "El host no está conectado",
+    "cancelled": "Se canceló la conexión",
+    "unreachable": "No se puede acceder a {name}: {error}",
+    "unreachableUnknown": "No se puede acceder al host: {error}",
+    "readFailed": "No se pudieron leer las estadísticas: {error}",
+    "stale": "mostrando la muestra de {ago}"
+  },
+  "halt": {
+    "notConnected": "Las estadísticas se leen por una conexión abierta, así que no se reintenta nada hasta que te conectes.",
+    "auth": "Falló el inicio de sesión, así que las estadísticas dejaron de actualizarse. Revisa el usuario y la clave del host y vuelve a intentarlo.",
+    "hostKey": "No se aceptó la clave del host, así que las estadísticas dejaron de actualizarse.",
+    "retrying": "Reintentando cada {s} s."
+  },
+  "errors": {
+    "connect": "No se pudo conectar con {name}",
+    "connectUnknown": "No se pudo conectar con el host"
+  },
+  "reading": "Leyendo /proc en {host}…",
+  "tile": {
+    "measuring": "midiendo…",
+    "cpuOf": {
+      "one": "% de {count} núcleo",
+      "other": "% de {count} núcleos"
+    },
+    "memory": "Memoria",
+    "disk": "Disco {mount}",
+    "diskFree": "% · {size} libres",
+    "network": "Red",
+    "load": "Carga"
+  },
+  "chart": {
+    "title": "CPU y memoria",
+    "legend": "CPU continua, memoria discontinua · % en uso",
+    "memory": "{pct}% de memoria",
+    "swap": "swap {used} / {total}",
+    "waiting": "El gráfico se completa a medida que llegan muestras cada 5 segundos."
+  },
+  "services": {
+    "title": "Servicios",
+    "none": "No se encontraron servicios de systemd."
+  },
+  "service": {
+    "verb": {
+      "start": "Iniciar",
+      "stop": "Detener",
+      "restart": "Reiniciar",
+      "reload": "Recargar"
+    },
+    "done": {
+      "start": "{name} iniciado",
+      "stop": "{name} detenido",
+      "restart": "{name} reiniciado",
+      "reload": "{name} recargado"
+    },
+    "failed": {
+      "start": "No se pudo iniciar {name}",
+      "stop": "No se pudo detener {name}",
+      "restart": "No se pudo reiniciar {name}",
+      "reload": "No se pudo recargar {name}"
+    },
+    "confirm": {
+      "start": "¿Iniciar {name} en {host}?",
+      "stop": "¿Detener {name} en {host}?",
+      "restart": "¿Reiniciar {name} en {host}?",
+      "reload": "¿Recargar {name} en {host}?"
+    },
+    "prodWarning": {
+      "start": "Este es un servidor de producción. El servicio empezará a aceptar trabajo.",
+      "stop": "Este es un servidor de producción. El servicio quedará detenido hasta que alguien lo vuelva a iniciar.",
+      "other": "Este es un servidor de producción. Puede que el servicio no esté disponible por un momento."
+    },
+    "logs": "Registros"
+  },
+  "disks": {
+    "title": "Discos",
+    "mount": "Montaje",
+    "fs": "FS",
+    "size": "Tamaño",
+    "used": "En uso",
+    "usedTitle": "{size} en uso"
+  },
+  "procs": {
+    "title": "Procesos principales",
+    "byCpu": "por CPU",
+    "pid": "PID",
+    "user": "Usuario",
+    "cpu": "CPU",
+    "mem": "Mem.",
+    "command": "Comando",
+    "none": "No se informaron procesos."
+  },
+  "logs": {
+    "title": "Registros · {name}",
+    "reading": "Leyendo el journal…",
+    "empty": "El journal de esta unidad está vacío.",
+    "source": "Últimas líneas de journalctl",
+    "copied": "Registros copiados"
+  }
+}

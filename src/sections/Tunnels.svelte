@@ -2,11 +2,13 @@
   // Saved tunnels (local -L, remote -R, dynamic SOCKS -D) with live status, plus a create/edit form.
   import { onMount, untrack } from 'svelte';
   import Icon from '../components/Icon.svelte';
+  import Trans from '../components/Trans.svelte';
   import { api, errorKind, errorMessage, openUrl } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import { fmtBytes, store } from '../lib/state.svelte';
   import type * as T from '../lib/types';
   import HostsConfirm from './parts/HostsConfirm.svelte';
-  import { ENV_BADGE, TUNNEL_LETTER, deepCopy, hostPort, isLoopback, isValidPort, plural, tunnelMapping } from './parts/HostsUtil';
+  import { ENV_BADGE, TUNNEL_LETTER, deepCopy, hostPort, isLoopback, isValidPort, tunnelMapping } from './parts/HostsUtil';
 
   const blank = (hostId?: string): T.Tunnel => ({
     id: '',
@@ -36,14 +38,14 @@
 
   type Preset = { label: string; kind: 'local' | 'dynamic'; port: number; bind?: number; hint: string };
   const PRESETS: Preset[] = [
-    { label: 'PostgreSQL', kind: 'local', port: 5432, hint: 'Database on the server, at localhost:5432 here' },
-    { label: 'MySQL', kind: 'local', port: 3306, hint: 'MySQL or MariaDB on the server' },
-    { label: 'Redis', kind: 'local', port: 6379, hint: 'Redis on the server' },
-    { label: 'MongoDB', kind: 'local', port: 27017, hint: 'MongoDB on the server' },
-    { label: 'HTTP', kind: 'local', port: 80, bind: 8080, hint: 'A web server on port 80, opened here on 8080' },
-    { label: 'HTTP', kind: 'local', port: 8080, hint: 'An app or dashboard on port 8080' },
-    { label: 'Kubernetes API', kind: 'local', port: 6443, hint: 'kubectl through the server; point kubeconfig at https://127.0.0.1:6443' },
-    { label: 'SOCKS', kind: 'dynamic', port: 1080, hint: 'Browse through the server: a SOCKS5 proxy at 127.0.0.1:1080' },
+    { label: 'PostgreSQL', kind: 'local', port: 5432, get hint() { return t('tunnels.presets.postgres'); } },
+    { label: 'MySQL', kind: 'local', port: 3306, get hint() { return t('tunnels.presets.mysql'); } },
+    { label: 'Redis', kind: 'local', port: 6379, get hint() { return t('tunnels.presets.onServer', { name: 'Redis' }); } },
+    { label: 'MongoDB', kind: 'local', port: 27017, get hint() { return t('tunnels.presets.onServer', { name: 'MongoDB' }); } },
+    { label: 'HTTP', kind: 'local', port: 80, bind: 8080, get hint() { return t('tunnels.presets.http80'); } },
+    { label: 'HTTP', kind: 'local', port: 8080, get hint() { return t('tunnels.presets.http8080'); } },
+    { label: 'Kubernetes API', kind: 'local', port: 6443, get hint() { return t('tunnels.presets.kubernetes'); } },
+    { label: 'SOCKS', kind: 'dynamic', port: 1080, get hint() { return t('tunnels.presets.socks'); } },
   ];
 
   const hosts = $derived([...store.library.hosts].filter((h) => !h.archived || h.id === draft.hostId).sort((a, b) => a.label.localeCompare(b.label)));
@@ -78,7 +80,7 @@
   });
 
   function hostLabel(id: string): string {
-    return store.hostById(id)?.label ?? 'missing host';
+    return store.hostById(id)?.label ?? t('tunnels.missingHost');
   }
 
   function edit(t: T.Tunnel) {
@@ -100,7 +102,7 @@
 
   async function confirmLeave(): Promise<boolean> {
     if (!dirty) return true;
-    return store.confirm('Discard changes?', `Your changes to ${draft.name.trim() ? `“${draft.name.trim()}”` : isNew ? 'the new tunnel' : 'this tunnel'} haven't been saved.`, 'Discard', true);
+    return store.confirm(t('tunnels.discard.title'), draft.name.trim() ? t('tunnels.discard.named', { name: draft.name.trim() }) : isNew ? t('tunnels.discard.new') : t('tunnels.discard.this'), t('tunnels.discard.confirm'), true);
   }
 
   async function select(t: T.Tunnel) {
@@ -153,7 +155,8 @@
   function renamePreset(force = false) {
     const p = lastPreset;
     if (!p || !(force ? !draft.name.trim() || draft.name === presetName : draft.name === presetName)) return;
-    draft.name = `${p.label}${p.kind === 'dynamic' ? ' proxy' : ''} via ${hostLabel(draft.hostId)}`;
+    const via = { label: p.label, host: hostLabel(draft.hostId) };
+    draft.name = p.kind === 'dynamic' ? t('tunnels.presetNameProxy', via) : t('tunnels.presetName', via);
     presetName = draft.name;
   }
 
@@ -172,13 +175,13 @@
   }
 
   function validate(): string | null {
-    if (!draft.hostId || !store.hostById(draft.hostId)) return 'Pick the host the tunnel goes through.';
-    if (!isValidPort(draft.bindPort)) return 'The listening port must be between 1 and 65535.';
-    if (/\s/.test(draft.bindAddress)) return "The listening address can't contain spaces.";
+    if (!draft.hostId || !store.hostById(draft.hostId)) return t('tunnels.validate.host');
+    if (!isValidPort(draft.bindPort)) return t('tunnels.validate.bindPort');
+    if (/\s/.test(draft.bindAddress)) return t('tunnels.validate.bindAddress');
     if (draft.kind !== 'dynamic') {
-      if (!draft.destHost.trim()) return 'Enter the destination host.';
-      if (/\s/.test(draft.destHost.trim())) return "The destination host can't contain spaces.";
-      if (!isValidPort(draft.destPort)) return 'The destination port must be between 1 and 65535.';
+      if (!draft.destHost.trim()) return t('tunnels.validate.destHost');
+      if (/\s/.test(draft.destHost.trim())) return t('tunnels.validate.destHostSpaces');
+      if (!isValidPort(draft.destPort)) return t('tunnels.validate.destPort');
     }
     return null;
   }
@@ -193,7 +196,7 @@
       copy.destHost = copy.destHost.trim();
       copy.name = copy.name.trim() || defaultName(copy);
       const saved = await api.tunnelSave(copy);
-      store.toast('success', isNew ? `Tunnel “${saved.name}” saved` : `Saved “${saved.name}”`, draftRunning ? 'Restart it to apply the changes.' : undefined);
+      store.toast('success', isNew ? t('tunnels.saved.new', { name: saved.name }) : t('tunnels.saved.existing', { name: saved.name }), draftRunning ? t('tunnels.saved.restart') : undefined);
       edit(saved);
       if (andStart && store.tunnelStatus[saved.id]?.status !== 'running') await start(saved);
     } catch (e) {
@@ -203,44 +206,44 @@
     }
   }
 
-  function defaultName(t: T.Tunnel): string {
-    const h = hostLabel(t.hostId);
-    if (t.kind === 'dynamic') return `SOCKS via ${h}`;
-    return `${h} ${t.destPort}`;
+  function defaultName(tun: T.Tunnel): string {
+    const h = hostLabel(tun.hostId);
+    if (tun.kind === 'dynamic') return t('tunnels.defaultNameSocks', { host: h });
+    return `${h} ${tun.destPort}`;
   }
 
-  async function start(t: T.Tunnel, allowPublic = false) {
-    starting[t.id] = true;
+  async function start(tun: T.Tunnel, allowPublic = false) {
+    starting[tun.id] = true;
     try {
-      const s = await api.tunnelStart(t.id, allowPublic);
+      const s = await api.tunnelStart(tun.id, allowPublic);
       store.tunnelStatus[s.id] = s;
     } catch (e) {
       if (!allowPublic && errorKind(e) === 'invalid' && /other machines/i.test(errorMessage(e))) {
-        publicConfirm = { tunnel: t, message: errorMessage(e) };
+        publicConfirm = { tunnel: tun, message: errorMessage(e) };
       } else {
-        store.error(`Could not start ${t.name}`, e);
+        store.error(t('tunnels.startFailed', { name: tun.name }), e);
       }
     } finally {
-      delete starting[t.id];
+      delete starting[tun.id];
     }
   }
 
-  async function stop(t: T.Tunnel) {
-    starting[t.id] = true;
+  async function stop(tun: T.Tunnel) {
+    starting[tun.id] = true;
     try {
-      await api.tunnelStop(t.id);
+      await api.tunnelStop(tun.id);
     } catch (e) {
-      store.error(`Could not stop ${t.name}`, e);
+      store.error(t('tunnels.stopFailed', { name: tun.name }), e);
     } finally {
-      delete starting[t.id];
+      delete starting[tun.id];
     }
   }
 
-  async function toggleAuto(t: T.Tunnel) {
+  async function toggleAuto(tun: T.Tunnel) {
     try {
       // saves the stored tunnel with only the switch changed
-      const saved = await api.tunnelSave({ ...deepCopy(t), autoStart: !t.autoStart });
-      if (draft.id === t.id) {
+      const saved = await api.tunnelSave({ ...deepCopy(tun), autoStart: !tun.autoStart });
+      if (draft.id === tun.id) {
         // the form's other unsaved edits stay unsaved
         const base = JSON.parse(original) as T.Tunnel;
         base.autoStart = saved.autoStart;
@@ -250,7 +253,7 @@
         draft.updatedAt = saved.updatedAt;
       }
     } catch (e) {
-      store.error('Tunnel not saved', e);
+      store.error(t('tunnels.saveFailed'), e);
     }
   }
 
@@ -261,114 +264,122 @@
     return `${scheme}://${hostPort(addr, s?.boundPort ?? t.bindPort)}/`;
   }
 
-  async function openBrowser(t: T.Tunnel) {
+  async function openBrowser(tun: T.Tunnel) {
     try {
-      await openUrl(browserUrl(t, store.tunnelStatus[t.id]));
+      await openUrl(browserUrl(tun, store.tunnelStatus[tun.id]));
     } catch (e) {
-      store.error('Could not open the browser', e);
+      store.error(t('tunnels.browserFailed'), e);
     }
   }
 
-  async function remove(t: T.Tunnel) {
-    const snap = deepCopy(t);
+  async function remove(tun: T.Tunnel) {
+    const snap = deepCopy(tun);
     try {
-      if (store.tunnelStatus[t.id]?.status === 'running') await api.tunnelStop(t.id);
-      await api.tunnelDelete(t.id);
+      if (store.tunnelStatus[tun.id]?.status === 'running') await api.tunnelStop(tun.id);
+      await api.tunnelDelete(tun.id);
       deleting = null;
-      if (draft.id === t.id) newTunnel();
-      store.toast('success', `Deleted “${t.name}”`, undefined, {
-        label: 'Undo',
+      if (draft.id === tun.id) newTunnel();
+      store.toast('success', t('tunnels.delete.done', { name: tun.name }), undefined, {
+        label: t('common.actions.undo'),
         run: () => {
-          api.tunnelSave(snap).catch((e) => store.error('Tunnel not restored', e));
+          api.tunnelSave(snap).catch((e) => store.error(t('tunnels.delete.restoreFailed'), e));
         },
       });
     } catch (e) {
-      store.error('Tunnel not deleted', e);
+      store.error(t('tunnels.delete.failed'), e);
     }
   }
 
-  function rowMenu(e: MouseEvent, t: T.Tunnel) {
-    const s = store.tunnelStatus[t.id];
+  function rowMenu(e: MouseEvent, tun: T.Tunnel) {
+    const s = store.tunnelStatus[tun.id];
     const on = s?.status === 'running';
     store.openMenu(e, [
-      { header: t.name },
-      on ? { label: 'Stop', icon: 'pause', run: () => stop(t) } : { label: 'Start', icon: 'play', run: () => start(t) },
-      { label: 'Open in browser', icon: 'external', disabled: !on || t.kind !== 'local', run: () => openBrowser(t) },
-      { label: 'Edit', icon: 'edit', run: () => select(t) },
-      { label: t.autoStart ? 'Turn off auto-start' : 'Start when the host connects', icon: 'bolt', run: () => toggleAuto(t) },
+      { header: tun.name },
+      on ? { label: t('common.actions.stop'), icon: 'pause', run: () => stop(tun) } : { label: t('common.actions.start'), icon: 'play', run: () => start(tun) },
+      { label: t('tunnels.openBrowser'), icon: 'external', disabled: !on || tun.kind !== 'local', run: () => openBrowser(tun) },
+      { label: t('common.actions.edit'), icon: 'edit', run: () => select(tun) },
+      { label: tun.autoStart ? t('tunnels.autoStartOff') : t('tunnels.autoStart'), icon: 'bolt', run: () => toggleAuto(tun) },
       { separator: true },
-      { label: 'Delete…', icon: 'trash', danger: true, run: () => (deleting = t) },
+      { label: t('tunnels.menuDelete'), icon: 'trash', danger: true, run: () => (deleting = tun) },
     ]);
   }
 
-  const LISTEN: Record<T.TunnelKind, string> = { local: 'Listen on this computer', remote: 'Listen on the server', dynamic: 'SOCKS5 proxy on this computer' };
-  const DEST: Record<T.TunnelKind, string> = { local: 'Destination, seen from the server', remote: 'Destination, seen from this computer', dynamic: '' };
+  const LISTEN: Record<T.TunnelKind, string> = {
+    get local() { return t('tunnels.form.listenLocal'); },
+    get remote() { return t('tunnels.form.listenRemote'); },
+    get dynamic() { return t('tunnels.form.listenDynamic'); },
+  };
+  const DEST: Record<T.TunnelKind, string> = {
+    get local() { return t('tunnels.form.destLocal'); },
+    get remote() { return t('tunnels.form.destRemote'); },
+    dynamic: '',
+  };
 </script>
 
 <div class="page">
   <div class="page-h">
-    <h1>Tunnels</h1>
-    <span class="sub">{tunnels.length} saved · {running} running</span>
-    <div class="acts"><button class="btn pri" onclick={() => startNew()}><Icon name="plus" size={15} />New tunnel</button></div>
+    <h1>{t('tunnels.title')}</h1>
+    <span class="sub">{t('tunnels.count.saved', { count: tunnels.length })} · {t('tunnels.count.running', { count: running })}</span>
+    <div class="acts"><button class="btn pri" onclick={() => startNew()}><Icon name="plus" size={15} />{t('tunnels.new')}</button></div>
   </div>
 
   <div class="cols">
     <div class="card lc">
-      <div class="hd">Saved tunnels<span class="grow"></span><span class="mut">Auto-start</span></div>
+      <div class="hd">{t('tunnels.list.title')}<span class="grow"></span><span class="mut">{t('tunnels.list.autoStart')}</span></div>
       {#if tunnels.length}
         <div class="scroll">
-          {#each tunnels as t (t.id)}
-            {@const s = store.tunnelStatus[t.id]}
+          {#each tunnels as tun (tun.id)}
+            {@const s = store.tunnelStatus[tun.id]}
             {@const st = s?.status ?? 'stopped'}
-            {@const h = store.hostById(t.hostId)}
+            {@const h = store.hostById(tun.hostId)}
             {@const env = store.envOf(h)}
-            {@const pub = !isLoopback(t.bindAddress)}
+            {@const pub = !isLoopback(tun.bindAddress)}
             <div
               class="tun {st}"
               class:pub
-              class:sel={draft.id === t.id}
+              class:sel={draft.id === tun.id}
               role="button"
               tabindex="0"
-              onclick={() => select(t)}
-              onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), select(t))}
-              oncontextmenu={(e) => rowMenu(e, t)}
+              onclick={() => select(tun)}
+              onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), select(tun))}
+              oncontextmenu={(e) => rowMenu(e, tun)}
             >
-              <span class="ty" title={t.kind}>{TUNNEL_LETTER[t.kind]}</span>
+              <span class="ty" title={t(`tunnels.kindTitle.${tun.kind}`)}>{TUNNEL_LETTER[tun.kind]}</span>
               <div class="mid">
-                <b class="row">{t.name}{#if env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}</b>
-                <small>{tunnelMapping(t, h?.label ?? 'missing host')}</small>
+                <b class="row">{tun.name}{#if env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}</b>
+                <small>{tunnelMapping(tun, h?.label ?? t('tunnels.missingHost'))}</small>
               </div>
               <div class="stc">
-                {#if pub}<span class="chip warn" title="Reachable from other machines">⚠ {['0.0.0.0', '::'].includes(t.bindAddress) ? 'all interfaces' : t.bindAddress}</span>{/if}
+                {#if pub}<span class="chip warn" title={t('tunnels.list.public')}>⚠ {['0.0.0.0', '::'].includes(tun.bindAddress) ? t('tunnels.list.allInterfaces') : tun.bindAddress}</span>{/if}
                 {#if st === 'running'}
-                  <span class="chip ok" title="{fmtBytes(s?.bytesIn)} in · {fmtBytes(s?.bytesOut)} out">
-                    ● {s?.connections ? plural(s.connections, 'connection') : 'idle'}{s && s.bytesIn + s.bytesOut > 0 ? ` · ↓${fmtBytes(s.bytesIn)} ↑${fmtBytes(s.bytesOut)}` : ''}
+                  <span class="chip ok" title={t('tunnels.list.traffic', { in: fmtBytes(s?.bytesIn), out: fmtBytes(s?.bytesOut) })}>
+                    ● {s?.connections ? t('tunnels.list.connections', { count: s.connections }) : t('tunnels.list.idle')}{s && s.bytesIn + s.bytesOut > 0 ? ` · ↓${fmtBytes(s.bytesIn)} ↑${fmtBytes(s.bytesOut)}` : ''}
                   </span>
                 {:else if st === 'starting'}
-                  <span class="chip info"><span class="spinner sm"></span>starting</span>
+                  <span class="chip info"><span class="spinner sm"></span>{t('tunnels.list.starting')}</span>
                 {:else if st === 'error'}
-                  <span class="chip warn err" title={s?.error ?? ''}>error{s?.error ? `: ${s.error}` : ''}</span>
+                  <span class="chip warn err" title={s?.error ?? ''}>{s?.error ? t('tunnels.list.errorDetail', { detail: s.error }) : t('tunnels.list.error')}</span>
                 {:else}
-                  <span class="chip off">stopped</span>
+                  <span class="chip off">{t('tunnels.list.stopped')}</span>
                 {/if}
               </div>
               <button
                 class="toggle"
-                class:on={t.autoStart}
+                class:on={tun.autoStart}
                 role="switch"
-                aria-checked={t.autoStart}
-                aria-label="Start {t.name} when the host connects"
-                title="Start when the host connects"
-                onclick={(e) => { e.stopPropagation(); toggleAuto(t); }}
+                aria-checked={tun.autoStart}
+                aria-label={t('tunnels.autoStartNamed', { name: tun.name })}
+                title={t('tunnels.autoStart')}
+                onclick={(e) => { e.stopPropagation(); toggleAuto(tun); }}
               ></button>
               <div class="btns">
-                {#if st === 'running' && t.kind === 'local'}
-                  <button class="iconbtn" title="Open {browserUrl(t, s)} in the browser" aria-label="Open in browser" onclick={(e) => { e.stopPropagation(); openBrowser(t); }}><Icon name="external" size={14} /></button>
+                {#if st === 'running' && tun.kind === 'local'}
+                  <button class="iconbtn" title={t('tunnels.openUrl', { url: browserUrl(tun, s) })} aria-label={t('tunnels.openBrowser')} onclick={(e) => { e.stopPropagation(); openBrowser(tun); }}><Icon name="external" size={14} /></button>
                 {/if}
                 {#if st === 'running' || st === 'starting'}
-                  <button class="btn sm" disabled={starting[t.id]} onclick={(e) => { e.stopPropagation(); stop(t); }}>Stop</button>
+                  <button class="btn sm" disabled={starting[tun.id]} onclick={(e) => { e.stopPropagation(); stop(tun); }}>{t('common.actions.stop')}</button>
                 {:else}
-                  <button class="btn sm pri" disabled={starting[t.id]} onclick={(e) => { e.stopPropagation(); start(t); }}>{#if starting[t.id]}<span class="spinner sm"></span>{/if}Start</button>
+                  <button class="btn sm pri" disabled={starting[tun.id]} onclick={(e) => { e.stopPropagation(); start(tun); }}>{#if starting[tun.id]}<span class="spinner sm"></span>{/if}{t('common.actions.start')}</button>
                 {/if}
               </div>
             </div>
@@ -377,47 +388,47 @@
       {:else}
         <div class="empty">
           <Icon name="tunnel" size={28} class="acc" />
-          <h3>No tunnels yet</h3>
-          <p>Reach a database or dashboard behind a server as if it ran on this computer, expose a local port on the server, or browse through a SOCKS proxy.</p>
-          {#if store.library.hosts.length}<p class="faint">Pick a preset in the form, like PostgreSQL or SOCKS, then Save and start.</p>{/if}
+          <h3>{t('tunnels.empty.title')}</h3>
+          <p>{t('tunnels.empty.body')}</p>
+          {#if store.library.hosts.length}<p class="faint">{t('tunnels.empty.hint')}</p>{/if}
         </div>
       {/if}
     </div>
 
     <div class="card rc">
-      <div class="hd">{isNew ? 'New tunnel' : 'Edit tunnel'}{#if dirty && !isNew}<span class="chip off">unsaved</span>{/if}{#if draftRunning}<span class="chip ok">running</span>{/if}</div>
+      <div class="hd">{isNew ? t('tunnels.new') : t('tunnels.edit')}{#if dirty && !isNew}<span class="chip off">{t('tunnels.unsaved')}</span>{/if}{#if draftRunning}<span class="chip ok">{t('tunnels.running')}</span>{/if}</div>
       {#if !store.library.hosts.length}
         <div class="empty">
           <Icon name="server" size={22} />
-          <p>A tunnel goes through one of your hosts. Add a host first.</p>
-          <button class="btn sm pri" onclick={() => store.newHost()}><Icon name="plus" size={13} />New host</button>
+          <p>{t('tunnels.noHosts')}</p>
+          <button class="btn sm pri" onclick={() => store.newHost()}><Icon name="plus" size={13} />{t('tunnels.newHost')}</button>
         </div>
       {:else}
         <div class="bd form">
           <div class="field">
-            <span class="label">Start from</span>
-            <div class="chips presets" role="group" aria-label="Presets">
+            <span class="label">{t('tunnels.form.startFrom')}</span>
+            <div class="chips presets" role="group" aria-label={t('tunnels.form.presets')}>
               {#each PRESETS as p (p.label + p.port)}
                 <button class:on={presetOn(p)} title={p.hint} onclick={() => applyPreset(p)}>{p.label}<span class="pp">{p.port}</span></button>
               {/each}
             </div>
           </div>
           <div class="field">
-            <span class="label">Type</span>
-            <div class="seg" role="radiogroup" aria-label="Tunnel type">
-              <button class:on={draft.kind === 'local'} role="radio" aria-checked={draft.kind === 'local'} onclick={() => setKind('local')} title="ssh -L">Local</button>
-              <button class:on={draft.kind === 'remote'} role="radio" aria-checked={draft.kind === 'remote'} onclick={() => setKind('remote')} title="ssh -R">Remote</button>
-              <button class:on={draft.kind === 'dynamic'} role="radio" aria-checked={draft.kind === 'dynamic'} onclick={() => setKind('dynamic')} title="ssh -D">Dynamic</button>
+            <span class="label">{t('tunnels.form.type')}</span>
+            <div class="seg" role="radiogroup" aria-label={t('tunnels.form.typeLabel')}>
+              <button class:on={draft.kind === 'local'} role="radio" aria-checked={draft.kind === 'local'} onclick={() => setKind('local')} title="ssh -L">{t('tunnels.kind.local')}</button>
+              <button class:on={draft.kind === 'remote'} role="radio" aria-checked={draft.kind === 'remote'} onclick={() => setKind('remote')} title="ssh -R">{t('tunnels.kind.remote')}</button>
+              <button class:on={draft.kind === 'dynamic'} role="radio" aria-checked={draft.kind === 'dynamic'} onclick={() => setKind('dynamic')} title="ssh -D">{t('tunnels.kind.dynamic')}</button>
             </div>
           </div>
           <div class="field">
-            <label for="tu-name">Name</label>
+            <label for="tu-name">{t('tunnels.form.name')}</label>
             <input id="tu-name" bind:this={nameEl} class="input" bind:value={draft.name} placeholder={defaultName(draft)} />
           </div>
           <div class="field">
-            <label for="tu-host">Through host</label>
+            <label for="tu-host">{t('tunnels.form.host')}</label>
             <select id="tu-host" class="input" bind:value={draft.hostId} onchange={() => renamePreset()}>
-              {#each hosts as h (h.id)}<option value={h.id}>{h.label}{store.envOf(h) === 'production' ? ' · production' : ''}</option>{/each}
+              {#each hosts as h (h.id)}<option value={h.id}>{store.envOf(h) === 'production' ? t('tunnels.form.hostProd', { name: h.label }) : h.label}</option>{/each}
             </select>
           </div>
           <div class="hp">
@@ -426,7 +437,7 @@
               <input id="tu-bind" class="input mono" bind:value={draft.bindAddress} placeholder="127.0.0.1" />
             </div>
             <div class="field">
-              <label for="tu-bport">Port</label>
+              <label for="tu-bport">{t('tunnels.form.port')}</label>
               <input id="tu-bport" class="input mono" type="number" min="1" max="65535" bind:value={draft.bindPort} />
             </div>
           </div>
@@ -437,7 +448,7 @@
                 <input id="tu-dest" class="input mono" bind:value={draft.destHost} placeholder="localhost" />
               </div>
               <div class="field">
-                <label for="tu-dport">Port</label>
+                <label for="tu-dport">{t('tunnels.form.port')}</label>
                 <input id="tu-dport" class="input mono" type="number" min="1" max="65535" bind:value={draft.destPort} />
               </div>
             </div>
@@ -446,34 +457,34 @@
           {#if publicBind}
             <div class="banner warn">
               <Icon name="alert" />
-              <span>Listening on {draft.bindAddress} makes this tunnel reachable from other machines{draft.kind === 'remote' ? ' that can reach the server' : ' on your network'}. Starting it asks you to confirm.</span>
+              <span>{draft.kind === 'remote' ? t('tunnels.form.publicRemote', { addr: draft.bindAddress }) : t('tunnels.form.publicLocal', { addr: draft.bindAddress })}</span>
             </div>
           {:else}
             <div class="banner">
               <Icon name="shield" class="acc" />
-              <span>{draft.kind === 'remote' ? 'Only programs on the server can reach it.' : 'Only this computer can reach it.'} Listening on 0.0.0.0 asks first.</span>
+              <span>{draft.kind === 'remote' ? t('tunnels.form.privateRemote') : t('tunnels.form.privateLocal')}</span>
             </div>
           {/if}
           {#if conflict}
-            <div class="banner warn"><Icon name="alert" /><span>Port {draft.bindPort} is also used by “{conflict.name}”. Only one of them can run at a time.</span></div>
+            <div class="banner warn"><Icon name="alert" /><span>{t('tunnels.form.conflict', { port: String(draft.bindPort), name: conflict.name })}</span></div>
           {/if}
 
           <div class="card inner">
             <div class="opt">
-              <div class="t"><b>Start when the host connects</b><small>Runs without a terminal open</small></div>
-              <button class="toggle" class:on={draft.autoStart} role="switch" aria-checked={draft.autoStart} aria-label="Start when the host connects" onclick={() => (draft.autoStart = !draft.autoStart)}></button>
+              <div class="t"><b>{t('tunnels.autoStart')}</b><small>{t('tunnels.form.autoStartHint')}</small></div>
+              <button class="toggle" class:on={draft.autoStart} role="switch" aria-checked={draft.autoStart} aria-label={t('tunnels.autoStart')} onclick={() => (draft.autoStart = !draft.autoStart)}></button>
             </div>
           </div>
 
           {#if error}<div class="banner err"><Icon name="alert" /><span class="selectable">{error}</span></div>{/if}
 
           <div class="acts">
-            {#if !isNew}<button class="btn ghost danger" onclick={() => (deleting = store.tunnels.find((t) => t.id === draft.id) ?? null)}><Icon name="trash" size={14} />Delete</button>{/if}
+            {#if !isNew}<button class="btn ghost danger" onclick={() => (deleting = store.tunnels.find((t) => t.id === draft.id) ?? null)}><Icon name="trash" size={14} />{t('common.actions.delete')}</button>{/if}
             <span class="grow"></span>
-            {#if dirty || !isNew}<button class="btn" onclick={() => newTunnel(isNew ? draft.hostId : undefined)}>{isNew ? 'Clear' : 'Cancel'}</button>{/if}
-            <button class="btn" onclick={() => save(false)} disabled={saving || (!dirty && !isNew)}>Save</button>
+            {#if dirty || !isNew}<button class="btn" onclick={() => newTunnel(isNew ? draft.hostId : undefined)}>{isNew ? t('common.actions.clear') : t('common.actions.cancel')}</button>{/if}
+            <button class="btn" onclick={() => save(false)} disabled={saving || (!dirty && !isNew)}>{t('common.actions.save')}</button>
             {#if !draftRunning}
-              <button class="btn pri" onclick={() => save(true)} disabled={saving}>{#if saving}<span class="spinner"></span>{:else}<Icon name="check" size={14} />{/if}Save and start</button>
+              <button class="btn pri" onclick={() => save(true)} disabled={saving}>{#if saving}<span class="spinner"></span>{:else}<Icon name="check" size={14} />{/if}{t('tunnels.form.saveStart')}</button>
             {/if}
           </div>
         </div>
@@ -485,9 +496,11 @@
 {#if publicConfirm}
   {@const pc = publicConfirm}
   {@const h = store.hostById(pc.tunnel.hostId)}
+  {@const addr = hostPort(pc.tunnel.bindAddress, pc.tunnel.bindPort)}
+  {@const dest = hostPort(pc.tunnel.destHost, pc.tunnel.destPort)}
   <HostsConfirm
-    title="Reachable from other machines"
-    confirmLabel="Start anyway"
+    title={t('tunnels.public.title')}
+    confirmLabel={t('tunnels.public.confirm')}
     typeToConfirm={store.envOf(h) === 'production' ? pc.tunnel.name : null}
     onconfirm={async () => {
       const t = pc.tunnel;
@@ -497,18 +510,18 @@
     oncancel={() => (publicConfirm = null)}
   >
     <p>{pc.message}</p>
-    <p>
-      Anyone who can reach <span class="mono">{hostPort(pc.tunnel.bindAddress, pc.tunnel.bindPort)}</span>
-      {pc.tunnel.kind === 'remote' ? `on ${h?.label ?? 'the server'}` : 'on this computer'} can use the tunnel{pc.tunnel.kind === 'dynamic' ? ' as a proxy into your network' : ` to reach ${hostPort(pc.tunnel.destHost, pc.tunnel.destPort)}`}, without signing in.
-      Use 127.0.0.1 unless other machines really need it.
+    <p class="pubp">
+      {#if pc.tunnel.kind === 'remote'}<Trans k="tunnels.public.bodyRemote" p={{ addr, host: h?.label ?? t('tunnels.public.theServer'), dest }} />
+      {:else if pc.tunnel.kind === 'dynamic'}<Trans k="tunnels.public.bodyDynamic" p={{ addr }} />
+      {:else}<Trans k="tunnels.public.bodyLocal" p={{ addr, dest }} />{/if}
     </p>
   </HostsConfirm>
 {/if}
 
 {#if deleting}
-  {@const t = deleting}
-  <HostsConfirm title="Delete tunnel “{t.name}”?" confirmLabel="Delete tunnel" onconfirm={() => remove(t)} oncancel={() => (deleting = null)}>
-    <p>{store.tunnelStatus[t.id]?.status === 'running' ? 'It is running and will be stopped. ' : ''}The saved tunnel is removed; you can undo right after.</p>
+  {@const tun = deleting}
+  <HostsConfirm title={t('tunnels.delete.title', { name: tun.name })} confirmLabel={t('tunnels.delete.confirm')} onconfirm={() => remove(tun)} oncancel={() => (deleting = null)}>
+    <p>{store.tunnelStatus[tun.id]?.status === 'running' ? t('tunnels.delete.bodyRunning') : t('tunnels.delete.body')}</p>
   </HostsConfirm>
 {/if}
 
@@ -539,4 +552,5 @@
   .presets { gap: 5px; }
   .presets button { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 11.5px; }
   .presets .pp { font: 10.5px var(--mono); opacity: 0.7; }
+  .pubp :global(code) { font: inherit; font-family: var(--mono); }
 </style>

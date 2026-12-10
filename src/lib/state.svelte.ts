@@ -1,7 +1,8 @@
 // Global application state (Svelte 5 runes). Sections read from `store` and call `api`.
 
 import { tick } from 'svelte';
-import { api, errorMessage, notify, onEvent } from './api';
+import { api, errorKind, errorMessage, notify, onEvent } from './api';
+import { coreText, fmtDay, fmtList, fmtNumber, fmtRelative, fmtTime, setLanguage, t } from './i18n.svelte';
 import type * as T from './types';
 
 export type SectionId = 'hosts' | 'files' | 'transfers' | 'tunnels' | 'keys' | 'snippets' | 'stats' | 'agents' | 'settings' | 'sync';
@@ -144,30 +145,48 @@ export interface MenuItem {
   run?: () => void;
 }
 
-export const SECTIONS: { id: SectionId; label: string; icon: string }[] = [
-  { id: 'hosts', label: 'Hosts', icon: 'server' },
-  { id: 'files', label: 'Files', icon: 'folder' },
-  { id: 'transfers', label: 'Transfers', icon: 'swap' },
-  { id: 'tunnels', label: 'Tunnels', icon: 'tunnel' },
-  { id: 'keys', label: 'Keys', icon: 'key' },
-  { id: 'snippets', label: 'Snippets', icon: 'bolt' },
-  { id: 'stats', label: 'Server stats', icon: 'chart' },
-  { id: 'agents', label: 'AI agents', icon: 'spark' },
-  { id: 'sync', label: 'Sync & devices', icon: 'sync' },
-  { id: 'settings', label: 'Settings', icon: 'gear' },
+/** `label` is a getter: read in the current language each time, so the sidebar and the
+ *  palette follow a language change. */
+export const SECTIONS: { id: SectionId; readonly label: string; icon: string }[] = [
+  { id: 'hosts', get label() { return t('app.sections.hosts'); }, icon: 'server' },
+  { id: 'files', get label() { return t('app.sections.files'); }, icon: 'folder' },
+  { id: 'transfers', get label() { return t('app.sections.transfers'); }, icon: 'swap' },
+  { id: 'tunnels', get label() { return t('app.sections.tunnels'); }, icon: 'tunnel' },
+  { id: 'keys', get label() { return t('app.sections.keys'); }, icon: 'key' },
+  { id: 'snippets', get label() { return t('app.sections.snippets'); }, icon: 'bolt' },
+  { id: 'stats', get label() { return t('app.sections.stats'); }, icon: 'chart' },
+  { id: 'agents', get label() { return t('app.sections.agents'); }, icon: 'spark' },
+  { id: 'sync', get label() { return t('app.sections.sync'); }, icon: 'sync' },
+  { id: 'settings', get label() { return t('app.sections.settings'); }, icon: 'gear' },
 ];
 
-export const ACCENTS: { name: string; hex: string }[] = [
-  { name: 'Cardinal', hex: '#C41E3A' },
-  { name: 'Crimson', hex: '#DC143C' },
-  { name: 'Watermelon', hex: '#FF5A6E' },
-  { name: 'Imperial', hex: '#E63946' },
-  { name: 'Vermilion', hex: '#F04A2D' },
-  { name: 'Scarlet', hex: '#FF2A3A' },
-  { name: 'Neon', hex: '#FF2E63' },
-  { name: 'Signal', hex: '#FF1F1F' },
-  { name: 'Rose', hex: '#E11D48' },
-  { name: 'Coral', hex: '#FF6B6B' },
+// Titles saved with a tab (and in layouts) when nothing better is known; shown in the
+// current language by `tabTitle`.
+const LOCAL_TITLE = 'Local';
+const FILES_TITLE = 'Files';
+
+/** A tab's title as shown. A section tab is named by its section in the current language
+ *  (its saved title is from when it opened); so are the default local and file titles.
+ *  Other titles (host names, file names, shells) are shown as saved. */
+export function tabTitle(tab: Tab): string {
+  if (tab.kind === 'section') return SECTIONS.find((s) => s.id === tab.section)?.label ?? tab.title;
+  if (tab.kind === 'local' && tab.title === LOCAL_TITLE) return t('app.tabs.local');
+  if (tab.kind === 'sftp' && tab.title === FILES_TITLE && store.hostById(tab.hostId)?.label !== FILES_TITLE) return t('app.tabs.files');
+  return tab.title;
+}
+
+/** `name` is a getter, in the current language. */
+export const ACCENTS: { readonly name: string; hex: string }[] = [
+  { get name() { return t('app.accents.cardinal'); }, hex: '#C41E3A' },
+  { get name() { return t('app.accents.crimson'); }, hex: '#DC143C' },
+  { get name() { return t('app.accents.watermelon'); }, hex: '#FF5A6E' },
+  { get name() { return t('app.accents.imperial'); }, hex: '#E63946' },
+  { get name() { return t('app.accents.vermilion'); }, hex: '#F04A2D' },
+  { get name() { return t('app.accents.scarlet'); }, hex: '#FF2A3A' },
+  { get name() { return t('app.accents.neon'); }, hex: '#FF2E63' },
+  { get name() { return t('app.accents.signal'); }, hex: '#FF1F1F' },
+  { get name() { return t('app.accents.rose'); }, hex: '#E11D48' },
+  { get name() { return t('app.accents.coral'); }, hex: '#FF6B6B' },
 ];
 
 let tabSeq = 0;
@@ -319,7 +338,7 @@ class Store {
   scheduleReload(): void {
     if (this.reloadTimer) clearTimeout(this.reloadTimer);
     this.reloadTimer = setTimeout(() => {
-      if (this.unlocked) this.loadAll().catch((e) => this.error('Could not refresh', e));
+      if (this.unlocked) this.loadAll().catch((e) => this.error(t('app.toasts.refreshFailed'), e));
     }, 120);
   }
 
@@ -336,8 +355,8 @@ class Store {
     // keeps saying it until the key is replaced).
     if (this.app?.recoveryLegacy && !legacyRecoveryNudged && !this.setupRunning) {
       legacyRecoveryNudged = true;
-      this.toast('info', 'Make a new recovery key', 'Your recovery key was made by an older version. Make a new one to finish securing your vault.', {
-        label: 'Open Security',
+      this.toast('info', t('app.toasts.newRecoveryKey'), t('app.toasts.newRecoveryKeyBody'), {
+        label: t('app.toasts.openSecurity'),
         run: () => this.openSection('settings', { path: 'security' }),
       });
     }
@@ -348,6 +367,7 @@ class Store {
   applyTheme(): void {
     const s = this.settings;
     if (!s) return;
+    setLanguage(s.language);
     const root = document.documentElement;
     // Hex only: settings can come from another device, and var(--accent) is used all over
     // the styles (a url() there would load from anywhere).
@@ -384,7 +404,7 @@ class Store {
       this.settings = await api.settingsSet(next);
       this.applyTheme();
     } catch (e) {
-      this.error('Settings not saved', e);
+      this.error(t('app.toasts.settingsNotSaved'), e);
     }
   }
 
@@ -417,33 +437,33 @@ class Store {
         }
         if (e.state === 'failed' && e.message && !/cancelled/i.test(e.message)) {
           const h = this.hostById(e.hostId);
-          this.toast('error', `Could not connect to ${h?.label ?? 'the host'}`, e.message);
+          this.toast('error', h ? t('app.toasts.connectFailed', { host: h.label }) : t('app.toasts.connectFailedUnknown'), e.message);
         }
         if ((e.state === 'reconnecting' || e.state === 'disconnected') && this.settings?.notifications.disconnect && !document.hasFocus()) {
           const h = this.hostById(e.hostId);
-          notify('Connection lost', `${h?.label ?? 'A host'} disconnected`).catch(() => {});
+          notify(t('app.notify.connectionLost'), h ? t('app.notify.hostDisconnected', { host: h.label }) : t('app.notify.someHostDisconnected')).catch(() => {});
         }
         break;
       }
       // Secure prompts are answered in their own window; asked again (a wrong password),
       // the same id comes back, so these replace by id instead of adding.
       case 'hostKeyPrompt':
-        this.pendingSecure({ promptId: e.promptId, kind: 'hostKey', title: e.kind === 'changed' ? `The host key of ${e.host} changed` : `Check the host key of ${e.host}`, hostId: e.hostId, target: `${e.host}:${e.port}` });
+        this.pendingSecure({ promptId: e.promptId, kind: 'hostKey', title: e.host, titleKey: { key: e.kind === 'changed' ? 'app.hostKey.changed' : 'app.hostKey.check', args: { host: e.host } }, hostId: e.hostId, target: `${e.host}:${e.port}` });
         break;
       case 'choicePrompt': {
         const { type: _t, ...p } = e;
-        if (p.secure) this.pendingSecure({ promptId: p.promptId, kind: 'choice', title: p.title });
+        if (p.secure) this.pendingSecure({ promptId: p.promptId, kind: 'choice', title: p.title, tr: p.tr?.title });
         else this.choicePrompts = [...this.choicePrompts, p];
         break;
       }
       case 'authPrompt': {
         const { type: _t, ...p } = e;
         this.authPending = [...this.authPending.filter((x) => x.promptId !== p.promptId), p];
-        this.pendingSecure({ promptId: p.promptId, kind: 'auth', title: p.title, target: p.host });
+        this.pendingSecure({ promptId: p.promptId, kind: 'auth', title: p.title, tr: p.tr?.title, target: p.host });
         break;
       }
       case 'securePrompt':
-        this.pendingSecure({ promptId: e.promptId, kind: e.kind, title: e.title });
+        this.pendingSecure({ promptId: e.promptId, kind: e.kind, title: e.title, tr: e.tr?.title });
         break;
       case 'promptClosed':
         this.choicePrompts = this.choicePrompts.filter((p) => p.promptId !== e.promptId);
@@ -458,10 +478,10 @@ class Store {
         else this.transfers = [...this.transfers, info];
         if (prev && prev.state !== info.state) {
           if (info.state === 'done' && this.settings?.notifications.transferDone) {
-            this.toast('success', `${info.direction === 'upload' ? 'Uploaded' : info.direction === 'download' ? 'Downloaded' : 'Copied'} ${info.name}`, info.checksumOk ? 'Checksum verified' : undefined);
-            if (!document.hasFocus()) notify('Transfer finished', info.name).catch(() => {});
+            this.toast('success', t(info.direction === 'upload' ? 'app.toasts.uploaded' : info.direction === 'download' ? 'app.toasts.downloaded' : 'app.toasts.copied', { name: info.name }), info.checksumOk ? t('app.toasts.checksumOk') : undefined);
+            if (!document.hasFocus()) notify(t('app.notify.transferFinished'), info.name).catch(() => {});
           }
-          if (info.state === 'failed') this.toast('error', `Transfer failed: ${info.name}`, info.error ?? undefined);
+          if (info.state === 'failed') this.toast('error', t('app.toasts.transferFailed', { name: info.name }), info.error ?? undefined);
         }
         break;
       }
@@ -488,8 +508,8 @@ class Store {
         for (const a of e.sessions) {
           const was = before.get(a.sessionId);
           if (was && was !== a.state) {
-            if (a.state === 'waiting' && n?.agentInput) notify(`${a.displayName} needs you`, a.cwd ?? '').catch(() => {});
-            if (a.state === 'finished' && n?.agentDone) notify(`${a.displayName} finished`, a.cwd ?? '').catch(() => {});
+            if (a.state === 'waiting' && n?.agentInput) notify(t('app.notify.agentNeedsYou', { agent: a.displayName }), a.cwd ?? '').catch(() => {});
+            if (a.state === 'finished' && n?.agentDone) notify(t('app.notify.agentFinished', { agent: a.displayName }), a.cwd ?? '').catch(() => {});
           }
         }
         break;
@@ -500,13 +520,17 @@ class Store {
       case 'libraryChanged':
         this.scheduleReload();
         break;
-      case 'notify':
+      case 'notify': {
+        // in the language of this moment: a toast is short-lived
+        const title = coreText(e.title, e.tr?.title);
+        const body = coreText(e.body, e.tr?.body);
         // An error about the prompt window must reach the lock screen now, not after an
         // unlock it may be blocking. (Other toasts wait while locked: they can name hosts.)
-        if (e.kind === 'error' && !this.unlocked) this.toastNow('error', e.title, e.body);
-        else this.toast((['success', 'warning', 'error'].includes(e.kind) ? e.kind : 'info') as Toast['kind'], e.title, e.body);
-        if (!document.hasFocus()) notify(e.title, e.body).catch(() => {});
+        if (e.kind === 'error' && !this.unlocked) this.toastNow('error', title, body);
+        else this.toast((['success', 'warning', 'error'].includes(e.kind) ? e.kind : 'info') as Toast['kind'], title, body);
+        if (!document.hasFocus()) notify(title, body).catch(() => {});
         break;
+      }
     }
   }
 
@@ -580,9 +604,9 @@ class Store {
   }
 
   error(title: string, e: unknown): void {
-    const msg = errorMessage(e);
-    if (/^cancelled$/i.test(msg)) return;
-    this.toast('error', title, msg);
+    // by kind: the message is translated (a bare "cancelled" string is the core's word too)
+    if (errorKind(e) === 'cancelled' || /^cancelled$/i.test(String((e as { message?: unknown })?.message ?? e))) return;
+    this.toast('error', title, errorMessage(e));
   }
 
   dismissToast(id: number): void {
@@ -597,7 +621,7 @@ class Store {
     });
   }
 
-  async confirm(title: string, message: string, confirm = 'Continue', danger = false): Promise<boolean> {
+  async confirm(title: string, message: string, confirm = t('common.actions.continue'), danger = false): Promise<boolean> {
     return (await this.ask({ title, message, confirm, danger })) !== null;
   }
 
@@ -717,35 +741,35 @@ class Store {
    *  asking. */
   async saveWorkspace(name: string): Promise<void> {
     if (!this.tabs.length) {
-      this.toast('info', 'Nothing to save yet', 'Open the tabs you want in the workspace first.');
+      this.toast('info', t('app.workspaces.nothingToSave'), t('app.workspaces.nothingToSaveBody'));
       return;
     }
     try {
       const same = (await api.workspacesList()).find((w) => w.name.trim().toLowerCase() === name.trim().toLowerCase());
-      if (same && !(await this.confirm(`Replace “${same.name}”?`, `A workspace with this name exists. It will hold the ${this.tabs.length} tabs open now.`, 'Replace'))) return;
+      if (same && !(await this.confirm(t('app.workspaces.replaceTitle', { name: same.name }), t('app.workspaces.replaceExisting', { count: this.tabs.length }), t('common.actions.replace')))) return;
       await api.workspaceSave({ id: same?.id ?? '', name, layout: this.currentLayout(), updatedAt: 0 });
-      this.toast('success', `Workspace “${name}” ${same ? 'updated' : 'saved'}`, `${this.tabs.length} tabs · open it from the + menu or the command palette`);
+      this.toast('success', t(same ? 'app.workspaces.updated' : 'app.workspaces.saved', { name }), t('app.workspaces.savedBody', { count: this.tabs.length }));
     } catch (e) {
-      this.error('Could not save the workspace', e);
+      this.error(t('app.workspaces.saveFailed'), e);
     }
   }
 
   /** Asks for a name, then saves the open tabs under it. */
   async saveWorkspaceAs(): Promise<void> {
     if (!this.tabs.length) return this.saveWorkspace('');
-    const name = (await this.ask({ title: 'Save the open tabs as a workspace', message: `${this.tabs.length} tabs. Terminals reconnect when you open the workspace again.`, input: 'My workspace', confirm: 'Save' }))?.trim();
+    const name = (await this.ask({ title: t('app.workspaces.saveAsTitle'), message: t('app.workspaces.saveAsMessage', { count: this.tabs.length }), input: t('app.workspaces.defaultName'), confirm: t('common.actions.save') }))?.trim();
     if (name) await this.saveWorkspace(name);
   }
 
   /** Puts the open tabs in a saved workspace, after asking. */
   async replaceWorkspace(w: T.Workspace): Promise<void> {
     if (!this.tabs.length) return this.saveWorkspace(w.name);
-    if (!(await this.confirm(`Replace “${w.name}”?`, `It will hold the ${this.tabs.length} tabs open now.`, 'Replace'))) return;
+    if (!(await this.confirm(t('app.workspaces.replaceTitle', { name: w.name }), t('app.workspaces.replaceOpen', { count: this.tabs.length }), t('common.actions.replace')))) return;
     try {
       await api.workspaceSave({ ...w, layout: this.currentLayout() });
-      this.toast('success', `Workspace “${w.name}” updated`, `${this.tabs.length} tabs`);
+      this.toast('success', t('app.workspaces.updated', { name: w.name }), t('common.count.tabs', { count: this.tabs.length }));
     } catch (e) {
-      this.error('Could not update the workspace', e);
+      this.error(t('app.workspaces.updateFailed'), e);
     }
   }
 
@@ -754,32 +778,32 @@ class Store {
     const layout = (w.layout ?? {}) as { tabs?: Omit<Tab, 'id'>[]; active?: number };
     const tabs = Array.isArray(layout.tabs) ? layout.tabs : [];
     if (!tabs.length) {
-      this.toast('info', `“${w.name}” is empty`);
+      this.toast('info', t('app.workspaces.empty', { name: w.name }));
       return;
     }
     this.openLayout(tabs, typeof layout.active === 'number' ? layout.active : 0);
   }
 
   async renameWorkspace(w: T.Workspace): Promise<void> {
-    const name = (await this.ask({ title: 'Rename the workspace', input: w.name, confirm: 'Rename' }))?.trim();
+    const name = (await this.ask({ title: t('app.workspaces.renameTitle'), input: w.name, confirm: t('common.actions.rename') }))?.trim();
     if (!name || name === w.name) return;
     try {
       await api.workspaceSave({ ...w, name });
     } catch (e) {
-      this.error('Could not rename the workspace', e);
+      this.error(t('app.workspaces.renameFailed'), e);
     }
   }
 
   async deleteWorkspace(w: T.Workspace): Promise<void> {
     try {
       await api.workspaceDelete(w.id);
-      this.toast('info', `Workspace “${w.name}” deleted`, undefined, {
-        label: 'Undo',
+      this.toast('info', t('app.workspaces.deleted', { name: w.name }), undefined, {
+        label: t('common.actions.undo'),
         // a new id: the old one is remembered as deleted for sync
-        run: () => api.workspaceSave({ ...w, id: '' }).catch((e) => this.error('Could not restore the workspace', e)),
+        run: () => api.workspaceSave({ ...w, id: '' }).catch((e) => this.error(t('app.workspaces.restoreFailed'), e)),
       });
     } catch (e) {
-      this.error('Could not delete the workspace', e);
+      this.error(t('app.workspaces.deleteFailed'), e);
     }
   }
 
@@ -800,22 +824,21 @@ class Store {
     const tabs = this.tabs.filter((t) => ids.includes(t.id));
     const dirty = tabs.filter((t) => this.isDirty(t));
     if (dirty.length) {
-      const names = dirty.map((t) => t.title.slice(2)).join(', ');
+      const names = fmtList(dirty.map((d) => d.title.slice(2)));
       const ok = await this.confirm(
-        dirty.length === 1 ? 'Close without saving?' : `Close ${dirty.length} files without saving?`,
-        `${names} ${dirty.length === 1 ? 'has' : 'have'} unsaved changes.`,
-        'Close anyway',
+        t('app.close.unsavedTitle', { count: dirty.length }),
+        t('app.close.unsavedMessage', { count: dirty.length, names }),
+        t('app.close.anyway'),
         true,
       );
       if (!ok) return false;
     }
     const running = this.runningIn(tabs);
     if (running.length) {
-      const one = running.length === 1;
       const ok = await this.confirm(
-        one ? 'Close while it is still running?' : `Close ${running.length} running programs?`,
-        `${running.slice(0, 4).join('\n')}${running.length > 4 ? `\n…and ${running.length - 4} more` : ''}\n\nClosing ends ${one ? 'it' : 'them'}.`,
-        'Close anyway',
+        t('app.close.runningTitle', { count: running.length }),
+        `${running.slice(0, 4).join('\n')}${running.length > 4 ? `\n${t('app.close.more', { count: running.length - 4 })}` : ''}\n\n${t('app.close.endsRunning', { count: running.length })}`,
+        t('app.close.anyway'),
         true,
       );
       if (!ok) return false;
@@ -828,13 +851,17 @@ class Store {
    *  agents, one line each ("npm run build · in prod-api-01"). */
   runningIn(tabs: Tab[]): string[] {
     const ids = new Set(tabs.map((t) => t.id));
-    const title = (id: string) => this.tabs.find((t) => t.id === id)?.title ?? 'a terminal';
+    const title = (id: string) => {
+      const tab = this.tabs.find((x) => x.id === id);
+      return tab ? tabTitle(tab) : t('app.running.aTerminal');
+    };
     const out = Object.values(this.busy)
       .filter((b) => ids.has(b.tabId))
-      .map((b) => `${b.what.length > 60 ? b.what.slice(0, 59) + '…' : b.what} · in ${title(b.tabId)}`);
-    for (const t of tabs) {
-      const a = t.sessionId ? this.agents.find((x) => x.sessionId === t.sessionId && x.state === 'working') : undefined;
-      if (a && !Object.values(this.busy).some((b) => b.tabId === t.id)) out.push(`${a.displayName} is working · in ${t.title}`);
+      // the command stays out of t(): it is shown exactly as typed
+      .map((b) => `${b.what.length > 60 ? b.what.slice(0, 59) + '…' : b.what} · ${t('app.running.inTab', { tab: title(b.tabId) })}`);
+    for (const tab of tabs) {
+      const a = tab.sessionId ? this.agents.find((x) => x.sessionId === tab.sessionId && x.state === 'working') : undefined;
+      if (a && !Object.values(this.busy).some((b) => b.tabId === tab.id)) out.push(t('app.running.agentWorking', { agent: a.displayName, tab: tabTitle(tab) }));
     }
     return out;
   }
@@ -894,12 +921,12 @@ class Store {
   }
 
   openLocal(opts: { cwd?: string | null; command?: string | null; shell?: string | null; title?: string } = {}): void {
-    this.addTab({ kind: 'local', title: opts.title ?? 'Local', path: opts.cwd ?? null, command: opts.command ?? null, shell: opts.shell ?? null });
+    this.addTab({ kind: 'local', title: opts.title ?? LOCAL_TITLE, path: opts.cwd ?? null, command: opts.command ?? null, shell: opts.shell ?? null });
   }
 
   openSftp(hostId: string, path: string | null = null): void {
     const h = this.hostById(hostId);
-    this.addTab({ kind: 'sftp', hostId, title: `${h?.label ?? 'Files'}`, path });
+    this.addTab({ kind: 'sftp', hostId, title: `${h?.label ?? FILES_TITLE}`, path });
   }
 
   openEditor(hostId: string, path: string): void {
@@ -911,25 +938,25 @@ class Store {
     this.addTab({ kind: 'editor', hostId, path, title: path.split('/').pop() || path });
   }
 
-  openGrid(members: string[], title = 'Broadcast'): void {
+  openGrid(members: string[], title = t('app.tabs.broadcast')): void {
     this.addTab({ kind: 'grid', members, title });
   }
 
   /** Full SFTP tab for the active tab's server, in the shell's current folder (or the edited file's folder). */
   openSftpHere(): void {
-    const t = this.activeTab;
-    if (!t || t.kind === 'sftp') return;
-    if (t.hostId && t.kind === 'terminal') return this.openSftp(t.hostId, t.cwd ?? null);
-    if (t.hostId && t.kind === 'editor') return this.openSftp(t.hostId, t.path ? t.path.replace(/\/[^/]*$/, '') || '/' : null);
-    if (t.kind === 'local') return this.openSection('files');
-    this.toast('info', 'Open a server terminal first', 'This shortcut opens the files of the server you are in.');
+    const tab = this.activeTab;
+    if (!tab || tab.kind === 'sftp') return;
+    if (tab.hostId && tab.kind === 'terminal') return this.openSftp(tab.hostId, tab.cwd ?? null);
+    if (tab.hostId && tab.kind === 'editor') return this.openSftp(tab.hostId, tab.path ? tab.path.replace(/\/[^/]*$/, '') || '/' : null);
+    if (tab.kind === 'local') return this.openSection('files');
+    this.toast('info', t('app.toasts.openServerFirst'), t('app.toasts.sftpHereHint'));
   }
 
   /** Broadcast grid with every host in the same folder as the active tab's host. */
   broadcastHere(): void {
     const h = this.hostById(this.activeTab?.hostId);
     if (!h) {
-      this.toast('info', 'Open a server terminal first', 'This shortcut opens every host in its folder. You can also right-click a folder in the sidebar and pick "Connect to all".');
+      this.toast('info', t('app.toasts.openServerFirst'), t('app.toasts.broadcastHereHint'));
       return;
     }
     const folders = this.library.folders;
@@ -938,10 +965,10 @@ class Store {
       .filter((x) => !x.archived && (folder ? x.folderId === folder.id : !x.folderId || !folders.some((f) => f.id === x.folderId)))
       .sort((a, b) => a.label.localeCompare(b.label));
     if (peers.length < 2) {
-      this.toast('info', `${h.label} is alone ${folder ? `in ${folder.name}` : 'outside folders'}`, 'Broadcast needs at least two hosts in the same folder.');
+      this.toast('info', folder ? t('app.toasts.aloneInFolder', { host: h.label, folder: folder.name }) : t('app.toasts.aloneOutside', { host: h.label }), t('app.toasts.broadcastNeedsTwo'));
       return;
     }
-    this.openGrid(peers.map((x) => x.id), folder?.name ?? 'Hosts');
+    this.openGrid(peers.map((x) => x.id), folder?.name ?? t('app.sections.hosts'));
   }
 
   /** An open host editor is never replaced: its draft would be lost. */
@@ -1026,38 +1053,39 @@ export function fmtBytes(n: number | null | undefined, digits = 1): string {
     v /= 1024;
     i++;
   }
-  return `${i === 0 ? v : v.toFixed(v >= 100 ? 0 : digits)} ${u[i]}`;
+  const num = i === 0 ? fmtNumber(v) : fmtNumber(v, { maximumFractionDigits: v >= 100 ? 0 : digits, minimumFractionDigits: v >= 100 ? 0 : digits });
+  return `${num} ${t(`common.size.${u[i]}`)}`;
 }
 
 export function fmtRate(bps: number | null | undefined): string {
   if (bps == null) return '—';
-  return `${fmtBytes(bps)}/s`;
+  return t('common.size.perSecond', { size: fmtBytes(bps) });
 }
 
 export function fmtDuration(secs: number | null | undefined): string {
   if (secs == null || !Number.isFinite(secs)) return '—';
   const s = Math.max(0, Math.round(secs));
-  if (s < 60) return `${s} s`;
-  if (s < 3600) return `${Math.floor(s / 60)} m ${s % 60} s`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} m`;
-  return `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h`;
+  if (s < 60) return t('common.duration.s', { s });
+  if (s < 3600) return t('common.duration.ms', { m: Math.floor(s / 60), s: s % 60 });
+  if (s < 86400) return t('common.duration.hm', { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) });
+  return t('common.duration.dh', { d: Math.floor(s / 86400), h: Math.floor((s % 86400) / 3600) });
 }
 
 export function fmtAgo(ms: number | null | undefined): string {
-  if (!ms) return 'never';
+  if (!ms) return t('common.time.never');
   const d = (Date.now() - ms) / 1000;
-  if (d < 45) return 'just now';
-  if (d < 3600) return `${Math.round(d / 60)} min ago`;
-  if (d < 86400) return `${Math.round(d / 3600)} h ago`;
-  if (d < 86400 * 30) return `${Math.round(d / 86400)} days ago`;
-  return new Date(ms).toLocaleDateString();
+  if (d < 45) return t('common.time.justNow');
+  if (d < 3600) return fmtRelative(-Math.max(1, Math.round(d / 60)), 'minute');
+  if (d < 86400) return fmtRelative(-Math.round(d / 3600), 'hour');
+  if (d < 86400 * 30) return fmtRelative(-Math.round(d / 86400), 'day');
+  return fmtDay(ms);
 }
 
 export function fmtDate(secs: number): string {
   if (!secs) return '—';
   const d = new Date(secs * 1000);
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
-  return d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+  if (d.toDateString() === now.toDateString()) return fmtTime(d.getTime());
+  if (d.getFullYear() === now.getFullYear()) return fmtDay(d.getTime(), { month: 'short', day: 'numeric' });
+  return fmtDay(d.getTime());
 }

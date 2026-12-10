@@ -1,0 +1,159 @@
+{
+  "server": "Server",
+  "theServer": "the server",
+  "noFile": "This tab has no file to open.",
+  "opening": "Opening {name}…",
+  "openFailed": "Could not open {name}",
+  "saveWithSudo": "Save with sudo",
+  "deferred": {
+    "restored": "Restored from your last session · {host}:{path}",
+    "server": "server"
+  },
+  "bar": {
+    "unsaved": "Unsaved",
+    "unsavedTitle": "Unsaved changes",
+    "sudoEditing": "editing with sudo",
+    "sudoTitle": "Save through sudo, for files your user cannot write",
+    "reload": "Reload",
+    "reloadTitle": "Reload from the server",
+    "lossySaveTitle": "This file isn't valid UTF-8, so it can't be saved from here"
+  },
+  "banner": {
+    "offline": "Not saved: the connection to {host} dropped. Your edits are kept in this tab and are saved when it reconnects.",
+    "denied": "Permission denied. You can save through sudo if your account is allowed to use it.",
+    "lossy": "This file isn't valid UTF-8 text, so it's open read-only: saving it from here would change its bytes. Characters that couldn't be read show as �.",
+    "truncated": "Only the first {shown} of this {size} file are shown, read-only, so saving cannot cut it short.",
+    "loadWhole": "Load the whole file"
+  },
+  "reload": {
+    "title": "Reload from the server?",
+    "message": "Your unsaved changes to {name} will be lost.",
+    "confirm": "Discard and reload"
+  },
+  "loadWhole": {
+    "title": "Load the whole file?",
+    "message": "Your unsaved changes will be lost.",
+    "confirm": "Discard and load"
+  },
+  "saveOff": {
+    "title": "Saving is off for this file",
+    "truncated": "Only part of it is loaded, so saving would cut it short.",
+    "lossy": "It isn't valid UTF-8 text, so saving it from here would change its bytes."
+  },
+  "saved": {
+    "title": "Saved {name}",
+    "sudo": "Written with sudo"
+  },
+  "saveFailed": "Could not save",
+  "conflict": {
+    "binaryTitle": "The file on the server is now binary",
+    "binaryBody": "Save yours to replace it, or reload.",
+    "readFailed": "The file changed on the server, but it could not be read",
+    "changedTitle": "The file changed on the server",
+    "tooLarge": "Its copy there is {size}, too large to compare with yours, so changes can't be merged.",
+    "useServer": "Use the server version",
+    "backToEditing": "Back to editing",
+    "replaceWithMine": "Replace it with mine"
+  },
+  "takeServer": {
+    "title": "Discard your changes?",
+    "message": "Your edits are replaced by the server version, and this can't be undone.",
+    "confirm": "Use server version"
+  },
+  "merge": {
+    "title": "Changes can't be taken from the server's copy",
+    "lossy": "It isn't valid UTF-8 text any more. Keep yours, or take the whole server version.",
+    "tooLarge": "It is too large to compare. Keep yours, or take the whole server version."
+  },
+  "download": {
+    "button": "Download…",
+    "pickTitle": "Download to",
+    "started": "Downloading {name}",
+    "to": "To {path}",
+    "transfers": "Transfers",
+    "failed": "The download could not start"
+  },
+  "openLocal": {
+    "button": "Open with local app",
+    "title": "Documents, images, audio and video only",
+    "refusedTitle": "Not opened: {name}",
+    "refusedMessage": "{reason} Download it instead?",
+    "opened": "Opened {name}",
+    "openedBody": "Changes are uploaded when you save the file in the other app.",
+    "failed": "Could not open the file"
+  },
+  "binary": {
+    "title": "This file looks binary",
+    "detailExt": "A .{ext} file, {size} on {host}. The built-in editor only opens text.",
+    "detailNoExt": "No extension, {size} on {host}. The built-in editor only opens text."
+  },
+  "status": {
+    "position": "Ln {line}, Col {col}",
+    "lines": { "one": "{count} line", "other": "{count} lines" },
+    "readOnly": "Read-only",
+    "eolMixed": "{eol} · mixed",
+    "eolTitle": "Line endings, kept as the file has them",
+    "eolMixedTitle": "This file mixes line endings; they are kept as they are",
+    "utf8Bom": "UTF-8 with BOM",
+    "notUtf8": "Not UTF-8",
+    "notUtf8Title": "Some bytes are not valid UTF-8",
+    "find": "Find"
+  },
+  "lang": {
+    "plain": "Plain text",
+    "env": "Environment"
+  },
+  "cm": {
+    "find": "Find",
+    "replace": "Replace",
+    "next": "next",
+    "previous": "previous",
+    "all": "all",
+    "matchCase": "match case",
+    "regexp": "regexp",
+    "byWord": "by word",
+    "replaceOne": "replace",
+    "replaceAll": "replace all",
+    "close": "close",
+    "currentMatch": "current match",
+    "onLine": "on line",
+    "replacedMatches": "replaced $ matches",
+    "replacedMatchOnLine": "replaced match on line $",
+    "goToLine": "Go to line",
+    "go": "go",
+    "foldedLines": "Folded lines",
+    "unfoldedLines": "Unfolded lines",
+    "to": "to",
+    "foldedCode": "folded code",
+    "unfold": "unfold",
+    "foldLine": "Fold line",
+    "unfoldLine": "Unfold line",
+    "controlCharacter": "Control character",
+    "selectionDeleted": "Selection deleted",
+    "completions": "Completions"
+  },
+  "diff": {
+    "banner": "This file changed on the server while you were editing it. Pick a side for each change, then save.",
+    "bannerAt": "This file changed on the server while you were editing it (at {time}). Pick a side for each change, then save.",
+    "changes": { "one": "{count} change", "other": "{count} changes" },
+    "changesMixed": { "one": "{count} change · {server} from the server", "other": "{count} changes · {server} from the server" },
+    "same": "Same content",
+    "serverSide": "On the server",
+    "serverSideAt": "On the server · changed {time}",
+    "mineSide": "Your version · unsaved",
+    "useAll": "Use all",
+    "identical": "The text is identical; only the file's modification time changed. Saving yours is safe.",
+    "unchanged": { "one": "{count} unchanged line", "other": "{count} unchanged lines" },
+    "useServer": "Use server",
+    "keepMine": "Keep mine",
+    "onlyServer": "Only on the server",
+    "onlyMine": "Only in yours",
+    "takeServer": "Take server version",
+    "editMerge": "Edit the merge",
+    "keepEditing": "Keep editing",
+    "saveMerged": "Save merged",
+    "saveMergedSudo": "Save merged with sudo",
+    "saveMine": "Save mine",
+    "saveMineSudo": "Save mine with sudo"
+  }
+}

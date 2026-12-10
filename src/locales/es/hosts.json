@@ -1,0 +1,533 @@
+{
+  "query": {
+    "hint": "Nombre, dirección o notas · tag:web user:root env:prod folder:eu port:2222 is:fav is:prod · usa comillas para valores con espacios, -tag:x excluye"
+  },
+  "ssh": {
+    "dashAddress": "La dirección empieza con '-', que ssh leería como una opción.",
+    "dashUser": "El nombre de usuario empieza con '-', que ssh leería como una opción.",
+    "edgeSpace": "El nombre de usuario empieza o termina con un espacio.",
+    "spaceDash": "El nombre de usuario tiene '-' justo después de un espacio, que ssh leería como una opción.",
+    "containsAddress": "La dirección contiene {char}.",
+    "containsUser": "El nombre de usuario contiene {char}.",
+    "endsBackslash": "El nombre de usuario termina con “\\”.",
+    "unsafeHost": "{host}: {reason}",
+    "aHost": "Un host"
+  },
+  "auth": {
+    "missingIdentity": "identidad faltante",
+    "missingKey": "clave faltante",
+    "agent": "agente",
+    "password": "contraseña",
+    "keyboardInteractive": "keyboard-interactive",
+    "none": "ninguna"
+  },
+  "snippet": {
+    "unclosed": "A un marcador de posición le falta el cierre }}",
+    "noValue": "Falta el valor de {placeholder}"
+  },
+  "keyAlgo": {
+    "ed25519": "Recomendada: pequeña, rápida y ampliamente compatible",
+    "ecdsaP256": "Para servidores o políticas que exigen curvas NIST",
+    "ecdsaP384": "Curva NIST con una clave más grande",
+    "rsa3072": "Para servidores antiguos sin Ed25519",
+    "rsa4096": "Más lenta; solo cuando se exige RSA"
+  },
+  "keyWarning": {
+    "weak": "débil · rotar",
+    "weakTitle": "RSA de menos de 3072 bits o DSA. Rótala a una clave nueva.",
+    "noPassphrase": "sin contraseña",
+    "noPassphraseTitle": "Cualquiera que pueda desbloquear la bóveda, o leer el archivo exportado, puede usar esta clave.",
+    "sha1Only": "solo SHA-1",
+    "sha1OnlyTitle": "Solo funciona con firmas ssh-rsa heredadas."
+  },
+  "copy": {
+    "sshCopied": "Comando SSH copiado",
+    "addressCopied": "Dirección copiada",
+    "addressWithPort": "{address} · puerto {port}",
+    "failed": "No se pudo copiar"
+  },
+  "menu": {
+    "newSession": "Nueva sesión",
+    "connectWithFiles": "Conectar con archivos al lado",
+    "openSftp": "Abrir SFTP",
+    "serverStats": "Estadísticas del servidor",
+    "newTunnel": "Nuevo túnel por este host…",
+    "edit": "Editar…",
+    "copySsh": "Copiar comando SSH",
+    "copyAddress": "Copiar dirección",
+    "addFavorite": "Agregar a favoritos",
+    "removeFavorite": "Quitar de favoritos",
+    "archive": "Archivar",
+    "unarchive": "Desarchivar",
+    "delete": "Eliminar…",
+    "duplicated": "Duplicado como {name}",
+    "duplicateFailed": "No se pudo duplicar el host",
+    "disconnectFailed": "No se pudo desconectar {name}"
+  },
+  "bulk": {
+    "notSaved": "No se guardaron los hosts",
+    "notUndone": "No se pudo deshacer",
+    "favAdded": {
+      "one": "{name} se agregó a favoritos",
+      "other": "{count} hosts agregados a favoritos"
+    },
+    "favRemoved": {
+      "one": "{name} se quitó de favoritos",
+      "other": "{count} hosts quitados de favoritos"
+    },
+    "archived": {
+      "one": "{name} se archivó",
+      "other": "{count} hosts archivados"
+    },
+    "unarchived": {
+      "one": "{name} se desarchivó",
+      "other": "{count} hosts desarchivados"
+    },
+    "moved": {
+      "one": "{name} se movió a {folder}",
+      "other": "{count} hosts movidos a {folder}"
+    },
+    "movedNoFolder": {
+      "one": "{name} se sacó de su carpeta",
+      "other": "{count} hosts sacados de sus carpetas"
+    },
+    "theNewFolder": "la carpeta nueva",
+    "notMoved": "No se movieron los hosts",
+    "moveTo": {
+      "one": "Mover {name} a",
+      "other": "Mover {count} hosts a"
+    },
+    "noFolder": "Sin carpeta",
+    "newFolder": "Nueva carpeta…",
+    "envFollowFolder": {
+      "one": "{count} host usa el entorno de su carpeta",
+      "other": "{count} hosts usan el entorno de su carpeta"
+    },
+    "envSet": {
+      "one": "{count} host pasó a {env}",
+      "other": "{count} hosts pasaron a {env}"
+    },
+    "environment": "Entorno",
+    "envNone": "Ninguno (usar el de la carpeta)",
+    "addTagTitle": {
+      "one": "Agregar una etiqueta a {name}",
+      "other": "Agregar una etiqueta a {count} hosts"
+    },
+    "tagsInUse": "Etiquetas en uso: {tags}",
+    "addTagConfirm": "Agregar etiqueta",
+    "tagged": {
+      "one": "Se agregó “{tag}” a {count} host",
+      "other": "Se agregó “{tag}” a {count} hosts"
+    },
+    "addTag": "Agregar etiqueta…",
+    "removeTag": "Quitar etiqueta",
+    "untagged": {
+      "one": "Se quitó “{tag}” de {count} host",
+      "other": "Se quitó “{tag}” de {count} hosts"
+    },
+    "signInAs": {
+      "one": "{count} host ahora inicia sesión como {name}",
+      "other": "{count} hosts ahora inician sesión como {name}"
+    },
+    "ownUserKey": {
+      "one": "{count} host usa su propio usuario y clave",
+      "other": "{count} hosts usan su propio usuario y clave"
+    },
+    "signInWith": "Iniciar sesión con",
+    "noIdentities": "Aún no hay identidades",
+    "noIdentity": "Sin identidad (usuario y clave propios)",
+    "manageIdentities": "Administrar identidades…",
+    "connectTo": "Conectar a {count}",
+    "moveToMenu": "Mover a…",
+    "deleteN": "Eliminar {count}…",
+    "manyTerminals": {
+      "one": "¿Abrir terminales para {count} host?",
+      "other": "¿Abrir terminales para {count} hosts?"
+    },
+    "manySftp": {
+      "one": "¿Abrir SFTP para {count} host?",
+      "other": "¿Abrir SFTP para {count} hosts?"
+    },
+    "manyBody": "Cada host se abre en su propia pestaña. Los hosts que ya tienen una terminal abierta pasan al frente en lugar de volver a conectarse.",
+    "manyBodyProd": {
+      "one": "Cada host se abre en su propia pestaña, incluido {count} host de producción. Los hosts que ya tienen una terminal abierta pasan al frente en lugar de volver a conectarse.",
+      "other": "Cada host se abre en su propia pestaña, incluidos {count} hosts de producción. Los hosts que ya tienen una terminal abierta pasan al frente en lugar de volver a conectarse."
+    },
+    "manyConfirm": {
+      "one": "Abrir {count} pestaña",
+      "other": "Abrir {count} pestañas"
+    },
+    "toolbarAria": "Hosts seleccionados",
+    "hiddenTitle": "Ocultos por el filtro o grupo actual; las acciones en lote también se aplican a ellos",
+    "hidden": {
+      "one": "({count} oculto)",
+      "other": "({count} ocultos)"
+    },
+    "broadcastTab": "Difusión · {count}",
+    "broadcastTitle": "Abre los hosts lado a lado y escribe en todos a la vez",
+    "broadcast": "Difusión",
+    "runSnippet": "Ejecutar snippet",
+    "moveToButton": "Mover a",
+    "tags": "Etiquetas",
+    "identity": "Identidad",
+    "favorite": "Favorito",
+    "unfavorite": "Quitar favorito",
+    "archive": "Archivar",
+    "unarchive": "Desarchivar",
+    "clearSelection": "Quitar selección"
+  },
+  "delete": {
+    "done": {
+      "one": "Se eliminó {name}",
+      "other": "Se eliminaron {count} hosts"
+    },
+    "doneBody": "Sus túneles, contraseñas guardadas e historial también se eliminaron.",
+    "restored": {
+      "one": "Host restaurado",
+      "other": "{count} hosts restaurados"
+    },
+    "notRestored": "No se pudo restaurar",
+    "notDeleted": {
+      "one": "No se eliminó {name}",
+      "other": "No se eliminaron los hosts"
+    },
+    "names": "{names}.",
+    "namesMore": "{names} y {count} más.",
+    "askBody": "También se eliminan sus túneles guardados, la contraseña guardada y el historial de comandos. Puedes deshacerlo justo después.",
+    "prodOne": "Es un host de producción.",
+    "prodMany": {
+      "one": "{count} de ellos es un host de producción.",
+      "other": "{count} de ellos son hosts de producción."
+    },
+    "title": {
+      "one": "¿Eliminar {name}?",
+      "other": "¿Eliminar {count} hosts?"
+    },
+    "confirm": {
+      "one": "Eliminar host",
+      "other": "Eliminar {count} hosts"
+    },
+    "typeMany": {
+      "one": "eliminar {count} host",
+      "other": "eliminar {count} hosts"
+    },
+    "andMore": "y {count} más",
+    "dialogBody": "También se eliminan sus túneles guardados, la contraseña guardada y el historial de comandos. Los hosts que saltan a través de ellos pierden ese salto. Puedes deshacerlo justo después."
+  },
+  "list": {
+    "title": "Hosts",
+    "chipAll": "Todos",
+    "chipFavorites": "Favoritos",
+    "chipRecent": "Recientes",
+    "chipArchived": "Archivados",
+    "filterPlaceholder": "Filtrar · tag: env: user: is:fav",
+    "filterAria": "Filtrar hosts. {hint}",
+    "clearFilter": "Borrar filtro",
+    "folders": "Carpetas",
+    "newHost": "Nuevo host",
+    "emptyTitle": "Aún no hay hosts",
+    "emptyBody": "Agrega un servidor a mano o trae los hosts que ya tienes en ~/.ssh/config. Nada sale de esta computadora.",
+    "importFromConfigButton": "Importar desde ~/.ssh/config",
+    "groupsAria": "Grupos de hosts",
+    "dropAria": "Suelta para mover",
+    "dropMove": {
+      "one": "Mover {count} host a",
+      "other": "Mover {count} hosts a"
+    },
+    "selectAll": "Seleccionar todos los hosts visibles",
+    "colName": "Nombre",
+    "colAddress": "Dirección",
+    "colUser": "Usuario",
+    "colAuth": "Acceso",
+    "colFolder": "Carpeta",
+    "colLastUsed": "Último uso",
+    "colTags": "Etiquetas",
+    "selectRow": "Seleccionar {name}",
+    "folderColor": "Color de la carpeta",
+    "fromIdentity": "De la identidad {name}",
+    "fromFolder": "De la carpeta {name}",
+    "noMatch": "Ningún host coincide con “{query}”",
+    "noMatchIn": "Ningún host coincide con “{query}” en {group}",
+    "thisGroup": "este grupo",
+    "searchHelp": "La búsqueda revisa nombres, direcciones, usuarios, etiquetas, notas y carpetas. Acótala con <code>tag:</code>, <code>user:</code>, <code>env:</code>, <code>folder:</code>, <code>port:</code>, <code>is:fav</code> o <code>is:prod</code>.",
+    "searchAll": "Buscar en todos los hosts",
+    "noFavTitle": "Aún no hay favoritos",
+    "noFavBody": "Los favoritos quedan fijados arriba en la barra lateral. Haz clic derecho en un host y elige “Agregar a favoritos”, o selecciona varios y pulsa Favorito.",
+    "showAll": "Mostrar todos los hosts",
+    "noRecentTitle": "Nada usado recientemente",
+    "noRecentBody": "Los hosts a los que te conectas aparecen aquí, primero los más recientes.",
+    "folderEmptyTitle": "{name} está vacía",
+    "folderEmptyBody": "Agrega un host aquí o arrastra hosts desde otro grupo al chip “{name}”.",
+    "newHostIn": "Nuevo host en {name}",
+    "nothingHere": "No hay nada aquí",
+    "folderNewHost": "Nuevo host en esta carpeta",
+    "folderEdit": "Renombrar y editar predeterminados…",
+    "folderNewSub": "Nueva subcarpeta…",
+    "folderMoveHere": {
+      "one": "Mover aquí {count} host seleccionado",
+      "other": "Mover aquí {count} hosts seleccionados"
+    },
+    "manageFolders": "Administrar carpetas…",
+    "exportTitle": "Exportar hosts",
+    "exported": {
+      "one": "Se exportó {count} host",
+      "other": "Se exportaron {count} hosts"
+    },
+    "exportedBody": "Las claves, sus rutas y las contraseñas no se incluyen en el archivo.",
+    "exportFailed": "Error al exportar",
+    "importTitle": "Importar hosts",
+    "importFilter": "Hosts (JSON o CSV)",
+    "imported": {
+      "one": "Se importó {count} host",
+      "other": "Se importaron {count} hosts"
+    },
+    "importedNone": "No hay hosts nuevos en ese archivo",
+    "importFailed": "Error al importar",
+    "importFromConfig": "Desde ~/.ssh/config y otras apps…",
+    "importFromFile": "Desde un archivo (JSON o CSV)…",
+    "importModalTitle": "Importar desde ~/.ssh/config y otras apps"
+  },
+  "field": {
+    "port": "Puerto",
+    "user": "Usuario",
+    "folder": "Carpeta",
+    "environment": "Entorno",
+    "color": "Color",
+    "noColor": "Sin color",
+    "colorSwatch": "Color {color}",
+    "tags": "Etiquetas",
+    "identity": "Identidad",
+    "key": "Clave"
+  },
+  "editor": {
+    "tabGeneral": "General",
+    "tabAuth": "Autenticación",
+    "tabJump": "Salto y proxy",
+    "tabTerminal": "Terminal",
+    "tabTunnels": "Túneles",
+    "tabAdvanced": "Avanzado",
+    "encodingCyrillic": "Windows-1251 (cirílico)",
+    "portRange": "Usa un puerto del 1 al 65535.",
+    "keepaliveRange": "Usa de 0 a 3600 segundos.",
+    "envNoName": "Ponle un nombre a la variable.",
+    "envBadName": "Solo letras, dígitos y _, sin empezar con un dígito.",
+    "envTwice": "{name} está definida dos veces.",
+    "addressRequired": "La dirección es obligatoria.",
+    "addressSpaces": "La dirección no puede contener espacios.",
+    "addressPath": "Usa un nombre de host o una dirección IP, sin ruta.",
+    "portInvalid": "El puerto debe ser un número entre 1 y 65535.",
+    "keepaliveInvalid": "El keepalive debe estar entre 0 y 3600 segundos.",
+    "envErrorNamed": "Variable de entorno “{name}”: {error}",
+    "envErrorNumber": "Variable de entorno {n}: {error}",
+    "added": "Se agregó {name}",
+    "saved": "Se guardó {name}",
+    "passwordForgotten": "Contraseña guardada olvidada",
+    "passwordForgottenBody": "Se te pedirá la próxima vez.",
+    "passwordForgetFailed": "No se pudo olvidar la contraseña",
+    "keyInAgent": "en el agente",
+    "keyWeak": "débil",
+    "titleNew": "Nuevo host",
+    "titleEdit": "Editar host",
+    "unsaved": "sin guardar",
+    "label": "Nombre",
+    "address": "Dirección",
+    "addressPlaceholder": "10.0.4.11 o user@host:port",
+    "addressHint": "Puedes pegar user@host:port o un comando ssh completo.",
+    "portInherited": "Se conecta al puerto <b>{port}</b> de “{folder}”. Deja 22 para usar el puerto de la carpeta.",
+    "portLeave22": "Deja 22 para usar el puerto de la carpeta ({port}).",
+    "userFromIdentity": "{user} (de la identidad {source})",
+    "userFromFolder": "{user} (de {source})",
+    "userLocal": "tu usuario local",
+    "envInherited": "Hereda <b>{env}</b> de la carpeta “{folder}”.",
+    "notes": "Notas",
+    "notesPlaceholder": "Enlaces a runbooks, quién es responsable, peculiaridades…",
+    "favorite": "Favorito",
+    "favoriteHint": "Fijado en la barra lateral y en la lista de favoritos",
+    "pasteWarning": "Aviso al pegar varias líneas",
+    "pasteAlwaysProd": "Siempre activo en hosts de producción",
+    "pasteFollowsAlways": "Según la configuración: siempre",
+    "pasteFollowsProduction": "Según la configuración: solo producción",
+    "pasteFollowsNever": "Según la configuración: nunca",
+    "prodBanner": "Host de producción: sus pestañas llevan un marco de color, pegar varias líneas siempre avisa, y la difusión y los borrados o sobrescrituras por SFTP piden confirmación.",
+    "identityFromFolder": "De la carpeta: {name}",
+    "identityNone": "Ninguna, define usuario y clave aquí",
+    "identityHint": "Una identidad agrupa un usuario con una clave, el agente o una contraseña, y la comparten muchos hosts.",
+    "keyNone": "ninguna",
+    "agent": "Agente",
+    "password": "Contraseña",
+    "yes": "sí",
+    "no": "no",
+    "editIdentities": "Editar identidades en Claves",
+    "noSpecificKey": "Ninguna clave específica",
+    "keyWeakWarning": "Esta clave es débil. Considera rotarla desde la sección Claves.",
+    "noKeys": "Aún no hay claves. Genera o importa una en Claves.",
+    "agentKeys": "Claves del agente SSH",
+    "agentKeysHint": "Agente del sistema, 1Password, Bitwarden, KeePassXC…",
+    "agentKeysAria": "Usar el agente SSH",
+    "passwordHint": "Se pide en una ventana segura cuando el servidor la solicita",
+    "passwordAria": "Permitir contraseña",
+    "kbdInteractive": "Keyboard-interactive",
+    "kbdInteractiveHint": "Códigos de un solo uso y solicitudes de 2FA",
+    "kbdInteractiveAria": "Permitir keyboard-interactive",
+    "savedPassword": "Contraseña guardada",
+    "savedPasswordYes": "Recordada en este dispositivo, cifrada en la bóveda",
+    "savedPasswordNew": "Puedes elegir recordarla la primera vez que te conectes",
+    "savedPasswordNo": "No hay contraseña guardada para este host",
+    "savedChip": "guardada",
+    "noneChip": "ninguna",
+    "noAuth": "No hay ningún método de inicio de sesión activado. Elige una clave o activa uno de los métodos.",
+    "passwordBanner": "Las contraseñas nunca se escriben en esta ventana. Cuando el servidor pide una, Watermelon abre una ventana segura aparte que esta página no puede leer, y ahí puedes elegir recordarla.",
+    "agentForwarding": "Reenvío del agente",
+    "agentForwardingHint": "Desactivado por defecto · solo para hosts de total confianza",
+    "agentForwardingBanner": "Mientras estés conectado, cualquiera con root en este servidor puede pedirle a tu agente que inicie sesión en otros servidores como tú. Cada uso se confirma en una ventana que muestra la cadena de hosts.",
+    "proxiesPlanned": "Está previsto admitir proxies ProxyCommand, SOCKS5 y HTTP CONNECT.",
+    "tmux": "Adjuntar una sesión de tmux",
+    "tmuxHint": "Tu trabajo sobrevive a una conexión caída. Abre un shell normal si tmux no está instalado.",
+    "tmuxName": "Nombre de la sesión de tmux",
+    "shellIntegration": "Integración con el shell",
+    "shellIntegrationHint": "Bloques de comandos, códigos de salida y “SFTP sigue la carpeta de la terminal”. Se inyecta solo en la sesión; tus dotfiles nunca se editan.",
+    "encoding": "Codificación de texto",
+    "encodingHint": "UTF-8, salvo que el servidor use una codificación heredada",
+    "theme": "Tema de colores",
+    "themeHint": "Un aspecto distinto para este host ayuda a diferenciar servidores",
+    "themeAria": "Tema de colores de la terminal",
+    "themeDefault": "Igual que en Configuración ({theme})",
+    "startup": "Comando de inicio",
+    "startupHint": "Se escribe en el shell después de iniciar sesión.",
+    "envVars": "Variables de entorno",
+    "envAdd": "Agregar variable",
+    "envNamePlaceholder": "NOMBRE",
+    "envValuePlaceholder": "valor",
+    "envName": "Nombre de la variable",
+    "envValue": "Valor de la variable",
+    "envRemove": "Quitar variable",
+    "envHint": "Se envían al abrir la sesión. El servidor solo acepta los nombres que figuran en su opción AcceptEnv.",
+    "envEmpty": "Ninguna. Puedes definir variables como LANG o EDITOR solo para este host.",
+    "tunnelsSaveFirst": "Primero guarda el host",
+    "tunnelsSaveFirstBody": "Luego agrega túneles locales, remotos o SOCKS que pasen por él, iniciados a mano o al conectarse el host.",
+    "tunnelsTitle": "Túneles por este host",
+    "tunnelsOpen": "Abrir Túneles",
+    "tunnelsNew": "Nuevo túnel",
+    "tunnelAutoStart": "inicio automático",
+    "tunnelRunning": {
+      "one": "activo · {count} conexión",
+      "other": "activo · {count} conexiones"
+    },
+    "tunnelError": "error",
+    "tunnelStopped": "detenido",
+    "tunnelsEmpty": "Todavía no hay túneles por este host. “Nuevo túnel” abre la página Túneles con este host elegido y ajustes predefinidos para PostgreSQL, Redis, SOCKS y más.",
+    "autoReconnect": "Reconectar automáticamente",
+    "autoReconnectHint": "Tras la suspensión o un cambio de red, con espera progresiva. Las transferencias se reanudan solas.",
+    "keepalive": "Keepalive",
+    "keepaliveHint": "Segundos entre mensajes keepalive, mínimo 10. Con 0 se envía uno cada 2 minutos, para detectar igual una conexión caída.",
+    "keepaliveAria": "Segundos de keepalive",
+    "compression": "Compresión",
+    "compressionHint": "Desactivada por defecto: en conexiones compartidas puede revelar lo que escribes por el tamaño de los paquetes",
+    "legacy": "Algoritmos heredados",
+    "legacyHint": "Firmas ssh-rsa (SHA-1) y cifrados CBC, solo para dispositivos antiguos",
+    "sftpStart": "Carpeta inicial de SFTP",
+    "sftpStartHint": "Dónde se abre el explorador de archivos; vacío usa la última carpeta o la carpeta personal",
+    "archived": "Archivado",
+    "archivedHint": "Oculto en listas y búsquedas; conserva su configuración",
+    "legacyBanner": "Los algoritmos heredados son más débiles ante manipulaciones y ataques de degradación. Mantén esto activado solo mientras no se pueda actualizar el servidor.",
+    "compressionBanner": "La compresión está activada. Desactívala salvo que el enlace sea muy lento.",
+    "testing": "Probando la conexión… responde cualquier solicitud que aparezca.",
+    "testConnectedAs": "Conectado como <b>{user}</b>",
+    "testLatency": "{ms} ms",
+    "testVia": "vía {chain}",
+    "testServer": "Servidor",
+    "testKex": "Intercambio de claves",
+    "testCipher": "Cifrado",
+    "testHostKey": "Clave del host",
+    "test": "Probar conexión",
+    "addHost": "Agregar host",
+    "saveHost": "Guardar host",
+    "deleteBody": "El host se elimina junto con sus túneles guardados, la contraseña guardada y el historial de comandos. Los hosts que saltan a través de él pierden ese salto. Puedes deshacerlo justo después.",
+    "discardTitle": "¿Descartar los cambios?",
+    "discard": "Descartar",
+    "discardBody": "Tus cambios en {name} no se guardaron.",
+    "discardBodyThis": "Tus cambios en este host no se guardaron."
+  },
+  "jump": {
+    "chain": "Cadena de saltos",
+    "thisComputer": "Esta computadora",
+    "missingHost": "host faltante",
+    "missingHostTitle": "Host faltante",
+    "thisHost": "este host",
+    "inherited": "Heredada de la carpeta “{folder}”. Agrega un salto abajo para usar otra cadena en este host.",
+    "hops": "Saltos",
+    "hopsOrder": "· se conectan en este orden",
+    "addHop": "Agregar salto",
+    "deletedHop": "Este host se eliminó; quita el salto",
+    "moveUp": "Subir",
+    "moveDown": "Bajar",
+    "moveEarlier": "Mover antes",
+    "moveLater": "Mover después",
+    "removeHop": "Quitar salto",
+    "direct": "Conexión directa. Agrega un bastión o host de salto si a este servidor solo se llega a través de otro. Cada salto usa su propio usuario y clave guardados.",
+    "hostsInFolder": "hosts de esta carpeta",
+    "pickTitle": "Agregar un host de salto"
+  },
+  "folders": {
+    "title": "Carpetas",
+    "intro": "Las carpetas pasan su configuración a los hosts que contienen. Un host puede cambiar cualquiera de estos valores.",
+    "sumUser": "usuario {user}",
+    "sumPort": "puerto {port}",
+    "sumIdentity": "identidad {name}",
+    "sumVia": "vía {chain}",
+    "deleted": "Carpeta “{name}” eliminada",
+    "deletedBody": "Sus hosts y subcarpetas subieron un nivel.",
+    "notDeleted": "No se eliminó la carpeta",
+    "newSub": "Nueva subcarpeta",
+    "newSubIn": "Nueva subcarpeta en {name}",
+    "edit": "Renombrar y editar predeterminados",
+    "editName": "Editar {name}",
+    "delete": "Eliminar carpeta",
+    "deleteName": "Eliminar {name}",
+    "emptyTitle": "Aún no hay carpetas",
+    "emptyBody": "Agrupa hosts por proyecto o entorno. Las carpetas pueden definir usuario, puerto, identidad, host de salto y entorno predeterminados.",
+    "new": "Nueva carpeta",
+    "deleteTitle": "¿Eliminar la carpeta “{name}”?",
+    "deleteBodyHosts": {
+      "one": "Se elimina la carpeta. Su host y las subcarpetas que tenga pasan a <b>{parent}</b> y dejan de usar los valores predeterminados de esta carpeta. No se elimina ningún host.",
+      "other": "Se elimina la carpeta. Sus {count} hosts y las subcarpetas que tenga pasan a <b>{parent}</b> y dejan de usar los valores predeterminados de esta carpeta. No se elimina ningún host."
+    },
+    "deleteBodyEmpty": "Se elimina la carpeta. Las subcarpetas que tenga pasan a <b>{parent}</b> y dejan de usar los valores predeterminados de esta carpeta. No se elimina ningún host.",
+    "topLevel": "el nivel superior"
+  },
+  "folderEditor": {
+    "notSet": "Sin definir",
+    "nameRequired": "La carpeta necesita un nombre.",
+    "portRange": "El puerto predeterminado debe estar entre 1 y 65535.",
+    "created": "Carpeta “{name}” creada",
+    "saved": "Carpeta guardada",
+    "notSaved": "No se guardó la carpeta",
+    "titleEdit": "Carpeta · {name}",
+    "name": "Nombre",
+    "namePlaceholder": "Producción",
+    "inside": "Dentro de",
+    "topLevel": "Nivel superior",
+    "defaults": "Valores predeterminados para sus hosts",
+    "defaultsHint": "Los hosts los usan cuando dejan el campo vacío. Un host puede cambiar cualquiera de ellos.",
+    "notSetPlaceholder": "sin definir",
+    "create": "Crear carpeta",
+    "save": "Guardar carpeta"
+  },
+  "picker": {
+    "title": "Elegir hosts",
+    "choose": "Elegir",
+    "filterPlaceholder": "Filtrar: nombre, tag:web, env:prod, folder:eu…",
+    "filterAria": "Filtrar hosts",
+    "noMatch": "Ningún host coincide.",
+    "nothingSelected": "Nada seleccionado"
+  },
+  "confirm": {
+    "confirm": "Confirmar",
+    "typeToConfirm": "Escribe <b>{text}</b> para confirmar"
+  },
+  "tagInput": {
+    "placeholder": "Etiqueta…",
+    "label": "Etiquetas",
+    "remove": "Quitar etiqueta {tag}"
+  }
+}

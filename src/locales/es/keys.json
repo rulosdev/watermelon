@@ -1,0 +1,291 @@
+{
+  "title": "Claves e identidades",
+  "count": {
+    "keys": {
+      "one": "{count} clave",
+      "other": "{count} claves"
+    },
+    "identities": {
+      "one": "{count} identidad",
+      "other": "{count} identidades"
+    }
+  },
+  "importFile": "Importar archivo",
+  "findOnDisk": "Buscar claves en el disco",
+  "generateKey": "Generar clave",
+  "views": {
+    "label": "Vistas de claves",
+    "keys": "Claves",
+    "identities": "Identidades",
+    "known": "Hosts conocidos",
+    "agent": "Agente"
+  },
+  "import": {
+    "pickTitle": "Importar una clave privada (OpenSSH, PEM o PuTTY .ppk)",
+    "done": "Se importó {name}",
+    "keepsPassphrase": "Conserva su frase de contraseña",
+    "failed": "No se importó la clave"
+  },
+  "copyPublic": {
+    "done": "Clave pública copiada",
+    "hint": "Pégala en ~/.ssh/authorized_keys o en tu servicio de Git.",
+    "failed": "No se pudo copiar la clave pública"
+  },
+  "passphrase": {
+    "changed": "Se actualizó la frase de contraseña de {name}",
+    "failed": "No se cambió la frase de contraseña"
+  },
+  "rename": {
+    "title": "Renombrar {name}",
+    "placeholder": "Nombre de la clave",
+    "done": "Nuevo nombre: {name}",
+    "failed": "No se renombró la clave"
+  },
+  "delete": {
+    "done": "Se eliminó {name}",
+    "failed": "No se eliminó la clave",
+    "title": "¿Eliminar {name}?",
+    "confirm": "Eliminar clave",
+    "usedBy": "Usada por {list}. Ya no podrán iniciar sesión con ella.",
+    "usedByProd": {
+      "one": "Usada por {list}, incluido {count} host de producción. Ya no podrán iniciar sesión con ella.",
+      "other": "Usada por {list}, incluidos {count} hosts de producción. Ya no podrán iniciar sesión con ella."
+    },
+    "body": "La clave privada se elimina de la bóveda para siempre. Expórtala antes si podrías necesitarla. Los servidores conservan la clave pública en authorized_keys hasta que la quites allí."
+  },
+  "fingerprint": {
+    "copy": "Copiar huella",
+    "copied": "Huella copiada"
+  },
+  "copyFailed": "No se pudo copiar",
+  "inAgent": "en el agente",
+  "menu": {
+    "rename": "Renombrar…",
+    "export": "Exportar…",
+    "delete": "Eliminar…",
+    "copyPublic": "Copiar clave pública",
+    "install": "Instalar en servidor…",
+    "rotate": "Rotar clave…"
+  },
+  "empty": {
+    "title": "Aún no hay claves",
+    "body": "Genera una clave Ed25519, importa un archivo de clave o deja que Watermelon busque las claves que ya tienes."
+  },
+  "list": {
+    "label": "Claves"
+  },
+  "detail": {
+    "more": "Más",
+    "moreActions": "Más acciones",
+    "type": "Tipo",
+    "fingerprint": "Huella",
+    "comment": "Comentario",
+    "created": "Creada",
+    "importedFrom": "Importada de",
+    "typeWithPassphrase": "{label} · con frase de contraseña",
+    "typeNoPassphrase": "{label} · sin frase de contraseña",
+    "randomart": "Randomart de la clave",
+    "usedBy": "USADA POR",
+    "editHost": "Editar {name}",
+    "identity": "Identidad",
+    "unused": "Ningún host ni identidad usa esta clave todavía.",
+    "changePassphrase": "Cambiar frase de contraseña",
+    "addPassphrase": "Agregar frase de contraseña",
+    "note": "Las frases de contraseña se escriben en la ventana segura que se abre cuando hace falta. Las claves privadas nunca llegan a esta página."
+  },
+  "agent": {
+    "title": "Agente SSH",
+    "reading": "leyendo…",
+    "emptyTitle": "No hay claves en el agente",
+    "emptyBody": "No hay ningún agente en ejecución o no tiene claves. Watermelon se comunica con el agente que indica SSH_AUTH_SOCK, incluidos los agentes de 1Password, Bitwarden, KeePassXC y Secretive.",
+    "noComment": "sin comentario",
+    "inVault": "bóveda: {name}",
+    "inVaultTitle": "La misma clave está en tu bóveda",
+    "footer": "Solo lectura. Los hosts con “Claves del agente SSH” activado prueban estas claves; el agente nunca le entrega las claves privadas a Watermelon."
+  },
+  "export": {
+    "title": "Exportar {name}",
+    "savePublic": "Guardar clave pública",
+    "savePrivate": "Guardar clave privada",
+    "publicSaved": "Clave pública guardada",
+    "privateSaved": "Clave privada guardada",
+    "failed": "No se pudo exportar",
+    "what": "Qué exportar",
+    "format": "Formato de exportación",
+    "public": "Clave pública",
+    "private": "Clave privada (OpenSSH)",
+    "publicNote": "La mitad pública, que puedes compartir sin riesgo. Los servidores la incluyen en ~/.ssh/authorized_keys.",
+    "privateNote": "Watermelon primero te pide la contraseña maestra, en su propia ventana. El archivo conserva la frase de contraseña de la clave.",
+    "privateNoPassphrase": "Esta clave no tiene frase de contraseña. Cualquiera que obtenga el archivo podrá iniciar sesión donde esté instalada. Considera agregarle una frase de contraseña antes. Watermelon te pide la contraseña maestra antes de guardarla.",
+    "chooseFile": "Elegir archivo…"
+  },
+  "generate": {
+    "title": "Generar clave",
+    "needName": "Ponle un nombre a la clave, como “work-ed25519”.",
+    "taken": "Ya existe una clave con ese nombre.",
+    "done": "Se generó {name}",
+    "protected": "Protegida con tu frase de contraseña",
+    "unprotected": "Sin frase de contraseña: cualquiera con la bóveda desbloqueada puede usarla",
+    "failed": "No se generó la clave",
+    "name": "Nombre",
+    "algorithm": "Algoritmo",
+    "comment": "Comentario",
+    "commentPlaceholder": "tu@laptop",
+    "commentHint": "Se guarda en la clave pública para que el authorized_keys de los servidores muestre de dónde viene.",
+    "protect": "Proteger con frase de contraseña",
+    "protectHint": "La escribes en la ventana segura que se abre a continuación; nunca pasa por esta página",
+    "noPassphraseWarning": "Sin frase de contraseña, la clave es tan segura como la contraseña de tu bóveda. Sirve para claves de automatización.",
+    "submit": "Generar"
+  },
+  "identities": {
+    "anyUser": "cualquier usuario",
+    "agent": "agente",
+    "password": "contraseña",
+    "needName": "La identidad necesita un nombre.",
+    "saved": "Se guardó {name}",
+    "savedHosts": {
+      "one": "{count} host usa la nueva configuración",
+      "other": "{count} hosts usan la nueva configuración"
+    },
+    "deleted": "Se eliminó {name}",
+    "deleteFailed": "No se eliminó la identidad",
+    "passwordForgotten": "Se olvidó la contraseña guardada",
+    "forgetFailed": "No se pudo olvidar la contraseña",
+    "title": "Identidades",
+    "new": "Nueva identidad",
+    "passwordSavedHere": "Contraseña guardada en este dispositivo",
+    "emptyTitle": "Aún no hay identidades",
+    "emptyBody": "Agrupa un usuario con una clave, el agente o una contraseña una sola vez y luego elígela en muchos hosts. Al cambiarla, se actualizan todos.",
+    "edit": "Editar identidad",
+    "unsaved": "sin guardar",
+    "name": "Nombre",
+    "user": "Usuario",
+    "userPlaceholder": "vacío para usar el del host",
+    "key": "Clave",
+    "noKey": "Sin clave",
+    "agentKeys": "Claves del agente SSH",
+    "agentKeysHint": "Probar también las claves del agente",
+    "useAgent": "Usar el agente SSH",
+    "passwordLabel": "Contraseña",
+    "passwordHint": "Se pide en la ventana segura, nunca aquí",
+    "allowPassword": "Permitir contraseña",
+    "savedPassword": "Contraseña guardada",
+    "savedPasswordOn": "Recordada en este dispositivo, cifrada en la bóveda",
+    "savedPasswordOff": "Ninguna guardada",
+    "chipSaved": "guardada",
+    "chipNone": "ninguna",
+    "usedBy": "Usada por",
+    "folderDefault": "Predeterminada de la carpeta",
+    "unused": "Ningún host ni carpeta la usa todavía.",
+    "revert": "Revertir",
+    "save": "Guardar identidad",
+    "select": "Selecciona una identidad o crea una.",
+    "deleteTitle": "¿Eliminar la identidad {name}?",
+    "deleteConfirm": "Eliminar identidad",
+    "deleteUsedBy": {
+      "one": "{count} host la usa: {list}. Volverá a su propia configuración de usuario y clave.",
+      "other": "{count} hosts la usan: {list}. Volverán a su propia configuración de usuario y clave."
+    },
+    "deleteUsedByProd": {
+      "one": "{count} host de producción la usa: {list}. Volverá a su propia configuración de usuario y clave.",
+      "other": "{count} hosts la usan, {prod} de ellos en producción: {list}. Volverán a su propia configuración de usuario y clave."
+    },
+    "deleteUnused": "Ningún host usa esta identidad.",
+    "deleteNote": "También se elimina su contraseña guardada. La clave en sí se queda en la bóveda."
+  },
+  "install": {
+    "title": "Instalar {name} en…",
+    "note": "La clave pública se agrega a ~/.ssh/authorized_keys en cada servidor, sin duplicados y con permisos seguros. Para hacerlo, inicias sesión como siempre.",
+    "confirm": "Instalar",
+    "installing": "Instalando {name}",
+    "added": "Instalada",
+    "present": "Ya estaba instalada",
+    "connecting": "Conectando…",
+    "waiting": "En espera"
+  },
+  "known": {
+    "forgot": "Se olvidó la clave de {host}",
+    "forgotHint": "En la próxima conexión se te pedirá que la verifiques de nuevo.",
+    "removeFailed": "No se quitó la clave del host",
+    "title": "Claves de hosts de confianza",
+    "sub": {
+      "one": "{count} clave · estricto: una clave cambiada bloquea la conexión",
+      "other": "{count} claves · estricto: una clave cambiada bloquea la conexión"
+    },
+    "filter": "Filtrar",
+    "filterLabel": "Filtrar claves de hosts",
+    "reload": "Recargar",
+    "emptyTitle": "Aún no hay claves de hosts de confianza",
+    "emptyBody": "La primera vez que te conectas a un servidor, verificas su huella y se guarda aquí.",
+    "colHost": "Host",
+    "colAlgorithm": "Algoritmo",
+    "colFingerprint": "Huella",
+    "colSource": "Origen",
+    "colAdded": "Agregada",
+    "copyFingerprintOf": "Copiar la huella de {host}",
+    "forget": "Olvidar esta clave",
+    "forgetOf": "Olvidar la clave de {host}",
+    "noMatch": "Ninguna clave coincide con “{query}”.",
+    "forgetTitle": "¿Olvidar la clave de {host}?",
+    "forgetConfirm": "Olvidar clave",
+    "forgetBody": "En la próxima conexión se vuelve a mostrar la huella del servidor y se te pide que confíes en ella. Hazlo solo si sabes que la clave del servidor cambió a propósito, y compara la nueva huella con el administrador del servidor.",
+    "forgetKnownHosts": "La entrada se quita de la lista de Watermelon; ~/.ssh/known_hosts no se modifica."
+  },
+  "rotate": {
+    "title": "Rotar {name}",
+    "noHostsDone": "Se creó la clave nueva. Ningún host usaba la clave anterior.",
+    "allDone": {
+      "one": "Rotada en {count} host. La clave nueva funciona y se quitó la anterior.",
+      "other": "Rotada en los {count} hosts. La clave nueva funciona y se quitó la anterior."
+    },
+    "someDone": {
+      "one": "Rotada en {ok} de {count} host. Los hosts con problemas aún aceptan la clave anterior.",
+      "other": "Rotada en {ok} de {count} hosts. Los hosts con problemas aún aceptan la clave anterior."
+    },
+    "colHost": "Host",
+    "colInstalled": "Instalada",
+    "colWorks": "Funciona",
+    "colOldRemoved": "Anterior quitada",
+    "after": "Los hosts e identidades que usaban {name} ahora usan la clave nueva. La clave anterior se queda en la bóveda hasta que la elimines.",
+    "intro": "Se genera una clave nueva y se instala en cada host de abajo. Watermelon inicia sesión con ella para comprobar que funciona y solo entonces quita {name} de ese host.",
+    "newType": "Tipo de la clave nueva",
+    "passphrase": "Frase de contraseña",
+    "protect": "Proteger la clave nueva",
+    "hosts": "Hosts que se actualizan",
+    "noHosts": "Ningún host usa esta clave directamente. Solo se genera la clave nueva.",
+    "noHostsIdentities": "Ningún host usa esta clave directamente. Solo se genera la clave nueva y se asigna a sus identidades.",
+    "alsoIdentities": "También cambian: {list} (identidades).",
+    "prodWarning": {
+      "one": "Se modificará el authorized_keys de {count} host de producción.",
+      "other": "Se modificará el authorized_keys de {count} hosts de producción."
+    },
+    "typeToConfirm": "Escribe <b>{name}</b> para confirmar",
+    "busy": "Rotando… responde a cualquier solicitud que aparezca.",
+    "runOn": {
+      "one": "Rotar en {count} host",
+      "other": "Rotar en {count} hosts"
+    },
+    "runKey": "Rotar clave"
+  },
+  "scan": {
+    "title": "Buscar claves en el disco",
+    "imported": {
+      "one": "Se importó {count} clave",
+      "other": "Se importaron {count} claves"
+    },
+    "intro": "Busca en ~/.ssh, Descargas, Documentos y Escritorio, sin seguir enlaces simbólicos. No se importa nada hasta que lo elijas.",
+    "scanning": "Buscando…",
+    "emptyTitle": "No se encontraron claves privadas",
+    "emptyBody": "Aun así, puedes importar un archivo de clave directamente.",
+    "unknownType": "tipo desconocido",
+    "chipPassphrase": "frase de contraseña",
+    "chipDuplicate": "ya importada",
+    "chipImported": "importada",
+    "note": "Las claves con frase de contraseña la conservan. Si se necesita para leer la clave, la ventana segura la pide.",
+    "again": "Buscar de nuevo",
+    "importN": {
+      "one": "Importar {count} clave",
+      "other": "Importar {count} claves"
+    }
+  }
+}

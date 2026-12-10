@@ -2,6 +2,7 @@
 // they sync with it); this computer's are kept in localStorage.
 
 import { api } from './api';
+import { t } from './i18n.svelte';
 import { profileKey, store } from './state.svelte';
 
 const LOCAL_KEY = profileKey('localBookmarks');
@@ -58,7 +59,7 @@ export async function toggleBookmark(hostId: string | null, path: string): Promi
   } catch (e) {
     const cur = store.hostById(hostId);
     if (cur) cur.bookmarks = before;
-    store.error('Could not save the bookmark', e);
+    store.error(t('app.bookmarks.saveFailed'), e);
     return had;
   }
 }

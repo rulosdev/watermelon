@@ -2,6 +2,7 @@
 // development and screenshots) calls go to an in-memory mock backend.
 
 import type * as T from './types';
+import { has, t } from './i18n.svelte';
 import { UNSAFE } from '../sections/parts/SftpFiles';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -32,8 +33,21 @@ async function byteChannel(onData: (d: Uint8Array) => void): Promise<unknown> {
   return ch;
 }
 
+/** An error for the user, in the UI's language. The core's errors carry a `kind`; most
+ *  kinds have their own text here, with the core's detail (a server's or the system's
+ *  own words) filled in. Kinds whose whole text is specific (`invalid`, `io`, `other`)
+ *  keep the core's message. */
 export function errorMessage(e: unknown): string {
-  if (e && typeof e === 'object' && 'message' in e) return String((e as T.WmError).message);
+  if (e && typeof e === 'object' && 'message' in e) {
+    const err = e as T.WmError;
+    const key = `errors.${err.kind}`;
+    if (err.kind && has(key)) {
+      const needsDetail = /\{detail\}/.test(t(key, {}));
+      if (!needsDetail) return t(key);
+      if (typeof err.detail === 'string' && err.detail) return t(key, { detail: err.detail });
+    }
+    return String(err.message);
+  }
   return String(e);
 }
 
@@ -267,7 +281,7 @@ export type Api = typeof api;
 export async function pickFile(opts: { title?: string; directory?: boolean; save?: boolean; defaultPath?: string; filters?: { name: string; extensions: string[] }[] } = {}): Promise<string | null> {
   if (!isTauri) {
     const { store } = await import('./state.svelte');
-    return (await store.ask({ title: opts.title ?? 'Path', input: opts.defaultPath ?? '', placeholder: '/path/to/file', confirm: 'OK' })) || null;
+    return (await store.ask({ title: opts.title ?? t('common.pick.path'), input: opts.defaultPath ?? '', placeholder: '/path/to/file', confirm: t('common.actions.ok') })) || null;
   }
   const dialog = await import('@tauri-apps/plugin-dialog');
   if (opts.save) {
@@ -280,7 +294,7 @@ export async function pickFile(opts: { title?: string; directory?: boolean; save
 export async function pickFiles(opts: { title?: string; directory?: boolean } = {}): Promise<string[]> {
   if (!isTauri) {
     const { store } = await import('./state.svelte');
-    const p = await store.ask({ title: opts.title ?? 'Paths', message: 'Separate several paths with commas.', input: '', confirm: 'OK' });
+    const p = await store.ask({ title: opts.title ?? t('common.pick.paths'), message: t('common.pick.pathsHint'), input: '', confirm: t('common.actions.ok') });
     return p ? p.split(',').map((s) => s.trim()).filter(Boolean) : [];
   }
   const dialog = await import('@tauri-apps/plugin-dialog');

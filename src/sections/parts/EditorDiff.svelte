@@ -2,6 +2,7 @@
   // Side-by-side view of the server's version (left) and the user's edits (right). Each
   // change can be taken from either side; the result is saved or edited further.
   import Icon from '../../components/Icon.svelte';
+  import { fmtTime, t } from '../../lib/i18n.svelte';
   import { diffLines, sideBySide, splitLines, countHunks, hunkIndex, mergeHunks, type DiffRow } from '../../lib/diff';
 
   let {
@@ -88,39 +89,39 @@
     return mergeHunks(a, b, rows, (h) => chosen.has(h), mine);
   }
 
-  const changedAt = $derived(serverMtime ? new Date(serverMtime * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null);
+  const changedAt = $derived(serverMtime ? fmtTime(serverMtime * 1000) : null);
 </script>
 
 <div class="wrap">
   <div class="banner warn">
     <Icon name="bell" size={15} />
     <span class="grow">
-      This file changed on the server while you were editing it{changedAt ? ` (at ${changedAt})` : ''}. Pick a side for each change, then save.
+      {changedAt ? t('editor.diff.bannerAt', { time: changedAt }) : t('editor.diff.banner')}
     </span>
     <span class="mut nowrap">
-      {hunks ? `${hunks} change${hunks === 1 ? '' : 's'}` : 'Same content'}{mixed ? ` · ${fromServer.size} from the server` : ''}
+      {hunks ? (mixed ? t('editor.diff.changesMixed', { count: hunks, server: fromServer.size }) : t('editor.diff.changes', { count: hunks })) : t('editor.diff.same')}
     </span>
   </div>
 
   <div class="card diff">
     <div class="dh">
       <div>
-        <span class="grow">On the server{changedAt ? ` · changed ${changedAt}` : ''}</span>
-        {#if hunks > 1}<button class="all" onclick={() => chooseAll(true)} disabled={fromServer.size === hunks}>Use all</button>{/if}
+        <span class="grow">{changedAt ? t('editor.diff.serverSideAt', { time: changedAt }) : t('editor.diff.serverSide')}</span>
+        {#if hunks > 1}<button class="all" onclick={() => chooseAll(true)} disabled={fromServer.size === hunks}>{t('editor.diff.useAll')}</button>{/if}
       </div>
       <div>
-        <span class="grow">Your version · unsaved</span>
-        {#if hunks > 1}<button class="all" onclick={() => chooseAll(false)} disabled={!mixed}>Use all</button>{/if}
+        <span class="grow">{t('editor.diff.mineSide')}</span>
+        {#if hunks > 1}<button class="all" onclick={() => chooseAll(false)} disabled={!mixed}>{t('editor.diff.useAll')}</button>{/if}
       </div>
     </div>
     <div class="body scroll selectable">
       {#if !hunks}
-        <div class="same mut">The text is identical; only the file's modification time changed. Saving yours is safe.</div>
+        <div class="same mut">{t('editor.diff.identical')}</div>
       {/if}
       {#each items as it, n (n)}
         {#if it.t === 'skip'}
           <button class="skip" onclick={() => expand(it.key)}>
-            <Icon name="chevd" size={12} />{it.count} unchanged line{it.count === 1 ? '' : 's'}
+            <Icon name="chevd" size={12} />{t('editor.diff.unchanged', { count: it.count })}
           </button>
         {:else}
           {@const r = it.r}
@@ -129,10 +130,10 @@
           {#if h >= 0 && (it.i === 0 || hunkOf[it.i - 1] !== h)}
             <div class="hh">
               <div>
-                <button class="pick" class:on={srv} aria-pressed={srv} onclick={() => choose(h, true)}><Icon name={srv ? 'check' : 'left'} size={11} />Use server</button>
+                <button class="pick" class:on={srv} aria-pressed={srv} onclick={() => choose(h, true)}><Icon name={srv ? 'check' : 'left'} size={11} />{t('editor.diff.useServer')}</button>
               </div>
               <div>
-                <button class="pick" class:on={!srv} aria-pressed={!srv} onclick={() => choose(h, false)}><Icon name={!srv ? 'check' : 'right'} size={11} />Keep mine</button>
+                <button class="pick" class:on={!srv} aria-pressed={!srv} onclick={() => choose(h, false)}><Icon name={!srv ? 'check' : 'right'} size={11} />{t('editor.diff.keepMine')}</button>
               </div>
             </div>
           {/if}
@@ -154,12 +155,12 @@
   </div>
 
   <div class="acts">
-    <span class="legend"><i class="sw th"></i>Only on the server <i class="sw me"></i>Only in yours</span>
+    <span class="legend"><i class="sw th"></i>{t('editor.diff.onlyServer')} <i class="sw me"></i>{t('editor.diff.onlyMine')}</span>
     <span class="grow"></span>
-    <button class="btn ghost" onclick={ontake} disabled={busy}><Icon name="download" size={14} />Take server version</button>
-    <button class="btn" onclick={() => onkeep(merged())} disabled={busy}><Icon name="edit" size={14} />{mixed ? 'Edit the merge' : 'Keep editing'}</button>
+    <button class="btn ghost" onclick={ontake} disabled={busy}><Icon name="download" size={14} />{t('editor.diff.takeServer')}</button>
+    <button class="btn" onclick={() => onkeep(merged())} disabled={busy}><Icon name="edit" size={14} />{mixed ? t('editor.diff.editMerge') : t('editor.diff.keepEditing')}</button>
     <button class="btn pri" onclick={() => onsavemine(merged())} disabled={busy}>
-      {#if busy}<span class="spinner"></span>{:else}<Icon name={sudo ? 'lock' : 'check'} size={14} />{/if}{mixed ? 'Save merged' : 'Save mine'}{sudo ? ' with sudo' : ''}
+      {#if busy}<span class="spinner"></span>{:else}<Icon name={sudo ? 'lock' : 'check'} size={14} />{/if}{mixed ? (sudo ? t('editor.diff.saveMergedSudo') : t('editor.diff.saveMerged')) : sudo ? t('editor.diff.saveMineSudo') : t('editor.diff.saveMine')}
     </button>
   </div>
 </div>

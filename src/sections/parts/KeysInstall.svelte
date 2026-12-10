@@ -3,6 +3,7 @@
   import Modal from '../../components/Modal.svelte';
   import Icon from '../../components/Icon.svelte';
   import { api, errorMessage } from '../../lib/api';
+  import { t } from '../../lib/i18n.svelte';
   import { store } from '../../lib/state.svelte';
   import type * as T from '../../lib/types';
   import HostsPicker from './HostsPicker.svelte';
@@ -33,14 +34,14 @@
 
 {#if !rows}
   <HostsPicker
-    title="Install {key.name} on…"
-    note="The public key is appended to ~/.ssh/authorized_keys on each server, without duplicates and with safe permissions. You sign in the usual way to do it."
-    confirmLabel="Install"
+    title={t('keys.install.title', { name: key.name })}
+    note={t('keys.install.note')}
+    confirmLabel={t('keys.install.confirm')}
     onpick={start}
     oncancel={onclose}
   />
 {:else}
-  <Modal title="Installing {key.name}" icon="upload" width={520} onclose={running ? null : onclose}>
+  <Modal title={t('keys.install.installing', { name: key.name })} icon="upload" width={520} onclose={running ? null : onclose}>
     <div class="list ir">
       {#each rows as r (r.id)}
         {@const h = store.hostById(r.id)}
@@ -53,7 +54,7 @@
           <div class="grow">
             <b class="row">{h?.label ?? r.id}{#if env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}</b>
             <small class="selectable">
-              {#if r.state === 'added'}Installed{:else if r.state === 'present'}Already installed{:else if r.state === 'error'}{r.message}{:else if r.state === 'running'}Connecting…{:else}Waiting{/if}
+              {#if r.state === 'added'}{t('keys.install.added')}{:else if r.state === 'present'}{t('keys.install.present')}{:else if r.state === 'error'}{r.message}{:else if r.state === 'running'}{t('keys.install.connecting')}{:else}{t('keys.install.waiting')}{/if}
             </small>
           </div>
         </div>
@@ -61,7 +62,7 @@
     </div>
     {#snippet footer()}
       <span class="grow"></span>
-      <button class="btn pri" onclick={onclose} disabled={running}>Done</button>
+      <button class="btn pri" onclick={onclose} disabled={running}>{t('common.actions.done')}</button>
     {/snippet}
   </Modal>
 {/if}

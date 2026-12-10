@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import Modal from '../../components/Modal.svelte';
   import { octal, symbolic, baseName } from './SftpFiles';
+  import { t } from '../../lib/i18n.svelte';
 
   let {
     paths,
@@ -24,8 +25,9 @@
   let recursive = $state(false);
   let busy = $state(false);
 
-  const WHO: [string, number][] = [['Owner', 6], ['Group', 3], ['Others', 0]];
-  const BITS: [string, number][] = [['Read', 4], ['Write', 2], ['Execute', 1]];
+  // translation keys: the labels are looked up while rendering, so they follow the language
+  const WHO: [string, number][] = [['files.chmod.owner', 6], ['files.chmod.group', 3], ['files.chmod.others', 0]];
+  const BITS: [string, number][] = [['files.chmod.read', 4], ['files.chmod.write', 2], ['files.chmod.execute', 1]];
 
   const valid = $derived(/^[0-7]{3,4}$/.test(text.trim()));
 
@@ -51,14 +53,14 @@
   }
 </script>
 
-<Modal title="Permissions" icon="perm" width={440} {onclose}>
+<Modal title={t('files.chmod.title')} icon="perm" width={440} {onclose}>
   <p class="mut ellipsis">
-    {paths.length === 1 ? baseName(paths[0]) : `${paths.length} items`}
+    {paths.length === 1 ? baseName(paths[0]) : t('common.count.items', { count: paths.length })}
     {#if production}<span class="badge production">prod</span>{/if}
   </p>
   <div class="row">
     <div class="field" style="width:110px">
-      <label for="wm-chmod-octal">Octal</label>
+      <label for="wm-chmod-octal">{t('files.chmod.octal')}</label>
       <input
         id="wm-chmod-octal"
         class="input mono"
@@ -70,24 +72,24 @@
       />
     </div>
     <div class="field grow">
-      <span class="label">Result</span>
+      <span class="label">{t('files.chmod.result')}</span>
       <code class="sym">{symbolic(mode)}</code>
     </div>
   </div>
   <table class="tbl bits">
     <thead>
-      <tr><th></th>{#each BITS as [b] (b)}<th>{b}</th>{/each}</tr>
+      <tr><th></th>{#each BITS as [b] (b)}<th>{t(b)}</th>{/each}</tr>
     </thead>
     <tbody>
       {#each WHO as [who, shift] (who)}
         <tr>
-          <td>{who}</td>
+          <td>{t(who)}</td>
           {#each BITS as [b, bit] (b)}
             <td>
               <button
                 class="check"
                 class:on={(mode & (bit << shift)) !== 0}
-                aria-label="{who} {b}"
+                aria-label={t('files.chmod.bit', { who: t(who), bit: t(b) })}
                 aria-pressed={(mode & (bit << shift)) !== 0}
                 onclick={() => toggle(shift, bit)}
               ></button>
@@ -100,17 +102,17 @@
   {#if hasDir}
     <div class="opt rec">
       <div class="t">
-        <b>Apply to everything inside</b>
-        <small>Files and folders below get the same mode, so files may become executable.</small>
+        <b>{t('files.chmod.recursive')}</b>
+        <small>{t('files.chmod.recursiveHint')}</small>
       </div>
-      <button class="toggle" class:on={recursive} aria-label="Recursive" aria-pressed={recursive} onclick={() => (recursive = !recursive)}></button>
+      <button class="toggle" class:on={recursive} aria-label={t('files.chmod.recursiveLabel')} aria-pressed={recursive} onclick={() => (recursive = !recursive)}></button>
     </div>
   {/if}
   {#snippet footer()}
     <span class="grow"></span>
-    <button class="btn" onclick={onclose}>Cancel</button>
+    <button class="btn" onclick={onclose}>{t('common.actions.cancel')}</button>
     <button class="btn pri" disabled={!valid || busy} onclick={apply}>
-      {#if busy}<span class="spinner"></span>{/if}Apply {octal(mode)}
+      {#if busy}<span class="spinner"></span>{/if}{t('files.chmod.apply', { mode: octal(mode) })}
     </button>
   {/snippet}
 </Modal>

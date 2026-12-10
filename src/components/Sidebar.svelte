@@ -7,9 +7,10 @@
   import type { Folder, Host } from '../lib/types';
   import { reveal } from '../lib/motion';
   import { binding, pretty } from '../lib/keys';
+  import { t, tParts } from '../lib/i18n.svelte';
   import HostsFolderEditor from '../sections/parts/HostsFolderEditor.svelte';
   import { DRAG_FOLDER, confirmDeleteHosts, dragHasFolder, dragHasHosts, droppedHosts, hostMenu, moveHosts, startHostDrag } from '../sections/parts/HostsActions';
-  import { QUERY_HINT, folderPath, folderSubtree, hostColor, hostScore, isEmptyQuery, matchesQuery, parseHostQuery, safeColor, statusClass, userAtHost } from '../sections/parts/HostsUtil';
+  import { folderPath, folderSubtree, hostColor, hostScore, isEmptyQuery, matchesQuery, parseHostQuery, queryHint, safeColor, statusClass, userAtHost } from '../sections/parts/HostsUtil';
 
   let collapsed = $state<Record<string, boolean>>(loadCollapsed());
   let query = $state('');
@@ -237,14 +238,14 @@
     const nested = !!f.parentId && folderIds.has(f.parentId);
     return [
       { header: f.name },
-      { label: 'New host here', icon: 'plus', run: () => store.newHost({ folderId: f.id }) },
-      { label: 'New subfolder…', icon: 'folder', run: () => (folderEdit = { folder: null, parentId: f.id }) },
-      { label: 'Rename and edit defaults…', icon: 'edit', run: () => (folderEdit = { folder: f, parentId: f.parentId }) },
-      ...(nested ? [{ label: 'Move to the top level', icon: 'up', run: () => reparent(f.id, null) }] : []),
+      { label: t('app.sidebar.newHostHere'), icon: 'plus', run: () => store.newHost({ folderId: f.id }) },
+      { label: t('app.sidebar.newSubfolder'), icon: 'folder', run: () => (folderEdit = { folder: null, parentId: f.id }) },
+      { label: t('app.sidebar.editFolder'), icon: 'edit', run: () => (folderEdit = { folder: f, parentId: f.parentId }) },
+      ...(nested ? [{ label: t('app.sidebar.moveTop'), icon: 'up', run: () => reparent(f.id, null) }] : []),
       { separator: true },
-      { label: `Connect to all ${all.length ? `(${all.length})` : ''} in a broadcast grid`, icon: 'cast', disabled: !all.length, run: () => store.openGrid(all.map((h) => h.id), f.name) },
-      { label: 'Show in Hosts', icon: 'server', run: () => store.openSection('hosts', { path: `folder:${f.id}` }) },
-      { label: 'Manage folders…', icon: 'layers', run: () => store.openSection('hosts', { path: 'folders' }) },
+      { label: all.length ? t('app.sidebar.connectAllCount', { count: all.length }) : t('app.sidebar.connectAll'), icon: 'cast', disabled: !all.length, run: () => store.openGrid(all.map((h) => h.id), f.name) },
+      { label: t('app.sidebar.showInHosts'), icon: 'server', run: () => store.openSection('hosts', { path: `folder:${f.id}` }) },
+      { label: t('app.sidebar.manageFolders'), icon: 'layers', run: () => store.openSection('hosts', { path: 'folders' }) },
     ];
   }
 
@@ -268,8 +269,8 @@
       for (const c of children(folder)) if (depth < 6) add(c, depth + 1);
     };
     add(f, 0);
-    if (items.length === 1) items.push({ label: 'No hosts yet', icon: 'info', disabled: true });
-    items.push({ separator: true }, ...folderItems(id).slice(1, 3), { label: 'Expand the sidebar', icon: 'sidebar', run: () => setCompact(false) });
+    if (items.length === 1) items.push({ label: t('app.sidebar.noHostsYet'), icon: 'info', disabled: true });
+    items.push({ separator: true }, ...folderItems(id).slice(1, 3), { label: t('app.expandSidebar'), icon: 'sidebar', run: () => setCompact(false) });
     menuAtEl(el, items);
   }
 
@@ -362,7 +363,7 @@
     const f = lib.folders.find((x) => x.id === id);
     if (!f || (f.parentId ?? null) === parentId) return;
     if (parentId && folderSubtree(lib, id).has(parentId)) {
-      store.toast('warning', `${f.name} can't go inside itself`, 'Pick a folder outside it.');
+      store.toast('warning', t('app.sidebar.cantNest', { folder: f.name }), t('app.sidebar.cantNestBody'));
       return;
     }
     const before = f.parentId;
@@ -370,18 +371,23 @@
     try {
       await api.folderSave({ ...$state.snapshot(f), parentId } as Folder);
       if (parentId) toggle(parentId, true);
-      store.toast('success', `Moved ${f.name} ${to ? `into ${to.name}` : 'to the top level'}`, undefined, {
-        label: 'Undo',
+      store.toast('success', to ? t('app.sidebar.movedInto', { folder: f.name, target: to.name }) : t('app.sidebar.movedTop', { folder: f.name }), undefined, {
+        label: t('common.actions.undo'),
         run: () => {
           const now = store.library.folders.find((x) => x.id === id);
-          if (now) api.folderSave({ ...$state.snapshot(now), parentId: before } as Folder).catch((er) => store.error('Not undone', er));
+          if (now) api.folderSave({ ...$state.snapshot(now), parentId: before } as Folder).catch((er) => store.error(t('app.sidebar.notUndone'), er));
         },
       });
     } catch (er) {
-      store.error('Folder not moved', er);
+      store.error(t('app.sidebar.notMoved'), er);
     }
   }
 </script>
+
+<!-- A translated hint: <b> in the message is the link, <code> a search token. -->
+{#snippet withLink(k: string, onclick: () => void)}
+  {#each tParts(k) as part, i (i)}{#if part.tag === 'b'}<button class="link" {onclick}>{part.text}</button>{:else if part.tag}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}
+{/snippet}
 
 {#snippet hostRow(h: Host, key: string, inset: number, parent: string | null)}
   {@const env = store.envOf(h)}
@@ -407,7 +413,7 @@
     onkeydown={rowKey}
     onfocus={() => (focusKey = key)}
     oncontextmenu={(e) => store.openMenu(e, hostMenu(h))}
-    title="{userAtHost(lib, h)} · Ctrl+click or middle-click opens another session"
+    title={t('app.sidebar.hostTitle', { target: userAtHost(lib, h) })}
   >
     <span class="dot {statusClass(store.conn[h.id]?.state)}"></span>
     {#if color}<span class="hc" style="background:{color}"></span>{/if}
@@ -482,7 +488,7 @@
     onkeydown={rowKey}
     onfocus={() => (focusKey = key)}
     oncontextmenu={(e) => store.openMenu(e, hostMenu(h))}
-    title="{h.label} · {userAtHost(lib, h)}{env !== 'none' ? ` · ${env}` : ''}"
+    title="{h.label} · {userAtHost(lib, h)}{env !== 'none' ? ` · ${t(`common.env.${env}`)}` : ''}"
   >
     {initials(h.label)}
     <span class="dot {statusClass(store.conn[h.id]?.state)}"></span>
@@ -492,10 +498,10 @@
 <aside class="side" class:compact>
   {#if compact}
     <div class="top">
-      <button class="btn pri icon" title="New host ({pretty(binding(store.settings, 'newHost'))})" aria-label="New host" onclick={() => store.newHost()}><Icon name="plus" size={15} /></button>
-      <button class="btn icon" title="New local terminal ({pretty(binding(store.settings, 'newLocal'))})" aria-label="New local terminal" onclick={() => store.openLocal()}><Icon name="term" size={15} /></button>
+      <button class="btn pri icon" title={t('app.withShortcut', { label: t('app.newHost'), key: pretty(binding(store.settings, 'newHost')) })} aria-label={t('app.newHost')} onclick={() => store.newHost()}><Icon name="plus" size={15} /></button>
+      <button class="btn icon" title={t('app.withShortcut', { label: t('app.newLocal'), key: pretty(binding(store.settings, 'newLocal')) })} aria-label={t('app.newLocal')} onclick={() => store.openLocal()}><Icon name="term" size={15} /></button>
     </div>
-    <div class="rail scroll" role="tree" aria-label="Hosts" bind:this={treeEl}>
+    <div class="rail scroll" role="tree" aria-label={t('app.sections.hosts')} bind:this={treeEl}>
       {#each favorites as h (h.id)}{@render railHost(h, `cfav:${h.id}`)}{/each}
       {#if favorites.length && (rootFolders.length || loose.length)}<hr />{/if}
       {#each rootFolders as f (f.id)}
@@ -504,7 +510,7 @@
           style={safeColor(f.defaults.color) ? `--hc:${safeColor(f.defaults.color)}` : ''}
           role="treeitem"
           aria-selected="false"
-          aria-label="{f.name}, {counts.get(f.id) ?? 0} hosts"
+          aria-label="{f.name}, {t('common.count.hosts', { count: counts.get(f.id) ?? 0 })}"
           tabindex={tabFor(`cf:${f.id}`)}
           data-nav="cf:{f.id}"
           data-kind="folder"
@@ -513,7 +519,7 @@
           onkeydown={rowKey}
           onfocus={() => (focusKey = `cf:${f.id}`)}
           oncontextmenu={(e) => store.openMenu(e, folderItems(f.id))}
-          title="{f.name} · {counts.get(f.id) ?? 0} hosts"
+          title="{f.name} · {t('common.count.hosts', { count: counts.get(f.id) ?? 0 })}"
         >
           <Icon name="folder" size={15} />
           <span class="ini">{initials(f.name).slice(0, 2)}</span>
@@ -521,34 +527,34 @@
       {/each}
       {#each loose as h (h.id)}{@render railHost(h, `cl:${h.id}`)}{/each}
     </div>
-    <button class="iconbtn expand" title="Expand the sidebar" aria-label="Expand the sidebar" onclick={() => setCompact(false)}><Icon name="sidebar" size={15} /></button>
+    <button class="iconbtn expand" title={t('app.expandSidebar')} aria-label={t('app.expandSidebar')} onclick={() => setCompact(false)}><Icon name="sidebar" size={15} /></button>
   {:else}
     <div class="top">
-      <button class="btn pri wide" onclick={() => store.newHost()} title="New host ({pretty(binding(store.settings, 'newHost'))})"><Icon name="plus" size={15} />New host</button>
-      <button class="btn icon" title="New local terminal ({pretty(binding(store.settings, 'newLocal'))})" aria-label="New local terminal" onclick={() => store.openLocal()}><Icon name="term" size={15} /></button>
-      <button class="btn icon" title="Compact sidebar" aria-label="Compact sidebar" onclick={() => setCompact(true)}><Icon name="sidebar" size={15} /></button>
+      <button class="btn pri wide" onclick={() => store.newHost()} title={t('app.withShortcut', { label: t('app.newHost'), key: pretty(binding(store.settings, 'newHost')) })}><Icon name="plus" size={15} />{t('app.newHost')}</button>
+      <button class="btn icon" title={t('app.withShortcut', { label: t('app.newLocal'), key: pretty(binding(store.settings, 'newLocal')) })} aria-label={t('app.newLocal')} onclick={() => store.openLocal()}><Icon name="term" size={15} /></button>
+      <button class="btn icon" title={t('app.compactSidebar')} aria-label={t('app.compactSidebar')} onclick={() => setCompact(true)}><Icon name="sidebar" size={15} /></button>
     </div>
     {#if lib.hosts.length}
-      <div class="filter" title={QUERY_HINT}>
+      <div class="filter" title={queryHint()}>
         <Icon name="search" size={13} />
-        <input bind:this={filterEl} bind:value={query} placeholder="Filter hosts" aria-label="Filter hosts. {QUERY_HINT}" spellcheck="false" onkeydown={filterKey} />
-        {#if query}<button class="iconbtn sm" aria-label="Clear filter" onclick={() => { query = ''; filterEl?.focus(); }}><Icon name="x" size={11} /></button>{/if}
+        <input bind:this={filterEl} bind:value={query} placeholder={t('app.sidebar.filter')} aria-label={t('app.sidebar.filterAria', { hint: queryHint() })} spellcheck="false" onkeydown={filterKey} />
+        {#if query}<button class="iconbtn sm" aria-label={t('app.sidebar.clearFilter')} onclick={() => { query = ''; filterEl?.focus(); }}><Icon name="x" size={11} /></button>{/if}
       </div>
     {/if}
-    <div class="tree scroll" role="tree" aria-label="Hosts" bind:this={treeEl}>
+    <div class="tree scroll" role="tree" aria-label={t('app.sections.hosts')} bind:this={treeEl}>
       {#if searching}
-        <div class="sec">Results<span class="secn">{results.length}</span></div>
+        <div class="sec">{t('app.sidebar.results')}<span class="secn">{results.length}</span></div>
         {#each results as h (h.id)}{@render hostRow(h, `r:${h.id}`, 0, null)}{/each}
         {#if !results.length}
-          <div class="hint">No hosts match. Try <span class="mono">tag:</span>, <span class="mono">env:prod</span> or <span class="mono">is:fav</span>, or <button class="link" onclick={() => (query = '')}>clear the filter</button>.</div>
+          <div class="hint">{@render withLink('app.sidebar.noMatch', () => (query = ''))}</div>
         {/if}
       {:else}
         {#if favorites.length}
-          <div class="sec">Favorites</div>
+          <div class="sec">{t('app.sidebar.favorites')}</div>
           {#each favorites as h (h.id)}{@render hostRow(h, `fav:${h.id}`, 0, null)}{/each}
         {/if}
         {#if rootFolders.length || loose.length}
-          <div class="sec">Hosts</div>
+          <div class="sec">{t('app.sections.hosts')}</div>
         {/if}
         {#each rootFolders as f (f.id)}{@render folderNode(f, 0, null)}{/each}
         <div
@@ -556,16 +562,16 @@
           class:drop={dropTarget === 'root'}
           class:armed={!!dragFolder}
           role="group"
-          aria-label="Hosts outside folders"
+          aria-label={t('app.sidebar.loose')}
           ondragover={(e) => over(e, null)}
           ondragleave={(e) => leave(e, null)}
           ondrop={(e) => drop(e, null)}
         >
           {#each loose as h (h.id)}{@render hostRow(h, `h:${h.id}`, 0, null)}{/each}
-          {#if dropTarget === 'root'}<div class="droptip">{dragFolder ? 'Move to the top level' : 'Move out of folders'}</div>{/if}
+          {#if dropTarget === 'root'}<div class="droptip">{dragFolder ? t('app.sidebar.moveTop') : t('app.sidebar.moveOut')}</div>{/if}
         </div>
         {#if !lib.hosts.length}
-          <div class="hint">No hosts yet. Add one, or <button class="link" onclick={() => store.openSection('hosts', { path: 'import' })}>import your ~/.ssh/config</button>.</div>
+          <div class="hint">{@render withLink('app.sidebar.empty', () => store.openSection('hosts', { path: 'import' }))}</div>
         {/if}
       {/if}
     </div>
@@ -574,7 +580,7 @@
     {#each SECTIONS as s (s.id)}
       {@const badge = s.id === 'transfers' ? store.transfers.filter((t) => t.state === 'running' || t.state === 'queued').length : s.id === 'tunnels' ? Object.values(store.tunnelStatus).filter((t) => t.status === 'running').length : s.id === 'agents' ? store.agents.filter((a) => a.state === 'waiting').length : 0}
       {@const key = s.id === 'hosts' || s.id === 'transfers' || s.id === 'settings' ? pretty(binding(store.settings, s.id)) : ''}
-      <button class="nav" class:on={store.activeTab?.kind === 'section' && store.activeTab.section === s.id} title={key ? `${s.label} (${key})` : s.label} aria-label={s.label} onclick={() => store.openSection(s.id)}>
+      <button class="nav" class:on={store.activeTab?.kind === 'section' && store.activeTab.section === s.id} title={key ? t('app.withShortcut', { label: s.label, key }) : s.label} aria-label={s.label} onclick={() => store.openSection(s.id)}>
         <Icon name={s.icon} size={16} />
         {#if badge}<i class:warn={s.id === 'agents'}>{badge}</i>{/if}
       </button>

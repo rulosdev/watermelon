@@ -1,0 +1,37 @@
+{
+  "groups": {
+    "general": "General",
+    "hosts": "Hosts",
+    "tabs": "Pestañas",
+    "terminal": "Terminal",
+    "files": "Archivos",
+    "palette": "Paleta de comandos",
+    "editor": "Editor"
+  },
+  "actions": {
+    "palette": "Paleta de comandos",
+    "paletteAlt": "Paleta de comandos (también dentro de una terminal)",
+    "shortcuts": "Atajos de teclado",
+    "settings": "Configuración",
+    "lock": "Bloquear Watermelon",
+    "newHost": "Nuevo host",
+    "hosts": "Abrir hosts",
+    "newLocal": "Nueva terminal local",
+    "closeTab": "Cerrar pestaña",
+    "nextTab": "Pestaña siguiente",
+    "prevTab": "Pestaña anterior",
+    "reopenTab": "Reabrir pestaña cerrada",
+    "toggleFiles": "Archivos junto a la terminal",
+    "findInTerminal": "Buscar en la terminal",
+    "historySearch": "Buscar en el historial de comandos",
+    "splitTerminal": "Dividir la terminal",
+    "copy": "Copiar selección",
+    "paste": "Pegar",
+    "zoomIn": "Texto más grande",
+    "zoomOut": "Texto más pequeño",
+    "zoomReset": "Restablecer tamaño del texto",
+    "openSftp": "Pestaña SFTP completa en la carpeta actual",
+    "broadcast": "Difundir a los hosts de esta carpeta",
+    "transfers": "Transferencias"
+  }
+}

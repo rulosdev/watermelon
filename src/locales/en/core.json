@@ -1,0 +1,260 @@
+{
+  "vault": {
+    "unlock": {
+      "title": "Unlock Watermelon",
+      "message": "Enter your master password to open the vault."
+    },
+    "create": {
+      "title": "Create your master password",
+      "message": "It encrypts your vault on this computer. Nobody can reset it for you, so pick one you will remember."
+    },
+    "change": {
+      "title": "Change the master password",
+      "message": "From now on the vault opens with the new password. If you forget it, only a recovery key gets you back in."
+    },
+    "recover": {
+      "title": "Use your recovery key",
+      "message": "Type the recovery key you saved, then choose a new master password."
+    },
+    "confirm": {
+      "title": "Confirm with your master password"
+    },
+    "error": {
+      "wrongPassword": "Wrong master password. Try again.",
+      "enterPassword": "Enter your master password.",
+      "tooShort": "The master password needs at least {min} characters.",
+      "mismatch": "The two passwords don't match.",
+      "sameAsCurrent": "The new password is the same as the current one.",
+      "enterCurrent": "Enter your current master password.",
+      "currentWrong": "The current password is wrong.",
+      "enterRecoveryKey": "Type your recovery key.",
+      "recoveryKeyWrong": "That recovery key doesn't open this vault."
+    },
+    "reason": {
+      "newRecoveryKey": "Make a new recovery key. The current one stops working.",
+      "firstRecoveryKey": "Make a recovery key for this vault.",
+      "removeRecoveryKey": "Remove the recovery key. Afterwards only the master password opens this vault.",
+      "syncPairing": "Show a code to add a device to sync.",
+      "exportKey": "Save the private key “{name}” to a file."
+    },
+    "recoveryKey": {
+      "title": "Your recovery key",
+      "message": "If you forget the master password, this key opens the vault and lets you set a new one. It is shown only now, and anyone who has it can open the vault: keep it in a password manager or on paper, away from this computer. It takes effect when you press Done.",
+      "ack": "I saved my recovery key somewhere safe"
+    },
+    "notUpgraded": {
+      "title": "Vault not upgraded yet"
+    }
+  },
+  "field": {
+    "password": "Password",
+    "passphrase": "Passphrase",
+    "repeatPassphrase": "Repeat passphrase",
+    "backupPassword": "Backup password",
+    "repeatPassword": "Repeat password"
+  },
+  "key": {
+    "newPassphrase": {
+      "title": "Passphrase for “{name}”",
+      "emptyOk": "Leave both empty to store the key without a passphrase."
+    },
+    "changePassphrase": {
+      "title": "New passphrase for “{name}”"
+    },
+    "importPassphrase": {
+      "title": "Passphrase for {name}",
+      "instructions": "The key is stored in the vault with the same passphrase."
+    },
+    "error": {
+      "passphraseMismatch": "The passphrases don't match",
+      "enterPassphrase": "Enter a passphrase",
+      "wrongPassphrase": "Wrong passphrase"
+    }
+  },
+  "keyPassphrase": {
+    "title": "Unlock key “{name}”",
+    "instructions": "The key stays unlocked in memory for an hour, or until Watermelon locks."
+  },
+  "ki": {
+    "title": "{host} ({target}) asks"
+  },
+  "password": {
+    "title": "Password for {user}@{host}",
+    "newKeyNote": "A password is saved for this host, but this server's key was only just accepted, so it isn't sent by itself. Enter it to continue.",
+    "elsewhereNote": "The saved password was for {was}, not {here}. Enter it again to use it here.",
+    "elsewhereMoreNote": "The saved password was for {was} and others, not {here}. Enter it again to use it here.",
+    "savedRejected": "The saved password was rejected",
+    "wrong": "Wrong password, try again"
+  },
+  "sudo": {
+    "title": "sudo on {host}",
+    "instructions": "Your sudo password is sent to the server once and never saved.",
+    "wrong": "Wrong password"
+  },
+  "offerKey": {
+    "title": "Offer this key?",
+    "message": "These settings aren't saved yet, so Watermelon asks first: sign in to {target} with the key “{name}”? The server learns that you hold this key.",
+    "action": "Use the key"
+  },
+  "agentUse": {
+    "title": "Allow agent use?",
+    "message": {
+      "login": "{host} ({target}) asks your SSH agent to sign a login as “{word}” with the key {fingerprint}.\n\nOnly allow this if you just started that on the server: while it can use your agent, the server can log in elsewhere as you.",
+      "loginNamed": "{host} ({target}) asks your SSH agent to sign a login as “{word}” with the key “{name}” ({fingerprint}).\n\nOnly allow this if you just started that on the server: while it can use your agent, the server can log in elsewhere as you.",
+      "fileSignature": "{host} ({target}) asks your SSH agent to sign a file signature (namespace “{word}”) with the key {fingerprint}.\n\nOnly allow this if you just started that on the server: while it can use your agent, the server can log in elsewhere as you.",
+      "fileSignatureNamed": "{host} ({target}) asks your SSH agent to sign a file signature (namespace “{word}”) with the key “{name}” ({fingerprint}).\n\nOnly allow this if you just started that on the server: while it can use your agent, the server can log in elsewhere as you.",
+      "signature": "{host} ({target}) asks your SSH agent to sign a signature with the key {fingerprint}.\n\nOnly allow this if you just started that on the server: while it can use your agent, the server can log in elsewhere as you.",
+      "signatureNamed": "{host} ({target}) asks your SSH agent to sign a signature with the key “{name}” ({fingerprint}).\n\nOnly allow this if you just started that on the server: while it can use your agent, the server can log in elsewhere as you."
+    },
+    "deny": "Deny",
+    "window": "Allow for 10 minutes on this connection",
+    "once": "Allow once"
+  },
+  "run": {
+    "prod": {
+      "title": "Run on production?",
+      "message": {
+        "one": "This runs on {count} production host: {hosts}.\n\n{command}",
+        "other": "This runs on {count} production hosts: {hosts}.\n\n{command}"
+      },
+      "action": "Run it"
+    }
+  },
+  "conflict": {
+    "title": {
+      "one": "This item already exists",
+      "other": "{count} items already exist"
+    },
+    "messageOne": "{name} is already there. What should happen to it?",
+    "messageMany": "Including {name}. Choose what happens to all of them.",
+    "cancel": "Cancel transfer",
+    "skip": "Skip existing",
+    "rename": "Keep both",
+    "newer": "Replace if newer",
+    "overwrite": "Replace all"
+  },
+  "backup": {
+    "protect": {
+      "title": "Protect the backup",
+      "instructions": "The backup contains your passwords and keys. You need this password to restore it."
+    },
+    "open": {
+      "title": "Open the backup"
+    },
+    "error": {
+      "mismatch": "The passwords don't match",
+      "tooShort": "Use at least 8 characters",
+      "wrongPassword": "Wrong password, try again"
+    },
+    "yours": {
+      "title": "Is this backup yours?",
+      "leave": "Leave them out",
+      "keep": "Keep them"
+    }
+  },
+  "sync": {
+    "deviceJoined": {
+      "title": "A device joined your sync",
+      "body": "“{name}” ({fingerprint}) was added. If you don't know it, revoke it in Sync & devices.",
+      "bodyBy": "“{name}” ({fingerprint}) was added by “{by}”. If you don't know it, revoke it in Sync & devices.",
+      "bodyVia": "“{name}” ({fingerprint}) was added (this device heard of it from “{via}”). If you don't know it, revoke it in Sync & devices.",
+      "bodyByVia": "“{name}” ({fingerprint}) was added by “{by}” (this device heard of it from “{via}”). If you don't know it, revoke it in Sync & devices."
+    },
+    "pair": {
+      "title": "Add a device to sync",
+      "message": "On the new device, open Sync & devices, choose Join an existing sync, pick the same synced folder and type this code. Keep this window open: when the new device asks to join, you confirm it here."
+    },
+    "addDevice": {
+      "title": "Add “{name}” to sync?",
+      "message": "Add it only if the new device shows this same code: {code}. It will read everything this device syncs, saved passwords and the private keys you chose included.",
+      "add": "Add device",
+      "cancel": "Don't add"
+    },
+    "join": {
+      "title": "Join an existing sync",
+      "message": "On a device that already syncs, open Sync & devices and choose Add a device. Type the code it shows.",
+      "retry": "{error}. Check the code and type it again.",
+      "label": "Pairing code"
+    },
+    "waiting": {
+      "title": "Waiting for the other device",
+      "message": "Check that the device that showed the code shows this same code, then choose Add device there. This window closes by itself when it is done; closing it stops joining."
+    },
+    "leftLocally": {
+      "title": "Left the sync on this device only",
+      "body": "The sync folder couldn't be reached, so your other devices still count this one. Revoke it on one of them."
+    },
+    "revoked": {
+      "title": {
+        "one": "Device revoked",
+        "other": "Devices revoked"
+      },
+      "body": {
+        "one": "{who} can't read anything synced from now on, and nothing it writes is merged. Once every device shows the new key in Sync & devices, change the passwords and rotate the keys it held.",
+        "other": "{who} can't read anything synced from now on, and nothing they write is merged. Once every device shows the new key in Sync & devices, change the passwords and rotate the keys they held."
+      },
+      "bodyPending": {
+        "one": "{who} can't read anything synced from now on, and nothing it writes is merged. Once every device shows the new key in Sync & devices, change the passwords and rotate the keys it held. The change goes out with the next sync ({error}).",
+        "other": "{who} can't read anything synced from now on, and nothing they write is merged. Once every device shows the new key in Sync & devices, change the passwords and rotate the keys they held. The change goes out with the next sync ({error})."
+      }
+    },
+    "failed": {
+      "title": "Sync failed"
+    },
+    "skipped": {
+      "title": "Sync skipped some devices"
+    }
+  },
+  "openLocal": {
+    "kept": {
+      "title": {
+        "one": "{count} unsaved edit kept",
+        "other": "{count} unsaved edits kept"
+      },
+      "body": "Changes made in another app never reached the server. They are in {dir}"
+    },
+    "tooLarge": {
+      "title": "Not uploaded: the file is too large"
+    },
+    "saved": {
+      "title": "Saved to the server"
+    },
+    "failed": {
+      "title": "Upload failed",
+      "body": "{name}: {error}. Your edits are kept, and Watermelon tries again every 30 seconds."
+    },
+    "notUploaded": {
+      "conflict": "Not uploaded: the server copy changed",
+      "timeUp": "Not uploaded: Watermelon stopped watching it after 4 hours",
+      "body": "Your version of {name} is kept as {path}"
+    },
+    "notKept": {
+      "title": "Not uploaded, and not copied aside",
+      "body": "{name}: {error}. Your version is still at {path}"
+    },
+    "stopped": {
+      "title": "No longer uploading changes",
+      "body": "{name} was open for 4 hours. Open it again to keep editing it."
+    }
+  },
+  "transfer": {
+    "skipped": {
+      "title": {
+        "one": "{count} item skipped in “{name}”",
+        "other": "{count} items skipped in “{name}”"
+      },
+      "body": "Not copied: {list}"
+    }
+  },
+  "termLog": {
+    "stopped": {
+      "title": "Terminal log stopped",
+      "body": "Writing the log failed: {error}"
+    }
+  },
+  "promptWindow": {
+    "failed": {
+      "title": "Could not open the Watermelon prompt window"
+    }
+  }
+}

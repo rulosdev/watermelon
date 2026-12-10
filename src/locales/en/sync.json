@@ -1,0 +1,142 @@
+{
+  "title": "Sync & devices",
+  "sub": "Off by default · end-to-end encrypted",
+  "errorTitle": "Sync",
+  "syncNow": "Sync now",
+  "toggle": "Sync",
+  "reading": "Reading sync status…",
+  "offToast": "Sync is off",
+  "offToastDetail": "Everything stays on this device.",
+  "pickFolder": "Choose a folder you already sync (Syncthing, Dropbox, iCloud Drive, OneDrive)",
+  "onToast": "Sync is on",
+  "onToastDetail": "Encrypted files go to {folder}",
+  "pickSyncFolder": "Choose the sync folder",
+  "synced": "Synced",
+  "upToDate": "Already up to date",
+  "syncedDetail": "{added} added · {updated} updated · {deleted} removed",
+  "devicesSkipped": "Some devices were skipped",
+  "deviceAdded": "{name} added",
+  "deviceAddedDetail": "It syncs with this device from now on.",
+  "fileDeleted": "This device's file was deleted",
+  "noFile": "There was no file to delete",
+  "fileDeletedDetail": "What your other devices already merged stays on them.",
+  "revoked": "{name} revoked",
+  "revokedWithAdded": {
+    "one": "{name} and {count} device it added revoked",
+    "other": "{name} and {count} devices it added revoked"
+  },
+  "revokedDetail": "The sync key was rotated. Your other devices switch to the new one on their next sync.",
+  "revokeFailed": "Device not revoked",
+  "left": "Left the sync",
+  "leftDetail": "This device's files were deleted from the folder. Everything synced so far stays here.",
+  "pickJoinFolder": "Choose the folder the other device syncs to",
+  "joined": "Joined the sync",
+  "joinedDetail": "{added} added · {updated} updated",
+  "what": {
+    "title": "What to sync",
+    "hosts": {
+      "label": "Hosts & folders",
+      "sub": "Including tunnels and known host keys"
+    },
+    "identities": {
+      "label": "Identities",
+      "sub": "Saved passwords go with them"
+    },
+    "snippets": {
+      "label": "Snippets"
+    },
+    "settings": {
+      "label": "Settings & themes",
+      "sub": "Shortcuts and highlight rules too"
+    },
+    "history": {
+      "label": "Command history",
+      "sub": "Off by default: stays on each device"
+    },
+    "privateKeys": "Private keys",
+    "privateKeysHint": "{synced} of {total} · chosen per key"
+  },
+  "on": {
+    "encryptedLast": "Everything is encrypted on this device before it leaves. The storage only ever sees encrypted files. Last sync {ago}.",
+    "encryptedNever": "Everything is encrypted on this device before it leaves. The storage only ever sees encrypted files. Not synced yet.",
+    "removedBy": "“{name}” removed this one from sync, so it no longer syncs. Everything stays on this device. To sync again, leave this sync, then join from a device that syncs.",
+    "removedByUnknown": "Another device removed this one from sync, so it no longer syncs. Everything stays on this device. To sync again, leave this sync, then join from a device that syncs.",
+    "leave": "Leave this sync",
+    "waiting": "This device doesn't have the newest sync key yet, so it keeps its changes to itself until one of your other devices gives it the key (on their next sync).",
+    "noKey": "This device isn't in a sync yet. Sync now starts one, or join from a device that already syncs."
+  },
+  "off": {
+    "intro": "Sync is off and nothing leaves this computer. Turn it on to keep hosts, the keys you choose, snippets and settings the same on all your devices, through storage you already own. No account needed.",
+    "removeOffer": "The sync folder still holds this device's encrypted file. Delete it? Your other devices keep what they already merged.",
+    "deleteIt": "Delete it",
+    "keepIt": "Keep it"
+  },
+  "where": {
+    "title": "Where to sync",
+    "folder": "A folder you already sync",
+    "folderHint": "Syncthing, Dropbox, iCloud Drive, OneDrive",
+    "noFolder": "No folder chosen",
+    "change": "Change…",
+    "server": "Self-hosted Watermelon server",
+    "serverHint": "Stores only encrypted blobs",
+    "git": "Git repository",
+    "gitHint": "Any host · encrypted files",
+    "webdav": "WebDAV",
+    "webdavHint": "Nextcloud and similar",
+    "later": "coming later"
+  },
+  "join": {
+    "title": "Join an existing sync",
+    "intro": "On a device that already syncs, open Sync & devices and choose “Add a device”. Here, pick the same synced folder and choose Join: you type the code in the Watermelon window, which then shows a code to compare with the other device.",
+    "folder": "Synced folder",
+    "notChosen": "Not chosen",
+    "waiting": "Type the code in the Watermelon window, then check that both devices show the same code.",
+    "button": "Join"
+  },
+  "devices": {
+    "title": "Devices",
+    "nameLabel": "Device name",
+    "revoked": "revoked",
+    "seen": "seen {ago}",
+    "fingerprintTitle": "Fingerprint of its sync keys",
+    "addedBy": "added by {name}",
+    "thisDevice": "this device",
+    "oldKey": "old key",
+    "oldKeyTitle": "It hasn't synced since the sync key changed",
+    "stale": "stale",
+    "revoke": "Revoke",
+    "onlyThis": "Only this device so far.",
+    "pairWaiting": "Waiting for the new device",
+    "pairWaitingHint": "The code is in the Watermelon window. Keep it open until the new device asks to join; you confirm it there.",
+    "add": "Add a device",
+    "addHint": "Asks for your master password, then shows a code and a QR code in the Watermelon window",
+    "addOff": "Turn sync on first"
+  },
+  "keys": {
+    "title": "Private keys to sync",
+    "intro": "Chosen keys are encrypted end-to-end like everything else and become usable on your other devices. Keys you don't pick never leave this computer.",
+    "passphraseSet": "passphrase set",
+    "noPassphrase": "no passphrase",
+    "noPassphraseTitle": "Anyone who unlocks one of your devices can use it",
+    "selected": {
+      "one": "{count} key selected",
+      "other": "{count} keys selected"
+    }
+  },
+  "revokeDialog": {
+    "title": "Revoke {name}?",
+    "confirm": "Revoke device",
+    "body": "{name} stops syncing. A new sync key is made for your other devices, which switch to it on their next sync. {name} can't read anything synced from then on, and nothing it writes is merged.",
+    "also": {
+      "one": "Also revoke the device it added: {list}",
+      "other": "Also revoke the devices it added: {list}"
+    },
+    "after": "What is already on {name} stays there. Once every device shows the new key here (no “old key” left), change the saved passwords and rotate the private keys it had, especially if it was lost or stolen. Also stop sharing the sync folder with it."
+  },
+  "leaveDialog": {
+    "title": "Leave this sync?",
+    "confirm": "Leave",
+    "body": "This device stops syncing and its encrypted files are deleted from the sync folder. Everything synced so far stays on this device, and your other devices keep what they have.",
+    "again": "To sync again, join from a device that syncs (Add a device there)."
+  }
+}

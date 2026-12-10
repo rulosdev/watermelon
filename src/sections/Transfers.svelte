@@ -6,6 +6,7 @@
   import Sparkline from '../components/Sparkline.svelte';
   import { api, isTauri, pickFiles, revealPath } from '../lib/api';
   import { profileKey, store, fmtBytes, fmtRate, fmtDuration, fmtAgo } from '../lib/state.svelte';
+  import { fmtNumber, t } from '../lib/i18n.svelte';
   import type { TransferInfo, TransferRequest } from '../lib/types';
   import { baseName, joinPath, shownName } from './parts/SftpFiles';
   import { fadeOut, flip, riseIn } from '../lib/motion';
@@ -71,6 +72,17 @@
   const peak = $derived(Math.max(0, ...speed));
   const limit = $derived(store.settings?.transfers.bandwidthLimitKbps ?? 0);
   const parallel = $derived(store.settings?.transfers.parallelFiles ?? 4);
+  /** "2 active · 1 queued · 4 in parallel": separate phrases, each agreeing with its own count. */
+  const queueSummary = $derived(
+    [
+      t('transfers.queue.active', { count: counts.running }),
+      t('transfers.queue.queued', { count: counts.queued }),
+      counts.paused ? t('transfers.queue.paused', { count: counts.paused }) : '',
+      t('transfers.queue.parallel', { count: parallel }),
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  );
   const hosts = $derived([...store.library.hosts].filter((h) => !h.archived).sort((a, b) => Number(store.conn[b.id]?.state === 'connected') - Number(store.conn[a.id]?.state === 'connected') || a.label.localeCompare(b.label)));
 
   function rank(t: TransferInfo): number {
@@ -117,11 +129,11 @@
   }
 
   /** Paths come from servers: control, bidi and invisible characters are shown escaped. */
-  function route(t: TransferInfo): string {
-    const [src, dst] = [shownName(t.source), shownName(t.dest)];
-    if (t.direction === 'upload') return `${src} → ${t.hostLabel}:${dst}`;
-    if (t.direction === 'download') return `${t.hostLabel}:${src} → ${dst}`;
-    return `${t.hostLabel}:${src} → ${t.destHostLabel ?? 'the server'}:${dst}`;
+  function route(x: TransferInfo): string {
+    const [src, dst] = [shownName(x.source), shownName(x.dest)];
+    if (x.direction === 'upload') return `${src} → ${x.hostLabel}:${dst}`;
+    if (x.direction === 'download') return `${x.hostLabel}:${src} → ${dst}`;
+    return `${x.hostLabel}:${src} → ${x.destHostLabel ?? t('transfers.theServer')}:${dst}`;
   }
 
   function dirIcon(t: TransferInfo): string {
@@ -129,10 +141,10 @@
   }
 
   /** "retry n/4", as the backend counts it (it writes the count into the error). */
-  function retryLabel(t: TransferInfo): string {
-    const m = /retry (\d+)\/(\d+)/.exec(t.error ?? '');
-    if (m) return `retry ${m[1]}/${m[2]}`;
-    return `retry ${Math.min(Math.max(t.attempts, 1), MAX_RETRIES)}/${MAX_RETRIES}`;
+  function retryLabel(x: TransferInfo): string {
+    const m = /retry (\d+)\/(\d+)/.exec(x.error ?? '');
+    if (m) return t('transfers.queue.retry', { n: Number(m[1]), max: Number(m[2]) });
+    return t('transfers.queue.retry', { n: Math.min(Math.max(x.attempts, 1), MAX_RETRIES), max: MAX_RETRIES });
   }
 
   /** The error without the retry counter the badge already shows. */
@@ -141,31 +153,36 @@
   }
 
   /** Where a finished transfer can be looked at: the server folder, or the local file. */
-  function destination(t: TransferInfo): { label: string; icon: string; run: () => void } | null {
-    if (t.state !== 'done') return null;
-    if (t.direction === 'upload') return { label: `Open ${shownName(t.dest)} on ${t.hostLabel}`, icon: 'folderOpen', run: () => store.openSftp(t.hostId, t.dest) };
-    if (t.direction === 'remote' && t.destHostId) return { label: `Open ${shownName(t.dest)} on ${t.destHostLabel ?? 'the server'}`, icon: 'folderOpen', run: () => store.openSftp(t.destHostId!, t.dest) };
-    if (t.direction === 'download' && isTauri) {
-      const p = joinPath(t.dest, t.name);
-      return { label: 'Show in folder', icon: 'folderOpen', run: () => revealPath(p).catch((e) => store.error('Could not open the folder', e)) };
+  function destination(x: TransferInfo): { label: string; icon: string; run: () => void } | null {
+    if (x.state !== 'done') return null;
+    if (x.direction === 'upload') return { label: t('transfers.history.openOn', { name: shownName(x.dest), host: x.hostLabel }), icon: 'folderOpen', run: () => store.openSftp(x.hostId, x.dest) };
+    if (x.direction === 'remote' && x.destHostId) {
+      const label = x.destHostLabel ? t('transfers.history.openOn', { name: shownName(x.dest), host: x.destHostLabel }) : t('transfers.history.openOnServer', { name: shownName(x.dest) });
+      return { label, icon: 'folderOpen', run: () => store.openSftp(x.destHostId!, x.dest) };
+    }
+    if (x.direction === 'download' && isTauri) {
+      const p = joinPath(x.dest, x.name);
+      return { label: t('transfers.history.showInFolder'), icon: 'folderOpen', run: () => revealPath(p).catch((e) => store.error(t('transfers.error.openFolder'), e)) };
     }
     return null;
   }
 
-  function took(t: TransferInfo): string {
-    if (!t.startedAt || !t.finishedAt) return '';
-    return fmtDuration(Math.max(0.1, (t.finishedAt - t.startedAt) / 1000)).replace(/^0 s$/, '< 1 s');
+  function took(x: TransferInfo): string {
+    if (!x.startedAt || !x.finishedAt) return '';
+    const secs = Math.max(0.1, (x.finishedAt - x.startedAt) / 1000);
+    // fmtDuration rounds to whole seconds: under half a second would read "0 s"
+    return Math.round(secs) < 1 ? t('transfers.history.underSecond') : fmtDuration(secs);
   }
 
   function limitLabel(kbps: number): string {
-    return kbps ? fmtRate(kbps * 1024) : 'No limit';
+    return kbps ? fmtRate(kbps * 1024) : t('transfers.limit.none');
   }
 
   async function reloadList() {
     try {
       store.transfers = await api.transfersList();
     } catch (e) {
-      store.error('Could not refresh transfers', e);
+      store.error(t('transfers.error.refresh'), e);
     }
   }
 
@@ -177,41 +194,41 @@
     }
   }
 
-  async function retry(t: TransferInfo) {
-    await act(() => api.transferRetry(t.id), 'Could not retry');
+  async function retry(x: TransferInfo) {
+    await act(() => api.transferRetry(x.id), t('transfers.error.retry'));
     await reloadList();
   }
 
-  async function cancel(t: TransferInfo) {
-    if (t.bytesTotal > 100 * 1024 * 1024 && t.bytesDone > 0 && !(await store.confirm(`Cancel ${shownName(t.name)}?`, `${fmtBytes(t.bytesDone)} of ${fmtBytes(t.bytesTotal)} are done.`, 'Cancel transfer', true))) return;
-    await act(() => api.transferCancel(t.id), 'Could not cancel');
+  async function cancel(x: TransferInfo) {
+    if (x.bytesTotal > 100 * 1024 * 1024 && x.bytesDone > 0 && !(await store.confirm(t('transfers.cancel.title', { name: shownName(x.name) }), t('transfers.cancel.message', { done: fmtBytes(x.bytesDone), total: fmtBytes(x.bytesTotal) }), t('transfers.cancel.confirm'), true))) return;
+    await act(() => api.transferCancel(x.id), t('transfers.error.cancel'));
   }
 
   async function pauseAll() {
-    await act(() => api.transfersPauseAll(), 'Could not pause');
-    store.toast('info', 'Transfers paused', 'Resume them from the queue, or all at once with Resume all.');
+    await act(() => api.transfersPauseAll(), t('transfers.error.pause'));
+    store.toast('info', t('transfers.paused.title'), t('transfers.paused.body'));
   }
 
   async function resumeAll() {
-    const paused = store.transfers.filter((t) => t.state === 'paused');
-    const results = await Promise.allSettled(paused.map((t) => api.transferResume(t.id)));
+    const paused = store.transfers.filter((x) => x.state === 'paused');
+    const results = await Promise.allSettled(paused.map((x) => api.transferResume(x.id)));
     const failed = results.filter((r) => r.status === 'rejected').length;
-    if (failed) store.toast('error', `${failed} transfer${failed === 1 ? '' : 's'} could not resume`);
+    if (failed) store.toast('error', t('transfers.error.resumeSome', { count: failed }));
   }
 
   async function clearFinished() {
-    await act(() => api.transfersClear(), 'Could not clear the history');
+    await act(() => api.transfersClear(), t('transfers.error.clear'));
     await reloadList();
   }
 
   async function setLimit(v: string) {
     let kbps: number;
     if (v === 'custom') {
-      const r = await store.ask({ title: 'Bandwidth limit', message: 'Megabytes per second for all transfers together. 0 removes the limit.', input: limit ? String(+(limit / 1024).toFixed(2)) : '', placeholder: 'e.g. 20', confirm: 'Set limit' });
+      const r = await store.ask({ title: t('transfers.limit.label'), message: t('transfers.limit.message'), input: limit ? fmtNumber(limit / 1024, { maximumFractionDigits: 2, useGrouping: false }) : '', placeholder: t('transfers.limit.placeholder'), confirm: t('transfers.limit.set') });
       if (r === null) return;
       const mb = Number(r.replace(',', '.'));
       if (!Number.isFinite(mb) || mb < 0) {
-        store.toast('error', 'Enter a number of megabytes per second');
+        store.toast('error', t('transfers.limit.invalid'));
         return;
       }
       kbps = Math.round(mb * 1024);
@@ -246,7 +263,7 @@
   async function addFiles(directory: boolean) {
     const n = nt;
     if (!n) return;
-    const picked = await pickFiles({ title: directory ? 'Folders to upload' : 'Files to upload', directory });
+    const picked = await pickFiles({ title: directory ? t('transfers.new.pickFolders') : t('transfers.new.pickFiles'), directory });
     if (picked.length) n.files = [...new Set([...n.files, ...picked])];
   }
 
@@ -258,10 +275,10 @@
       const dest = n.dest.trim() || (await api.sftpHome(n.hostId));
       await api.transferStart({ hostId: n.hostId, direction: 'upload', sources: [...n.files], destDir: dest, conflict: n.conflict });
       const h = store.hostById(n.hostId);
-      store.toast('info', n.files.length === 1 ? `Uploading ${shownName(baseName(n.files[0]))}` : `Uploading ${n.files.length} items`, `To ${h?.label ?? 'the server'}: ${dest}`);
+      store.toast('info', n.files.length === 1 ? t('transfers.new.startedOne', { name: shownName(baseName(n.files[0])) }) : t('transfers.new.startedMany', { count: n.files.length }), h ? t('transfers.new.toHost', { host: h.label, path: dest }) : t('transfers.new.toServer', { path: dest }));
       nt = null;
     } catch (e) {
-      store.error('The upload could not start', e);
+      store.error(t('transfers.new.failed'), e);
       n.busy = false;
     }
   }
@@ -269,42 +286,42 @@
 
 <div class="page">
   <div class="page-h">
-    <h1>Transfers</h1>
-    <span class="sub">{counts.running ? `${fmtRate(counts.now)} right now` : counts.queued + counts.paused ? 'Waiting' : 'Idle'}</span>
+    <h1>{t('transfers.title')}</h1>
+    <span class="sub">{counts.running ? t('transfers.status.rate', { rate: fmtRate(counts.now) }) : counts.queued + counts.paused ? t('transfers.status.waiting') : t('transfers.status.idle')}</span>
     <div class="acts">
-      <label class="lim" title="Bandwidth limit for all transfers">
+      <label class="lim" title={t('transfers.limit.title')}>
         <Icon name="filter" size={13} />
-        <select class="input" value={LIMITS.includes(limit) ? String(limit) : 'current'} onchange={(e) => onLimit(e.currentTarget)} aria-label="Bandwidth limit">
-          {#each LIMITS as l (l)}<option value={String(l)}>{l ? `Limit: ${limitLabel(l)}` : 'Limit: none'}</option>{/each}
-          {#if !LIMITS.includes(limit)}<option value="current">Limit: {limitLabel(limit)}</option>{/if}
-          <option value="custom">Custom…</option>
+        <select class="input" value={LIMITS.includes(limit) ? String(limit) : 'current'} onchange={(e) => onLimit(e.currentTarget)} aria-label={t('transfers.limit.label')}>
+          {#each LIMITS as l (l)}<option value={String(l)}>{l ? t('transfers.limit.option', { limit: limitLabel(l) }) : t('transfers.limit.optionNone')}</option>{/each}
+          {#if !LIMITS.includes(limit)}<option value="current">{t('transfers.limit.option', { limit: limitLabel(limit) })}</option>{/if}
+          <option value="custom">{t('transfers.limit.custom')}</option>
         </select>
       </label>
-      <button class="btn" onclick={pauseAll} disabled={!counts.running && !counts.queued}><Icon name="pause" size={14} />Pause all</button>
-      <button class="btn" onclick={resumeAll} disabled={!counts.paused}><Icon name="play" size={14} />Resume all{counts.paused ? ` (${counts.paused})` : ''}</button>
-      <button class="btn" onclick={clearFinished} disabled={!history.length}><Icon name="trash" size={14} />Clear finished</button>
-      <button class="btn pri" onclick={newTransfer}><Icon name="plus" size={14} />New transfer</button>
+      <button class="btn" onclick={pauseAll} disabled={!counts.running && !counts.queued}><Icon name="pause" size={14} />{t('transfers.pauseAll')}</button>
+      <button class="btn" onclick={resumeAll} disabled={!counts.paused}><Icon name="play" size={14} />{counts.paused ? t('transfers.resumeAllCount', { count: counts.paused }) : t('transfers.resumeAll')}</button>
+      <button class="btn" onclick={clearFinished} disabled={!history.length}><Icon name="trash" size={14} />{t('transfers.clearFinished')}</button>
+      <button class="btn pri" onclick={newTransfer}><Icon name="plus" size={14} />{t('transfers.newTransfer')}</button>
     </div>
   </div>
 
   <div class="tiles">
     <div class="card tile">
-      <span class="lbl">Active</span>
-      <span class="val">{counts.running}</span>
+      <span class="lbl">{t('transfers.tiles.active')}</span>
+      <span class="val">{fmtNumber(counts.running)}</span>
       <Sparkline values={activeS} />
     </div>
     <div class="card tile">
-      <span class="lbl">Queued</span>
-      <span class="val">{counts.queued + counts.paused}{#if counts.paused}<small>{counts.paused} paused</small>{/if}</span>
+      <span class="lbl">{t('transfers.tiles.queued')}</span>
+      <span class="val">{fmtNumber(counts.queued + counts.paused)}{#if counts.paused}<small>{t('transfers.tiles.paused', { count: counts.paused })}</small>{/if}</span>
       <Sparkline values={queuedS} />
     </div>
     <div class="card tile">
-      <span class="lbl">Moved today</span>
+      <span class="lbl">{t('transfers.tiles.movedToday')}</span>
       <span class="val">{splitBytes(movedToday)[0]} <small>{splitBytes(movedToday)[1]}</small></span>
       <Sparkline values={movedS} />
     </div>
     <div class="card tile">
-      <span class="lbl">Average speed</span>
+      <span class="lbl">{t('transfers.tiles.avgSpeed')}</span>
       <span class="val">{avgSpeed ? split(avgSpeed)[0] : '—'} <small>{avgSpeed ? split(avgSpeed)[1] : ''}</small></span>
       <Sparkline values={speed} />
     </div>
@@ -312,46 +329,46 @@
 
   <div class="mid">
     <div class="card thr">
-      <div class="hd">Throughput<span class="mut">· last 2 minutes</span><span class="grow"></span><span class="mut">{peak ? `peak ${fmtRate(peak)}` : ''}</span></div>
+      <div class="hd">{t('transfers.throughput.title')}<span class="mut">{t('transfers.throughput.window')}</span><span class="grow"></span><span class="mut">{peak ? t('transfers.throughput.peak', { rate: fmtRate(peak) }) : ''}</span></div>
       <div class="chart">
         <Sparkline values={speed} height={118} />
-        {#if !peak}<span class="idle mut">Nothing moving right now</span>{/if}
+        {#if !peak}<span class="idle mut">{t('transfers.throughput.idle')}</span>{/if}
       </div>
     </div>
     <div class="card hist">
-      <div class="hd">History<span class="grow"></span><span class="mut">{history.length ? `${history.length} finished` : ''}</span></div>
+      <div class="hd">{t('transfers.history.title')}<span class="grow"></span><span class="mut">{history.length ? t('transfers.history.finished', { count: history.length }) : ''}</span></div>
       <div class="list scroll">
-        {#each history as t (t.id)}
+        {#each history as x (x.id)}
           <div class="lr" in:riseIn animate:flip>
-            {#if t.state === 'done'}
+            {#if x.state === 'done'}
               <Icon name="check" size={15} class="okc" />
-            {:else if t.state === 'failed'}
+            {:else if x.state === 'failed'}
               <Icon name="alert" size={15} class="badc" />
             {:else}
               <Icon name="minus" size={15} class="mut" />
             {/if}
             <div class="grow">
-              <b>{shownName(t.name)}{t.filesTotal > 1 ? ` (${t.filesTotal.toLocaleString()} files)` : ''}</b>
-              {#if t.state === 'failed' && t.error}
-                <small class="errt" title={t.error}>{t.error}</small>
+              <b>{x.filesTotal > 1 ? t('transfers.history.nameFiles', { name: shownName(x.name), count: x.filesTotal }) : shownName(x.name)}</b>
+              {#if x.state === 'failed' && x.error}
+                <small class="errt" title={x.error}>{x.error}</small>
               {:else}
-                <small>{t.direction === 'upload' ? '→' : t.direction === 'download' ? '←' : '⇄'} {t.hostLabel} · {fmtBytes(t.state === 'done' ? t.bytesTotal : t.bytesDone)}{t.state === 'cancelled' ? ' · cancelled' : ''} · {fmtAgo(t.finishedAt)}</small>
+                <small>{x.direction === 'upload' ? '→' : x.direction === 'download' ? '←' : '⇄'} {#if x.state === 'cancelled'}{t('transfers.history.detailCancelled', { host: x.hostLabel, size: fmtBytes(x.bytesDone), ago: fmtAgo(x.finishedAt) })}{:else}{t('transfers.history.detail', { host: x.hostLabel, size: fmtBytes(x.state === 'done' ? x.bytesTotal : x.bytesDone), ago: fmtAgo(x.finishedAt) })}{/if}</small>
               {/if}
             </div>
-            {#if t.checksumOk === true}<span class="chip ok" title="SHA-256 matched on both sides">checksum ok</span>{/if}
-            {#if t.checksumOk === false}<span class="chip">checksum mismatch</span>{/if}
-            {#if t.state === 'done'}
-              {@const d = destination(t)}
-              <span class="mut nowrap took">{took(t)}</span>
+            {#if x.checksumOk === true}<span class="chip ok" title={t('transfers.history.checksumOkTitle')}>{t('transfers.history.checksumOk')}</span>{/if}
+            {#if x.checksumOk === false}<span class="chip">{t('transfers.history.checksumMismatch')}</span>{/if}
+            {#if x.state === 'done'}
+              {@const d = destination(x)}
+              <span class="mut nowrap took">{took(x)}</span>
               {#if d}
                 <button class="iconbtn" title={d.label} aria-label={d.label} onclick={d.run}><Icon name={d.icon} size={14} /></button>
               {/if}
             {:else}
-              <button class="btn sm" onclick={() => retry(t)}><Icon name="refresh" size={13} />Retry</button>
+              <button class="btn sm" onclick={() => retry(x)}><Icon name="refresh" size={13} />{t('common.actions.retry')}</button>
             {/if}
           </div>
         {:else}
-          <div class="empty small"><p>Finished transfers show up here.</p></div>
+          <div class="empty small"><p>{t('transfers.history.empty')}</p></div>
         {/each}
       </div>
     </div>
@@ -359,43 +376,43 @@
 
   <div class="card queue">
     <div class="hd">
-      Queue<span class="mut">· {counts.running} active · {counts.queued} queued{counts.paused ? ` · ${counts.paused} paused` : ''} · {parallel} in parallel</span>
+      {t('transfers.queue.title')}<span class="mut">· {queueSummary}</span>
       <span class="grow"></span>
       {#if limit}<span class="chip warn"><Icon name="filter" size={11} />{limitLabel(limit)}</span>{/if}
     </div>
     <div class="scroll qlist">
-      {#each queue as t (t.id)}
-        {@const retrying = !!t.error && t.state !== 'paused'}
-        <div class="q" class:retry={retrying} class:paused={t.state === 'paused'} in:riseIn out:fadeOut animate:flip>
-          <span class="qi" class:warnc={retrying}><Icon name={retrying ? 'sync' : dirIcon(t)} size={15} /></span>
+      {#each queue as x (x.id)}
+        {@const retrying = !!x.error && x.state !== 'paused'}
+        <div class="q" class:retry={retrying} class:paused={x.state === 'paused'} in:riseIn out:fadeOut animate:flip>
+          <span class="qi" class:warnc={retrying}><Icon name={retrying ? 'sync' : dirIcon(x)} size={15} /></span>
           <div class="n">
-            {shownName(t.name)}{#if t.filesTotal > 1}<span class="mut"> · {t.filesDone.toLocaleString()}/{t.filesTotal.toLocaleString()} files</span>{/if}
-            <small title={route(t)}>{route(t)}</small>
+            {shownName(x.name)}{#if x.filesTotal > 1}<span class="mut"> · {t('transfers.queue.files', { done: x.filesDone, count: x.filesTotal })}</span>{/if}
+            <small title={route(x)}>{route(x)}</small>
           </div>
-          <div class="pw" title="{fmtBytes(t.bytesDone)} of {fmtBytes(t.bytesTotal)}">
-            <div class="pb" class:warn={retrying || t.state === 'paused'}><i style="width:{pct(t).toFixed(1)}%"></i></div>
-            <span class="pp">{pct(t).toFixed(0)}%</span>
+          <div class="pw" title={t('transfers.queue.progress', { done: fmtBytes(x.bytesDone), total: fmtBytes(x.bytesTotal) })}>
+            <div class="pb" class:warn={retrying || x.state === 'paused'}><i style="width:{pct(x).toFixed(1)}%"></i></div>
+            <span class="pp">{fmtNumber(pct(x), { maximumFractionDigits: 0 })}%</span>
           </div>
-          <span class="st" title={errorText(t)}>
-            {#if retrying}<span class="warnc">{retryLabel(t)}</span>{:else if t.state === 'paused'}<span>paused</span>{:else if t.state === 'queued'}<span>queued</span>{:else if !t.speedBps}<span>starting…</span>{/if}
-            {#if t.speedBps > 0}<span class="spd" class:sub={retrying || t.state !== 'running'}>{fmtRate(t.speedBps)}</span>{/if}
+          <span class="st" title={errorText(x)}>
+            {#if retrying}<span class="warnc">{retryLabel(x)}</span>{:else if x.state === 'paused'}<span>{t('transfers.queue.statePaused')}</span>{:else if x.state === 'queued'}<span>{t('transfers.queue.stateQueued')}</span>{:else if !x.speedBps}<span>{t('transfers.queue.starting')}</span>{/if}
+            {#if x.speedBps > 0}<span class="spd" class:sub={retrying || x.state !== 'running'}>{fmtRate(x.speedBps)}</span>{/if}
           </span>
-          <span class="nowrap">{t.state === 'running' && t.etaSecs != null ? fmtDuration(t.etaSecs) : '—'}</span>
+          <span class="nowrap">{x.state === 'running' && x.etaSecs != null ? fmtDuration(x.etaSecs) : '—'}</span>
           <span class="qa">
-            {#if t.state === 'paused'}
-              <button class="iconbtn" title="Resume" onclick={() => act(() => api.transferResume(t.id), 'Could not resume')}><Icon name="play" size={14} /></button>
+            {#if x.state === 'paused'}
+              <button class="iconbtn" title={t('transfers.queue.resume')} onclick={() => act(() => api.transferResume(x.id), t('transfers.error.resume'))}><Icon name="play" size={14} /></button>
             {:else}
-              <button class="iconbtn" title="Pause" onclick={() => act(() => api.transferPause(t.id), 'Could not pause')}><Icon name="pause" size={14} /></button>
+              <button class="iconbtn" title={t('transfers.queue.pause')} onclick={() => act(() => api.transferPause(x.id), t('transfers.error.pause'))}><Icon name="pause" size={14} /></button>
             {/if}
-            <button class="iconbtn" title="Cancel" onclick={() => cancel(t)}><Icon name="x" size={14} /></button>
+            <button class="iconbtn" title={t('common.actions.cancel')} onclick={() => cancel(x)}><Icon name="x" size={14} /></button>
           </span>
         </div>
       {:else}
         <div class="empty">
           <Icon name="swap" size={26} />
-          <h3>No transfers in the queue</h3>
-          <p>Drag files between panes in a Files tab, or start one here. Transfers keep running after their tab closes.</p>
-          <button class="btn pri" onclick={newTransfer}><Icon name="plus" size={14} />New transfer</button>
+          <h3>{t('transfers.queue.emptyTitle')}</h3>
+          <p>{t('transfers.queue.emptyBody')}</p>
+          <button class="btn pri" onclick={newTransfer}><Icon name="plus" size={14} />{t('transfers.newTransfer')}</button>
         </div>
       {/each}
     </div>
@@ -404,9 +421,9 @@
 
 {#if nt}
   {@const n = nt}
-  <Modal title="New upload" icon="upload" width={600} onclose={() => (nt = null)}>
+  <Modal title={t('transfers.new.title')} icon="upload" width={600} onclose={() => (nt = null)}>
     <div class="field">
-      <span class="label">From this computer</span>
+      <span class="label">{t('transfers.new.from')}</span>
       {#if n.files.length}
         <div class="card files">
           <div class="list scroll">
@@ -414,46 +431,46 @@
               <div class="lr">
                 <Icon name="file" size={14} />
                 <span class="grow mono ellipsis fp" title={f}>{f}</span>
-                <button class="iconbtn" title="Remove" onclick={() => (n.files = n.files.filter((x) => x !== f))}><Icon name="x" size={13} /></button>
+                <button class="iconbtn" title={t('common.actions.remove')} onclick={() => (n.files = n.files.filter((x) => x !== f))}><Icon name="x" size={13} /></button>
               </div>
             {/each}
           </div>
         </div>
       {/if}
       <div class="row">
-        <button class="btn" onclick={() => addFiles(false)}><Icon name="file" size={14} />Add files…</button>
-        <button class="btn" onclick={() => addFiles(true)}><Icon name="folder" size={14} />Add folders…</button>
-        <span class="mut">{n.files.length ? `${n.files.length} selected` : 'Nothing selected yet'}</span>
+        <button class="btn" onclick={() => addFiles(false)}><Icon name="file" size={14} />{t('transfers.new.addFiles')}</button>
+        <button class="btn" onclick={() => addFiles(true)}><Icon name="folder" size={14} />{t('transfers.new.addFolders')}</button>
+        <span class="mut">{n.files.length ? t('common.count.selected', { count: n.files.length }) : t('transfers.new.noneSelected')}</span>
       </div>
     </div>
     <div class="grid2">
       <div class="field">
-        <label for="wm-nt-host">To server</label>
+        <label for="wm-nt-host">{t('transfers.new.toServerLabel')}</label>
         <select id="wm-nt-host" class="input" bind:value={n.hostId} onchange={() => (n.dest = lastDir(n.hostId))}>
-          {#each hosts as h (h.id)}<option value={h.id}>{h.label}{store.conn[h.id]?.state === 'connected' ? ' · connected' : ''}</option>{/each}
+          {#each hosts as h (h.id)}<option value={h.id}>{store.conn[h.id]?.state === 'connected' ? t('transfers.new.hostConnected', { host: h.label }) : h.label}</option>{/each}
         </select>
       </div>
       <div class="field">
-        <label for="wm-nt-conf">If a file already exists</label>
+        <label for="wm-nt-conf">{t('transfers.new.conflictLabel')}</label>
         <select id="wm-nt-conf" class="input" bind:value={n.conflict}>
-          <option value="ask">Ask me</option>
-          <option value="overwrite">Replace it</option>
-          <option value="skip">Skip it</option>
-          <option value="rename">Keep both (rename)</option>
-          <option value="newer">Replace only if older</option>
+          <option value="ask">{t('transfers.new.conflict.ask')}</option>
+          <option value="overwrite">{t('transfers.new.conflict.overwrite')}</option>
+          <option value="skip">{t('transfers.new.conflict.skip')}</option>
+          <option value="rename">{t('transfers.new.conflict.rename')}</option>
+          <option value="newer">{t('transfers.new.conflict.newer')}</option>
         </select>
       </div>
     </div>
     <div class="field">
-      <label for="wm-nt-dest">Folder on the server</label>
-      <input id="wm-nt-dest" class="input mono" bind:value={n.dest} placeholder="Home folder" spellcheck="false" />
-      <span class="hint">Leave empty for the home folder. The last folder you opened on this server is filled in.</span>
+      <label for="wm-nt-dest">{t('transfers.new.destLabel')}</label>
+      <input id="wm-nt-dest" class="input mono" bind:value={n.dest} placeholder={t('transfers.new.destPlaceholder')} spellcheck="false" />
+      <span class="hint">{t('transfers.new.destHint')}</span>
     </div>
     {#snippet footer()}
       <span class="grow"></span>
-      <button class="btn" onclick={() => (nt = null)}>Cancel</button>
+      <button class="btn" onclick={() => (nt = null)}>{t('common.actions.cancel')}</button>
       <button class="btn pri" disabled={!n.files.length || !n.hostId || n.busy} onclick={startNew}>
-        {#if n.busy}<span class="spinner"></span>{:else}<Icon name="upload" size={14} />{/if}Start upload
+        {#if n.busy}<span class="spinner"></span>{:else}<Icon name="upload" size={14} />{/if}{t('transfers.new.start')}
       </button>
     {/snippet}
   </Modal>

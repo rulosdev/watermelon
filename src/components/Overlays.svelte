@@ -5,6 +5,7 @@
   import { isTopModal, popModal, pushModal } from '../lib/modalStack';
   import { fadeOut, flip, popOut, slideOut } from '../lib/motion';
   import { trapFocus } from '../lib/focus';
+  import { t, tParts } from '../lib/i18n.svelte';
 
   let menuEl: HTMLDivElement | undefined = $state();
   /** ox/oy: where the click was, relative to the menu, so it grows out of the cursor. */
@@ -115,26 +116,26 @@
       <div class="db">
         {#if a.message}<p class="selectable" style="white-space: pre-wrap">{a.message}</p>{/if}
         {#if a.input !== undefined || a.typeToConfirm !== undefined}
-          {#if a.typeToConfirm !== undefined}<label class="label" for="ask-in">Type <b class="mono">{a.typeToConfirm}</b> to confirm</label>{/if}
+          {#if a.typeToConfirm !== undefined}<label class="label" for="ask-in">{#each tParts('app.ask.typeToConfirm', { text: a.typeToConfirm }) as part, i (i)}{#if part.tag}<b class="mono">{part.text}</b>{:else}{part.text}{/if}{/each}</label>{/if}
           <input id="ask-in" class="input" type={a.password ? 'password' : 'text'} bind:this={askInput} bind:value={askValue} placeholder={a.placeholder ?? ''} spellcheck="false" autocomplete="off"
             onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); answer(false); } }} />
         {/if}
       </div>
       <div class="df"><span class="grow"></span>
-        <button type="button" class="btn" onclick={() => answer(false)}>{a.cancel ?? 'Cancel'}</button>
-        <button type="submit" class="btn pri" class:danger={a.danger} disabled={askBlocked}>{a.confirm ?? 'OK'}</button>
+        <button type="button" class="btn" onclick={() => answer(false)}>{a.cancel ?? t('common.actions.cancel')}</button>
+        <button type="submit" class="btn pri" class:danger={a.danger} disabled={askBlocked}>{a.confirm ?? t('common.actions.ok')}</button>
       </div>
     </form>
   </div>
 {/if}
 
 <div class="toasts" aria-live="polite">
-  {#each store.toasts as t (t.id)}
-    <div class="toast {t.kind}" animate:flip out:slideOut={{ x: 28 }}>
-      <span class="ti"><Icon name={t.kind === 'success' ? 'check' : t.kind === 'error' ? 'alert' : t.kind === 'warning' ? 'alert' : 'info'} size={16} /></span>
-      <div class="grow selectable"><b>{t.title}</b>{#if t.body}<small>{t.body}</small>{/if}</div>
-      {#if t.action}<button class="btn sm" onclick={() => { t.action!.run(); store.dismissToast(t.id); }}>{t.action.label}</button>{/if}
-      <button class="iconbtn" onclick={() => store.dismissToast(t.id)} aria-label="Dismiss"><Icon name="x" size={13} /></button>
+  {#each store.toasts as toast (toast.id)}
+    <div class="toast {toast.kind}" animate:flip out:slideOut={{ x: 28 }}>
+      <span class="ti"><Icon name={toast.kind === 'success' ? 'check' : toast.kind === 'error' ? 'alert' : toast.kind === 'warning' ? 'alert' : 'info'} size={16} /></span>
+      <div class="grow selectable"><b>{toast.title}</b>{#if toast.body}<small>{toast.body}</small>{/if}</div>
+      {#if toast.action}<button class="btn sm" onclick={() => { toast.action!.run(); store.dismissToast(toast.id); }}>{toast.action.label}</button>{/if}
+      <button class="iconbtn" onclick={() => store.dismissToast(toast.id)} aria-label={t('common.actions.dismiss')}><Icon name="x" size={13} /></button>
     </div>
   {/each}
 </div>

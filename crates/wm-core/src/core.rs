@@ -81,6 +81,7 @@ impl Core {
             Ok(b) => serde_json::from_slice(&b).unwrap_or_default(),
             Err(_) => Settings::default(),
         };
+        settings.normalize_language();
         let mut dirty = false;
         if settings.device_id.is_empty() {
             settings.device_id = new_id();
@@ -195,7 +196,12 @@ impl Core {
         let can_write = self.ensure_writer().is_ok();
         let (data, unlocked) = vault::unlock_with(&self.paths.vault(), password, can_write)?;
         if let Some(why) = unlocked.upgrade_problem() {
-            self.emit(Event::Notify { title: "Vault not upgraded yet".into(), body: why.to_string(), kind: "warning".into() });
+            self.emit(Event::Notify {
+                title: "Vault not upgraded yet".into(),
+                body: why.to_string(),
+                kind: "warning".into(),
+                tr: crate::texts::Texts::new().with("title", "core.vault.notUpgraded.title", &[]),
+            });
         }
         *self.vault.write().unwrap() = Some(OpenVault { data, unlocked });
         self.bind_unbound_passwords();
@@ -422,6 +428,7 @@ impl Core {
                 s.device_name = cur.device_name.clone();
             }
         }
+        s.normalize_language();
         s.terminal.font_size = s.terminal.font_size.clamp(8, 32);
         s.terminal.scrollback = s.terminal.scrollback.clamp(500, 200_000);
         s.transfers.parallel_files = s.transfers.parallel_files.clamp(1, 16);
@@ -1728,5 +1735,32 @@ mod tests {
         assert!(r.use_saved_secrets);
         d.hosts.clear();
         assert!(resolve_in(&d, "h").is_err());
+    }
+
+    #[test]
+    fn the_language_follows_the_system_unless_one_is_chosen() {
+        // A settings file from before the language setting existed, or from before "system".
+        let old: Settings = serde_json::from_str(r##"{"accent":"#C41E3A","appearance":"dark"}"##).unwrap();
+        assert_eq!(old.language, "system", "no field: the OS language");
+        let chosen: Settings = serde_json::from_str(r#"{"language":"es"}"#).unwrap();
+        assert_eq!(chosen.language, "es");
+        assert_eq!(Settings::default().language, "system");
+
+        let (_dir, core) = test_core();
+        for (asked, kept) in [("es", "es"), ("en", "en"), ("system", "system"), ("fr", "system"), ("", "system")] {
+            let saved = core.set_settings(Settings { language: asked.into(), ..core.settings() }).unwrap();
+            assert_eq!(saved.language, kept, "{asked}");
+            assert_eq!(core.settings().language, kept);
+        }
+    }
+
+    #[test]
+    fn an_unknown_language_in_the_file_loads_as_system() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::at(dir.path());
+        paths.ensure().unwrap();
+        std::fs::write(paths.settings(), r##"{"language":"klingon","accent":"#C41E3A"}"##).unwrap();
+        let core = Core::new(Paths::at(dir.path()), Arc::new(crate::events::NullSink)).unwrap();
+        assert_eq!(core.settings().language, "system");
     }
 }

@@ -1,0 +1,22 @@
+{
+  "locked": "The vault is locked",
+  "noVault": "No vault exists yet",
+  "vaultExists": "A vault already exists",
+  "wrongPassword": "Wrong master password",
+  "notFound": "{detail} not found",
+  "hostKey": "Host key verification failed: {detail}",
+  "auth": "Authentication failed: {detail}",
+  "cancelled": "Cancelled",
+  "promptWindow": "The Watermelon prompt window could not open: {detail}",
+  "forgotPassword": "Forgot the master password",
+  "conflict": "The remote file changed since it was opened",
+  "connection": "Connection failed: {detail}",
+  "sftp": "SFTP error: {detail}",
+  "unsafePath": "Unsafe path from the server: {detail}",
+  "timeout": "Timed out: {detail}",
+  "notConnected": "Not connected to this server",
+  "data": "Data error: {detail}",
+  "ssh": "SSH error: {detail}",
+  "key": "Key error: {detail}",
+  "crypto": "Crypto error"
+}

@@ -4,7 +4,9 @@
   import { onMount, untrack } from 'svelte';
   import Modal from '../../components/Modal.svelte';
   import Icon from '../../components/Icon.svelte';
+  import Trans from '../../components/Trans.svelte';
   import { api, errorMessage } from '../../lib/api';
+  import { t } from '../../lib/i18n.svelte';
   import { store } from '../../lib/state.svelte';
   import type * as T from '../../lib/types';
   import { TERM_THEMES, termThemeById } from '../../lib/termThemes';
@@ -23,7 +25,6 @@
     inherited,
     isValidPort,
     parseDestination,
-    plural,
     tunnelMapping,
   } from './HostsUtil';
 
@@ -31,26 +32,26 @@
 
   type TabId = 'general' | 'auth' | 'jump' | 'terminal' | 'tunnels' | 'advanced';
   const TABS: { id: TabId; label: string }[] = [
-    { id: 'general', label: 'General' },
-    { id: 'auth', label: 'Authentication' },
-    { id: 'jump', label: 'Jump & proxy' },
-    { id: 'terminal', label: 'Terminal' },
-    { id: 'tunnels', label: 'Tunnels' },
-    { id: 'advanced', label: 'Advanced' },
+    { id: 'general', get label() { return t('hosts.editor.tabGeneral'); } },
+    { id: 'auth', get label() { return t('hosts.editor.tabAuth'); } },
+    { id: 'jump', get label() { return t('hosts.editor.tabJump'); } },
+    { id: 'terminal', get label() { return t('hosts.editor.tabTerminal'); } },
+    { id: 'tunnels', get label() { return t('hosts.editor.tabTunnels'); } },
+    { id: 'advanced', get label() { return t('hosts.editor.tabAdvanced'); } },
   ];
-  const ENCODINGS: [string, string][] = [
+  const ENCODINGS: [string, string][] = $derived([
     ['utf-8', 'UTF-8'],
     ['iso-8859-1', 'Latin-1 (ISO-8859-1)'],
     ['iso-8859-15', 'Latin-9 (ISO-8859-15)'],
     ['windows-1252', 'Windows-1252'],
-    ['windows-1251', 'Windows-1251 (Cyrillic)'],
+    ['windows-1251', t('hosts.editor.encodingCyrillic')],
     ['koi8-r', 'KOI8-R'],
     ['shift_jis', 'Shift-JIS'],
     ['euc-jp', 'EUC-JP'],
     ['euc-kr', 'EUC-KR'],
     ['gbk', 'GBK'],
     ['big5', 'Big5'],
-  ];
+  ]);
 
   let h = $state<T.Host>(untrack(() => deepCopy(host)));
   const original = untrack(() => JSON.stringify(host));
@@ -89,15 +90,15 @@
   // ------------------------------------------------------------ live validation
 
   const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-  const portError = $derived(isValidPort(h.port) ? null : 'Use a port from 1 to 65535.');
-  const keepaliveError = $derived(Number.isInteger(h.keepaliveSecs) && h.keepaliveSecs >= 0 && h.keepaliveSecs <= 3600 ? null : 'Use 0 to 3600 seconds.');
+  const portError = $derived(isValidPort(h.port) ? null : t('hosts.editor.portRange'));
+  const keepaliveError = $derived(Number.isInteger(h.keepaliveSecs) && h.keepaliveSecs >= 0 && h.keepaliveSecs <= 3600 ? null : t('hosts.editor.keepaliveRange'));
   /** Per variable row: why its name is rejected, or null. */
   const envErrors = $derived(
     h.envVars.map((v, i) => {
       const n = v.name.trim();
-      if (!n) return v.value ? 'Give the variable a name.' : null;
-      if (!ENV_NAME.test(n)) return 'Letters, digits and _ only, not starting with a digit.';
-      if (h.envVars.findIndex((x) => x.name.trim() === n) !== i) return `${n} is set twice.`;
+      if (!n) return v.value ? t('hosts.editor.envNoName') : null;
+      if (!ENV_NAME.test(n)) return t('hosts.editor.envBadName');
+      if (h.envVars.findIndex((x) => x.name.trim() === n) !== i) return t('hosts.editor.envTwice', { name: n });
       return null;
     }),
   );
@@ -122,9 +123,9 @@
 
   function validateAddress(): string | null {
     const a = h.address.trim();
-    if (!a) return 'The address is required.';
-    if (/\s/.test(a)) return "The address can't contain spaces.";
-    if (a.includes('/')) return 'Use a host name or IP address, without a path.';
+    if (!a) return t('hosts.editor.addressRequired');
+    if (/\s/.test(a)) return t('hosts.editor.addressSpaces');
+    if (a.includes('/')) return t('hosts.editor.addressPath');
     return null;
   }
 
@@ -138,16 +139,17 @@
     }
     if (portError) {
       tab = 'general';
-      return 'The port must be a number between 1 and 65535.';
+      return t('hosts.editor.portInvalid');
     }
     if (keepaliveError) {
       tab = 'advanced';
-      return 'Keepalive must be between 0 and 3600 seconds.';
+      return t('hosts.editor.keepaliveInvalid');
     }
     const bad = envErrors.findIndex((x) => x);
     if (bad >= 0) {
       tab = 'terminal';
-      return `Environment variable ${h.envVars[bad].name.trim() ? `“${h.envVars[bad].name.trim()}”` : `${bad + 1}`}: ${envErrors[bad]}`;
+      const name = h.envVars[bad].name.trim();
+      return name ? t('hosts.editor.envErrorNamed', { name, error: envErrors[bad] }) : t('hosts.editor.envErrorNumber', { n: bad + 1, error: envErrors[bad] });
     }
     return null;
   }
@@ -176,7 +178,7 @@
       const c = cleaned();
       const live = c.id ? store.hostById(c.id) : undefined;
       const saved = await api.hostSave(live ? { ...c, bookmarks: live.bookmarks ?? c.bookmarks } : c);
-      store.toast('success', isNew ? `Added ${saved.label}` : `Saved ${saved.label}`);
+      store.toast('success', isNew ? t('hosts.editor.added', { name: saved.label }) : t('hosts.editor.saved', { name: saved.label }));
       onclose();
     } catch (e) {
       error = errorMessage(e);
@@ -210,9 +212,9 @@
   async function forgetPassword() {
     try {
       await api.passwordForget(`host:${h.id}`);
-      store.toast('success', 'Saved password forgotten', 'You will be asked for it next time.');
+      store.toast('success', t('hosts.editor.passwordForgotten'), t('hosts.editor.passwordForgottenBody'));
     } catch (e) {
-      store.error('Could not forget the password', e);
+      store.error(t('hosts.editor.passwordForgetFailed'), e);
     }
   }
 
@@ -250,14 +252,14 @@
   }
 
   function keyText(k: T.KeyInfo): string {
-    return `${k.name} · ${k.label}${k.inAgent ? ' · in agent' : ''}${k.warnings.includes('weak') ? ' · weak' : ''}`;
+    return `${k.name} · ${k.label}${k.inAgent ? ` · ${t('hosts.editor.keyInAgent')}` : ''}${k.warnings.includes('weak') ? ` · ${t('hosts.editor.keyWeak')}` : ''}`;
   }
 </script>
 
-<Modal title={isNew ? 'New host' : 'Edit host'} icon="server" width={820} onkey={keydown} onclose={nested ? null : () => requestClose()}>
+<Modal title={isNew ? t('hosts.editor.titleNew') : t('hosts.editor.titleEdit')} icon="server" width={820} onkey={keydown} onclose={nested ? null : () => requestClose()}>
   {#snippet header()}
     {#if !isNew}<span class="mut hl ellipsis">{host.label}</span>{/if}
-    {#if dirty}<span class="chip off">unsaved</span>{/if}
+    {#if dirty}<span class="chip off">{t('hosts.editor.unsaved')}</span>{/if}
   {/snippet}
 
   <div class="tabsbar edtabs" role="tablist">
@@ -273,86 +275,86 @@
       <div class="two">
         <div class="col">
           <div class="field">
-            <label for="he-label">Label</label>
+            <label for="he-label">{t('hosts.editor.label')}</label>
             <input id="he-label" bind:this={labelEl} class="input" bind:value={h.label} placeholder={h.address || 'prod-api-01'} />
           </div>
           <div class="ap">
             <div class="field">
-              <label for="he-addr">Address</label>
+              <label for="he-addr">{t('hosts.editor.address')}</label>
               <input
                 id="he-addr"
                 bind:this={addrEl}
                 class="input mono"
                 bind:value={h.address}
-                placeholder="10.0.4.11 or user@host:port"
+                placeholder={t('hosts.editor.addressPlaceholder')}
                 onblur={addressBlur}
                 oninput={() => (addrError = null)}
                 aria-invalid={!!addrError}
               />
-              {#if addrError}<span class="err">{addrError}</span>{:else}<span class="hint">You can paste user@host:port or a full ssh command.</span>{/if}
+              {#if addrError}<span class="err">{addrError}</span>{:else}<span class="hint">{t('hosts.editor.addressHint')}</span>{/if}
             </div>
             <div class="field">
-              <label for="he-port">Port</label>
+              <label for="he-port">{t('hosts.field.port')}</label>
               <input id="he-port" class="input mono" type="number" min="1" max="65535" bind:value={h.port} aria-invalid={!!portError} />
               {#if portError}<span class="err">{portError}</span>{/if}
             </div>
           </div>
           {#if inhPort && inhPort.value !== 22}
             <span class="hint porthint" class:on={h.port === 22}>
-              {#if h.port === 22}Connects on port <b>{inhPort.value}</b> from “{inhPort.from.name}”. Leave 22 to use the folder's port.{:else}Leave 22 to use the folder's port ({inhPort.value}).{/if}
+              {#if h.port === 22}<Trans k="hosts.editor.portInherited" p={{ port: String(inhPort.value), folder: inhPort.from.name }} />{:else}{t('hosts.editor.portLeave22', { port: String(inhPort.value) })}{/if}
             </span>
           {/if}
           <div class="grid2">
             <div class="field">
-              <label for="he-user">User</label>
-              <input id="he-user" class="input mono" bind:value={h.user} placeholder={inhUser.user ? `${inhUser.user} (from ${inhUser.from === 'identity' ? 'identity ' : ''}${inhUser.source})` : 'your local user'} />
+              <label for="he-user">{t('hosts.field.user')}</label>
+              <input id="he-user" class="input mono" bind:value={h.user} placeholder={inhUser.user ? (inhUser.from === 'identity' ? t('hosts.editor.userFromIdentity', { user: inhUser.user, source: inhUser.source }) : t('hosts.editor.userFromFolder', { user: inhUser.user, source: inhUser.source })) : t('hosts.editor.userLocal')} />
             </div>
             <div class="field">
-              <label for="he-folder">Folder</label>
+              <label for="he-folder">{t('hosts.field.folder')}</label>
               <select id="he-folder" class="input" bind:value={h.folderId}>
-                <option value={null}>No folder</option>
+                <option value={null}>{t('hosts.bulk.noFolder')}</option>
                 {#each folders as f (f.folder.id)}<option value={f.folder.id}>{'   '.repeat(f.depth)}{f.folder.name}</option>{/each}
               </select>
             </div>
           </div>
           <div class="field">
-            <span class="label">Environment</span>
-            <div class="seg" role="radiogroup" aria-label="Environment">
+            <span class="label">{t('hosts.field.environment')}</span>
+            <div class="seg" role="radiogroup" aria-label={t('hosts.field.environment')}>
               {#each ['production', 'staging', 'dev', 'none'] as const as e (e)}
                 <button class:on={h.environment === e} role="radio" aria-checked={h.environment === e} onclick={() => (h.environment = e)}>{ENV_LABEL[e]}</button>
               {/each}
             </div>
             {#if h.environment === 'none' && inhEnv}
-              <span class="hint">Inherits <b>{ENV_LABEL[inhEnv.value]}</b> from the folder “{inhEnv.from.name}”.</span>
+              <span class="hint"><Trans k="hosts.editor.envInherited" p={{ env: ENV_LABEL[inhEnv.value], folder: inhEnv.from.name }} /></span>
             {/if}
           </div>
           <div class="field">
-            <span class="label">Color</span>
+            <span class="label">{t('hosts.field.color')}</span>
             <div class="row swatches">
-              <button class="sw none" class:on={!h.color} onclick={() => (h.color = null)} aria-label="No color" title="No color"><Icon name="x" size={12} /></button>
+              <button class="sw none" class:on={!h.color} onclick={() => (h.color = null)} aria-label={t('hosts.field.noColor')} title={t('hosts.field.noColor')}><Icon name="x" size={12} /></button>
               {#each HOST_COLORS as c (c)}
-                <button class="sw" class:on={h.color?.toLowerCase() === c.toLowerCase()} style="background:{c}" onclick={() => (h.color = c)} aria-label="Color {c}" title={c}></button>
+                <button class="sw" class:on={h.color?.toLowerCase() === c.toLowerCase()} style="background:{c}" onclick={() => (h.color = c)} aria-label={t('hosts.field.colorSwatch', { color: c })} title={c}></button>
               {/each}
             </div>
           </div>
         </div>
         <div class="col">
           <div class="field">
-            <label for="he-tags">Tags</label>
+            <label for="he-tags">{t('hosts.field.tags')}</label>
             <HostsTagInput id="he-tags" bind:tags={h.tags} suggestions={allTags} />
           </div>
           <div class="field grow">
-            <label for="he-notes">Notes <span class="faint">· Markdown</span></label>
-            <textarea id="he-notes" class="input notes" bind:value={h.notes} placeholder="Runbook links, who owns it, quirks…"></textarea>
+            <label for="he-notes">{t('hosts.editor.notes')} <span class="faint">· Markdown</span></label>
+            <textarea id="he-notes" class="input notes" bind:value={h.notes} placeholder={t('hosts.editor.notesPlaceholder')}></textarea>
           </div>
           <div class="card">
             <div class="opt">
-              <div class="t"><b>Favorite</b><small>Pinned in the sidebar and the Favorites list</small></div>
-              <button class="toggle" class:on={h.favorite} role="switch" aria-checked={h.favorite} aria-label="Favorite" onclick={() => (h.favorite = !h.favorite)}></button>
+              <div class="t"><b>{t('hosts.editor.favorite')}</b><small>{t('hosts.editor.favoriteHint')}</small></div>
+              <button class="toggle" class:on={h.favorite} role="switch" aria-checked={h.favorite} aria-label={t('hosts.editor.favorite')} onclick={() => (h.favorite = !h.favorite)}></button>
             </div>
             <div class="opt">
-              <div class="t"><b>Multi-line paste warning</b><small>{env === 'production' ? 'Always on for production hosts' : `Follows Settings: ${pasteSetting === 'always' ? 'always' : pasteSetting === 'production' ? 'production only' : 'never'}`}</small></div>
-              <button class="toggle" class:on={env === 'production' || pasteSetting === 'always'} disabled role="switch" aria-checked={env === 'production' || pasteSetting === 'always'} aria-label="Multi-line paste warning"></button>
+              <div class="t"><b>{t('hosts.editor.pasteWarning')}</b><small>{env === 'production' ? t('hosts.editor.pasteAlwaysProd') : pasteSetting === 'always' ? t('hosts.editor.pasteFollowsAlways') : pasteSetting === 'production' ? t('hosts.editor.pasteFollowsProduction') : t('hosts.editor.pasteFollowsNever')}</small></div>
+              <button class="toggle" class:on={env === 'production' || pasteSetting === 'always'} disabled role="switch" aria-checked={env === 'production' || pasteSetting === 'always'} aria-label={t('hosts.editor.pasteWarning')}></button>
             </div>
           </div>
         </div>
@@ -360,99 +362,99 @@
       {#if env === 'production'}
         <div class="banner">
           <Icon name="shieldAlert" class="acc" />
-          <span>Production host: its tabs get a colored frame, multi-line paste always warns, and broadcast input and SFTP delete or overwrite ask first.</span>
+          <span>{t('hosts.editor.prodBanner')}</span>
         </div>
       {/if}
     {:else if tab === 'auth'}
       <div class="two">
         <div class="col">
           <div class="field">
-            <label for="he-ident">Identity</label>
+            <label for="he-ident">{t('hosts.field.identity')}</label>
             <select id="he-ident" class="input" value={h.auth.identityId ?? ''} onchange={(e) => setIdentity(e.currentTarget.value || null)}>
-              <option value="">{inhIdentity ? `From folder: ${store.library.identities.find((i) => i.id === inhIdentity.value)?.name ?? '?'}` : 'None, set user and key here'}</option>
+              <option value="">{inhIdentity ? t('hosts.editor.identityFromFolder', { name: store.library.identities.find((i) => i.id === inhIdentity.value)?.name ?? '?' }) : t('hosts.editor.identityNone')}</option>
               {#each store.library.identities as i (i.id)}<option value={i.id}>{i.name}{i.user ? ` · ${i.user}` : ''}</option>{/each}
             </select>
-            <span class="hint">An identity bundles a user with a key, agent or password, shared by many hosts.</span>
+            <span class="hint">{t('hosts.editor.identityHint')}</span>
           </div>
           {#if identity}
             <div class="card">
               <div class="bd idsum">
                 <div class="kv">
-                  <span>User</span><b>{identity.user || h.user || '—'}</b>
-                  <span>Key</span><b>{key ? key.name : 'none'}</b>
-                  <span>Agent</span><b>{identity.useAgent ? 'yes' : 'no'}</b>
-                  <span>Password</span><b>{identity.usePassword ? 'yes' : 'no'}</b>
+                  <span>{t('hosts.field.user')}</span><b>{identity.user || h.user || '—'}</b>
+                  <span>{t('hosts.field.key')}</span><b>{key ? key.name : t('hosts.editor.keyNone')}</b>
+                  <span>{t('hosts.editor.agent')}</span><b>{identity.useAgent ? t('hosts.editor.yes') : t('hosts.editor.no')}</b>
+                  <span>{t('hosts.editor.password')}</span><b>{identity.usePassword ? t('hosts.editor.yes') : t('hosts.editor.no')}</b>
                 </div>
-                <button class="btn sm ghost" onclick={() => requestClose(() => store.openSection('keys'))}><Icon name="external" size={13} />Edit identities in Keys</button>
+                <button class="btn sm ghost" onclick={() => requestClose(() => store.openSection('keys'))}><Icon name="external" size={13} />{t('hosts.editor.editIdentities')}</button>
               </div>
             </div>
           {:else}
             <div class="field">
-              <label for="he-key">Key</label>
+              <label for="he-key">{t('hosts.field.key')}</label>
               <select id="he-key" class="input" bind:value={h.auth.keyId}>
-                <option value={null}>No specific key</option>
+                <option value={null}>{t('hosts.editor.noSpecificKey')}</option>
                 {#each store.keys as k (k.id)}<option value={k.id}>{keyText(k)}</option>{/each}
               </select>
-              {#if key?.warnings.includes('weak')}<span class="err">This key is weak. Consider rotating it from the Keys section.</span>{/if}
-              {#if !store.keys.length}<span class="hint">No keys yet. Generate or import one in Keys.</span>{/if}
+              {#if key?.warnings.includes('weak')}<span class="err">{t('hosts.editor.keyWeakWarning')}</span>{/if}
+              {#if !store.keys.length}<span class="hint">{t('hosts.editor.noKeys')}</span>{/if}
             </div>
           {/if}
         </div>
         <div class="col">
           <div class="card">
             <div class="opt">
-              <div class="t"><b>Keys in the SSH agent</b><small>System agent, 1Password, Bitwarden, KeePassXC…</small></div>
-              <button class="toggle" class:on={h.auth.useAgent} role="switch" aria-checked={h.auth.useAgent} aria-label="Use the SSH agent" onclick={() => (h.auth.useAgent = !h.auth.useAgent)}></button>
+              <div class="t"><b>{t('hosts.editor.agentKeys')}</b><small>{t('hosts.editor.agentKeysHint')}</small></div>
+              <button class="toggle" class:on={h.auth.useAgent} role="switch" aria-checked={h.auth.useAgent} aria-label={t('hosts.editor.agentKeysAria')} onclick={() => (h.auth.useAgent = !h.auth.useAgent)}></button>
             </div>
             <div class="opt">
-              <div class="t"><b>Password</b><small>Asked in a secure window when the server wants it</small></div>
-              <button class="toggle" class:on={h.auth.usePassword} role="switch" aria-checked={h.auth.usePassword} aria-label="Allow password" onclick={() => (h.auth.usePassword = !h.auth.usePassword)}></button>
+              <div class="t"><b>{t('hosts.editor.password')}</b><small>{t('hosts.editor.passwordHint')}</small></div>
+              <button class="toggle" class:on={h.auth.usePassword} role="switch" aria-checked={h.auth.usePassword} aria-label={t('hosts.editor.passwordAria')} onclick={() => (h.auth.usePassword = !h.auth.usePassword)}></button>
             </div>
             <div class="opt">
-              <div class="t"><b>Keyboard-interactive</b><small>One-time codes and 2FA prompts</small></div>
-              <button class="toggle" class:on={h.auth.useKeyboardInteractive} role="switch" aria-checked={h.auth.useKeyboardInteractive} aria-label="Allow keyboard-interactive" onclick={() => (h.auth.useKeyboardInteractive = !h.auth.useKeyboardInteractive)}></button>
+              <div class="t"><b>{t('hosts.editor.kbdInteractive')}</b><small>{t('hosts.editor.kbdInteractiveHint')}</small></div>
+              <button class="toggle" class:on={h.auth.useKeyboardInteractive} role="switch" aria-checked={h.auth.useKeyboardInteractive} aria-label={t('hosts.editor.kbdInteractiveAria')} onclick={() => (h.auth.useKeyboardInteractive = !h.auth.useKeyboardInteractive)}></button>
             </div>
             <div class="opt">
               <div class="t">
-                <b>Saved password</b>
-                <small>{savedPassword ? 'Remembered on this device, encrypted in the vault' : isNew ? 'You can choose to remember it the first time you connect' : 'No password saved for this host'}</small>
+                <b>{t('hosts.editor.savedPassword')}</b>
+                <small>{savedPassword ? t('hosts.editor.savedPasswordYes') : isNew ? t('hosts.editor.savedPasswordNew') : t('hosts.editor.savedPasswordNo')}</small>
               </div>
               {#if savedPassword}
-                <span class="chip ok">saved</span>
-                <button class="btn sm" onclick={forgetPassword}>Forget</button>
+                <span class="chip ok">{t('hosts.editor.savedChip')}</span>
+                <button class="btn sm" onclick={forgetPassword}>{t('common.actions.forget')}</button>
               {:else}
-                <span class="chip off">none</span>
+                <span class="chip off">{t('hosts.editor.noneChip')}</span>
               {/if}
             </div>
           </div>
           {#if !h.auth.useAgent && !h.auth.usePassword && !h.auth.useKeyboardInteractive && !key && !identity && !inhIdentity}
-            <div class="banner warn"><Icon name="alert" />No way to sign in is enabled. Pick a key or turn on one of the methods.</div>
+            <div class="banner warn"><Icon name="alert" />{t('hosts.editor.noAuth')}</div>
           {/if}
         </div>
       </div>
       <div class="banner">
         <Icon name="lock" class="acc" />
-        <span>Passwords are never typed in this window. When the server asks for one, Watermelon opens a separate secure window that this page can't read, and you can choose to remember it there.</span>
+        <span>{t('hosts.editor.passwordBanner')}</span>
       </div>
     {:else if tab === 'jump'}
       <div class="field">
-        <span class="label">Jump chain</span>
+        <span class="label">{t('hosts.jump.chain')}</span>
         <div class="chain">
-          <span class="hop"><Icon name="home" size={13} />This computer</span>
+          <span class="hop"><Icon name="home" size={13} />{t('hosts.jump.thisComputer')}</span>
           {#each shownChain as id (id)}
             <Icon name="right" size={13} />
-            <span class="hop" class:inh={!h.jumpChain.length}><Icon name="server" size={13} />{store.hostById(id)?.label ?? 'missing host'}</span>
+            <span class="hop" class:inh={!h.jumpChain.length}><Icon name="server" size={13} />{store.hostById(id)?.label ?? t('hosts.jump.missingHost')}</span>
           {/each}
           <Icon name="right" size={13} />
-          <span class="hop on"><Icon name="server" size={13} />{h.label || h.address || 'this host'}</span>
+          <span class="hop on"><Icon name="server" size={13} />{h.label || h.address || t('hosts.jump.thisHost')}</span>
         </div>
         {#if !h.jumpChain.length && inhJump}
-          <span class="hint">Inherited from the folder “{inhJump.from.name}”. Add a hop below to use a different chain for this host.</span>
+          <span class="hint">{t('hosts.jump.inherited', { folder: inhJump.from.name })}</span>
         {/if}
       </div>
 
       <div class="card">
-        <div class="hd">Hops<span class="mut">· connected in this order</span><span class="grow"></span><button class="btn sm" onclick={() => (picking = true)}><Icon name="plus" size={13} />Add hop</button></div>
+        <div class="hd">{t('hosts.jump.hops')}<span class="mut">{t('hosts.jump.hopsOrder')}</span><span class="grow"></span><button class="btn sm" onclick={() => (picking = true)}><Icon name="plus" size={13} />{t('hosts.jump.addHop')}</button></div>
         {#if h.jumpChain.length}
           <div class="list">
             {#each h.jumpChain as id, i (id)}
@@ -461,57 +463,57 @@
               <div class="lr">
                 <span class="step">{i + 1}</span>
                 <div class="grow">
-                  <b class="row">{jh?.label ?? 'Missing host'}{#if jenv !== 'none'}<span class="badge {jenv}">{ENV_BADGE[jenv]}</span>{/if}</b>
-                  <small class="mono">{jh ? `${jh.user ? `${jh.user}@` : ''}${jh.address}${jh.port !== 22 ? `:${jh.port}` : ''}` : 'This host was deleted; remove the hop'}</small>
+                  <b class="row">{jh?.label ?? t('hosts.jump.missingHostTitle')}{#if jenv !== 'none'}<span class="badge {jenv}">{ENV_BADGE[jenv]}</span>{/if}</b>
+                  <small class="mono">{jh ? `${jh.user ? `${jh.user}@` : ''}${jh.address}${jh.port !== 22 ? `:${jh.port}` : ''}` : t('hosts.jump.deletedHop')}</small>
                 </div>
-                <button class="iconbtn" onclick={() => moveHop(i, -1)} disabled={i === 0} aria-label="Move up"><Icon name="up" size={14} /></button>
-                <button class="iconbtn" onclick={() => moveHop(i, 1)} disabled={i === h.jumpChain.length - 1} aria-label="Move down"><Icon name="down" size={14} /></button>
-                <button class="iconbtn" onclick={() => (h.jumpChain = h.jumpChain.filter((x) => x !== id))} aria-label="Remove hop"><Icon name="x" size={14} /></button>
+                <button class="iconbtn" onclick={() => moveHop(i, -1)} disabled={i === 0} aria-label={t('hosts.jump.moveUp')}><Icon name="up" size={14} /></button>
+                <button class="iconbtn" onclick={() => moveHop(i, 1)} disabled={i === h.jumpChain.length - 1} aria-label={t('hosts.jump.moveDown')}><Icon name="down" size={14} /></button>
+                <button class="iconbtn" onclick={() => (h.jumpChain = h.jumpChain.filter((x) => x !== id))} aria-label={t('hosts.jump.removeHop')}><Icon name="x" size={14} /></button>
               </div>
             {/each}
           </div>
         {:else}
-          <div class="bd"><p class="mut">Direct connection. Add a bastion or jump host if this server is only reachable through another one. Each hop uses its own saved user and key.</p></div>
+          <div class="bd"><p class="mut">{t('hosts.jump.direct')}</p></div>
         {/if}
       </div>
 
       <div class="card">
         <div class="opt">
-          <div class="t"><b>Agent forwarding</b><small>Off by default · only for hosts you fully trust</small></div>
-          <button class="toggle" class:on={h.agentForwarding} role="switch" aria-checked={h.agentForwarding} aria-label="Agent forwarding" onclick={() => (h.agentForwarding = !h.agentForwarding)}></button>
+          <div class="t"><b>{t('hosts.editor.agentForwarding')}</b><small>{t('hosts.editor.agentForwardingHint')}</small></div>
+          <button class="toggle" class:on={h.agentForwarding} role="switch" aria-checked={h.agentForwarding} aria-label={t('hosts.editor.agentForwarding')} onclick={() => (h.agentForwarding = !h.agentForwarding)}></button>
         </div>
       </div>
       {#if h.agentForwarding}
         <div class="banner warn">
           <Icon name="alert" />
-          <span>While you are connected, anyone with root on this server can ask your agent to sign in to other servers as you. Each use is confirmed in a prompt that shows the host chain.</span>
+          <span>{t('hosts.editor.agentForwardingBanner')}</span>
         </div>
       {/if}
-      <p class="faint small">ProxyCommand, SOCKS5 and HTTP CONNECT proxies are planned.</p>
+      <p class="faint small">{t('hosts.editor.proxiesPlanned')}</p>
     {:else if tab === 'terminal'}
       <div class="card">
         <div class="opt">
-          <div class="t"><b>Attach a tmux session</b><small>Work survives a dropped connection. Starts a plain shell when tmux isn't installed.</small></div>
+          <div class="t"><b>{t('hosts.editor.tmux')}</b><small>{t('hosts.editor.tmuxHint')}</small></div>
           {#if h.tmuxSession !== null}
-            <input class="input mono tmux" bind:value={h.tmuxSession} aria-label="tmux session name" placeholder="main" />
+            <input class="input mono tmux" bind:value={h.tmuxSession} aria-label={t('hosts.editor.tmuxName')} placeholder="main" />
           {/if}
-          <button class="toggle" class:on={h.tmuxSession !== null} role="switch" aria-checked={h.tmuxSession !== null} aria-label="Attach a tmux session" onclick={() => (h.tmuxSession = h.tmuxSession === null ? 'main' : null)}></button>
+          <button class="toggle" class:on={h.tmuxSession !== null} role="switch" aria-checked={h.tmuxSession !== null} aria-label={t('hosts.editor.tmux')} onclick={() => (h.tmuxSession = h.tmuxSession === null ? 'main' : null)}></button>
         </div>
         <div class="opt">
-          <div class="t"><b>Shell integration</b><small>Command blocks, exit codes and “SFTP follows the terminal folder”. Injected for the session only; your dotfiles are never edited.</small></div>
-          <button class="toggle" class:on={h.shellIntegration} role="switch" aria-checked={h.shellIntegration} aria-label="Shell integration" onclick={() => (h.shellIntegration = !h.shellIntegration)}></button>
+          <div class="t"><b>{t('hosts.editor.shellIntegration')}</b><small>{t('hosts.editor.shellIntegrationHint')}</small></div>
+          <button class="toggle" class:on={h.shellIntegration} role="switch" aria-checked={h.shellIntegration} aria-label={t('hosts.editor.shellIntegration')} onclick={() => (h.shellIntegration = !h.shellIntegration)}></button>
         </div>
         <div class="opt">
-          <div class="t"><b>Text encoding</b><small>UTF-8 unless the server uses a legacy encoding</small></div>
-          <select class="input" bind:value={h.encoding} aria-label="Text encoding">
+          <div class="t"><b>{t('hosts.editor.encoding')}</b><small>{t('hosts.editor.encodingHint')}</small></div>
+          <select class="input" bind:value={h.encoding} aria-label={t('hosts.editor.encoding')}>
             {#each ENCODINGS as [v, label] (v)}<option value={v}>{label}</option>{/each}
             {#if !ENCODINGS.some(([v]) => v === h.encoding)}<option value={h.encoding}>{h.encoding}</option>{/if}
           </select>
         </div>
         <div class="opt">
-          <div class="t"><b>Color theme</b><small>A different look for this host helps tell servers apart</small></div>
-          <select class="input" value={h.termTheme ?? ''} onchange={(e) => (h.termTheme = e.currentTarget.value || null)} aria-label="Terminal color theme">
-            <option value="">Same as Settings ({termThemeById(store.settings?.terminal.theme).name})</option>
+          <div class="t"><b>{t('hosts.editor.theme')}</b><small>{t('hosts.editor.themeHint')}</small></div>
+          <select class="input" value={h.termTheme ?? ''} onchange={(e) => (h.termTheme = e.currentTarget.value || null)} aria-label={t('hosts.editor.themeAria')}>
+            <option value="">{t('hosts.editor.themeDefault', { theme: termThemeById(store.settings?.terminal.theme).name })}</option>
             {#each TERM_THEMES as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
             {#if h.termTheme && !TERM_THEMES.some((t) => t.id === h.termTheme)}<option value={h.termTheme}>{h.termTheme}</option>{/if}
           </select>
@@ -519,97 +521,97 @@
       </div>
 
       <div class="field">
-        <label for="he-start">Startup command</label>
+        <label for="he-start">{t('hosts.editor.startup')}</label>
         <input id="he-start" class="input mono" value={h.startupCommand ?? ''} oninput={(e) => (h.startupCommand = e.currentTarget.value || null)} placeholder="cd /srv/app && git status" />
-        <span class="hint">Typed into the shell after login.</span>
+        <span class="hint">{t('hosts.editor.startupHint')}</span>
       </div>
 
       <div class="card">
-        <div class="hd">Environment variables<span class="grow"></span><button class="btn sm" onclick={() => (h.envVars = [...h.envVars, { name: '', value: '' }])}><Icon name="plus" size={13} />Add variable</button></div>
+        <div class="hd">{t('hosts.editor.envVars')}<span class="grow"></span><button class="btn sm" onclick={() => (h.envVars = [...h.envVars, { name: '', value: '' }])}><Icon name="plus" size={13} />{t('hosts.editor.envAdd')}</button></div>
         {#if h.envVars.length}
           <div class="bd envs">
             {#each h.envVars as v, i (i)}
               <div class="envrow">
-                <input class="input mono" bind:value={v.name} placeholder="NAME" aria-label="Variable name" aria-invalid={!!envErrors[i]} />
+                <input class="input mono" bind:value={v.name} placeholder={t('hosts.editor.envNamePlaceholder')} aria-label={t('hosts.editor.envName')} aria-invalid={!!envErrors[i]} />
                 <span class="mut">=</span>
-                <input class="input mono" bind:value={v.value} placeholder="value" aria-label="Variable value" />
-                <button class="iconbtn" onclick={() => (h.envVars = h.envVars.filter((_, j) => j !== i))} aria-label="Remove variable"><Icon name="x" size={14} /></button>
+                <input class="input mono" bind:value={v.value} placeholder={t('hosts.editor.envValuePlaceholder')} aria-label={t('hosts.editor.envValue')} />
+                <button class="iconbtn" onclick={() => (h.envVars = h.envVars.filter((_, j) => j !== i))} aria-label={t('hosts.editor.envRemove')}><Icon name="x" size={14} /></button>
                 {#if envErrors[i]}<span class="err enverr">{envErrors[i]}</span>{/if}
               </div>
             {/each}
-            <span class="hint">Sent when the session opens. The server only accepts names listed in its AcceptEnv setting.</span>
+            <span class="hint">{t('hosts.editor.envHint')}</span>
           </div>
         {:else}
-          <div class="bd"><p class="mut">None. Variables like LANG or EDITOR can be set for this host only.</p></div>
+          <div class="bd"><p class="mut">{t('hosts.editor.envEmpty')}</p></div>
         {/if}
       </div>
     {:else if tab === 'tunnels'}
       {#if isNew}
         <div class="empty">
           <Icon name="tunnel" size={24} />
-          <h3>Save the host first</h3>
-          <p>Then add local, remote or SOCKS tunnels that go through it, started by hand or when the host connects.</p>
+          <h3>{t('hosts.editor.tunnelsSaveFirst')}</h3>
+          <p>{t('hosts.editor.tunnelsSaveFirstBody')}</p>
         </div>
       {:else}
         <div class="card">
-          <div class="hd">Tunnels through this host<span class="grow"></span><button class="btn sm ghost" onclick={() => requestClose(() => store.openSection('tunnels'))}><Icon name="external" size={13} />Open Tunnels</button><button class="btn sm" onclick={() => requestClose(() => store.openSection('tunnels', { path: `new:${h.id}` }))}><Icon name="plus" size={13} />New tunnel</button></div>
+          <div class="hd">{t('hosts.editor.tunnelsTitle')}<span class="grow"></span><button class="btn sm ghost" onclick={() => requestClose(() => store.openSection('tunnels'))}><Icon name="external" size={13} />{t('hosts.editor.tunnelsOpen')}</button><button class="btn sm" onclick={() => requestClose(() => store.openSection('tunnels', { path: `new:${h.id}` }))}><Icon name="plus" size={13} />{t('hosts.editor.tunnelsNew')}</button></div>
           {#if tunnels.length}
             <div class="list">
-              {#each tunnels as t (t.id)}
-                {@const s = store.tunnelStatus[t.id]}
+              {#each tunnels as tn (tn.id)}
+                {@const s = store.tunnelStatus[tn.id]}
                 <div class="lr">
-                  <span class="ty">{TUNNEL_LETTER[t.kind]}</span>
-                  <div class="grow"><b>{t.name}</b><small class="mono">{tunnelMapping(t, h.label || h.address)}</small></div>
-                  {#if t.autoStart}<span class="chip off">auto-start</span>{/if}
-                  {#if s?.status === 'running'}<span class="chip ok">running · {plural(s.connections, 'connection')}</span>
-                  {:else if s?.status === 'error'}<span class="chip warn" title={s.error ?? ''}>error</span>
-                  {:else}<span class="chip off">stopped</span>{/if}
+                  <span class="ty">{TUNNEL_LETTER[tn.kind]}</span>
+                  <div class="grow"><b>{tn.name}</b><small class="mono">{tunnelMapping(tn, h.label || h.address)}</small></div>
+                  {#if tn.autoStart}<span class="chip off">{t('hosts.editor.tunnelAutoStart')}</span>{/if}
+                  {#if s?.status === 'running'}<span class="chip ok">{t('hosts.editor.tunnelRunning', { count: s.connections })}</span>
+                  {:else if s?.status === 'error'}<span class="chip warn" title={s.error ?? ''}>{t('hosts.editor.tunnelError')}</span>
+                  {:else}<span class="chip off">{t('hosts.editor.tunnelStopped')}</span>{/if}
                 </div>
               {/each}
             </div>
           {:else}
-            <div class="bd"><p class="mut">No tunnels go through this host yet. “New tunnel” opens the Tunnels page with this host picked, with presets for PostgreSQL, Redis, SOCKS and more.</p></div>
+            <div class="bd"><p class="mut">{t('hosts.editor.tunnelsEmpty')}</p></div>
           {/if}
         </div>
       {/if}
     {:else if tab === 'advanced'}
       <div class="card">
         <div class="opt">
-          <div class="t"><b>Reconnect automatically</b><small>After sleep or a network change, with backoff. Transfers resume by themselves.</small></div>
-          <button class="toggle" class:on={h.autoReconnect} role="switch" aria-checked={h.autoReconnect} aria-label="Reconnect automatically" onclick={() => (h.autoReconnect = !h.autoReconnect)}></button>
+          <div class="t"><b>{t('hosts.editor.autoReconnect')}</b><small>{t('hosts.editor.autoReconnectHint')}</small></div>
+          <button class="toggle" class:on={h.autoReconnect} role="switch" aria-checked={h.autoReconnect} aria-label={t('hosts.editor.autoReconnect')} onclick={() => (h.autoReconnect = !h.autoReconnect)}></button>
         </div>
         <div class="opt">
-          <div class="t"><b>Keepalive</b><small>Seconds between keepalive messages, at least 10. 0 sends one every 2 minutes, so a dead connection is still noticed.</small></div>
+          <div class="t"><b>{t('hosts.editor.keepalive')}</b><small>{t('hosts.editor.keepaliveHint')}</small></div>
           <div class="numcol">
-            <input class="input mono num" type="number" min="0" max="3600" bind:value={h.keepaliveSecs} aria-label="Keepalive seconds" aria-invalid={!!keepaliveError} />
+            <input class="input mono num" type="number" min="0" max="3600" bind:value={h.keepaliveSecs} aria-label={t('hosts.editor.keepaliveAria')} aria-invalid={!!keepaliveError} />
             {#if keepaliveError}<span class="err">{keepaliveError}</span>{/if}
           </div>
         </div>
         <div class="opt">
-          <div class="t"><b>Compression</b><small>Off by default: on shared connections it can leak what you type through packet sizes</small></div>
-          <button class="toggle" class:on={h.compression} role="switch" aria-checked={h.compression} aria-label="Compression" onclick={() => (h.compression = !h.compression)}></button>
+          <div class="t"><b>{t('hosts.editor.compression')}</b><small>{t('hosts.editor.compressionHint')}</small></div>
+          <button class="toggle" class:on={h.compression} role="switch" aria-checked={h.compression} aria-label={t('hosts.editor.compression')} onclick={() => (h.compression = !h.compression)}></button>
         </div>
         <div class="opt">
-          <div class="t"><b>Legacy algorithms</b><small>ssh-rsa (SHA-1) signatures and CBC ciphers, for old devices only</small></div>
-          <button class="toggle" class:on={h.legacyAlgorithms} role="switch" aria-checked={h.legacyAlgorithms} aria-label="Legacy algorithms" onclick={() => (h.legacyAlgorithms = !h.legacyAlgorithms)}></button>
+          <div class="t"><b>{t('hosts.editor.legacy')}</b><small>{t('hosts.editor.legacyHint')}</small></div>
+          <button class="toggle" class:on={h.legacyAlgorithms} role="switch" aria-checked={h.legacyAlgorithms} aria-label={t('hosts.editor.legacy')} onclick={() => (h.legacyAlgorithms = !h.legacyAlgorithms)}></button>
         </div>
         <div class="opt">
-          <div class="t"><b>SFTP start folder</b><small>Where the file browser opens; empty uses the last folder or home</small></div>
-          <input class="input mono path" value={h.sftpStartDir ?? ''} oninput={(e) => (h.sftpStartDir = e.currentTarget.value || null)} placeholder="/srv/app" aria-label="SFTP start folder" />
+          <div class="t"><b>{t('hosts.editor.sftpStart')}</b><small>{t('hosts.editor.sftpStartHint')}</small></div>
+          <input class="input mono path" value={h.sftpStartDir ?? ''} oninput={(e) => (h.sftpStartDir = e.currentTarget.value || null)} placeholder="/srv/app" aria-label={t('hosts.editor.sftpStart')} />
         </div>
         <div class="opt">
-          <div class="t"><b>Archived</b><small>Hidden from lists and search, settings kept</small></div>
-          <button class="toggle" class:on={h.archived} role="switch" aria-checked={h.archived} aria-label="Archived" onclick={() => (h.archived = !h.archived)}></button>
+          <div class="t"><b>{t('hosts.editor.archived')}</b><small>{t('hosts.editor.archivedHint')}</small></div>
+          <button class="toggle" class:on={h.archived} role="switch" aria-checked={h.archived} aria-label={t('hosts.editor.archived')} onclick={() => (h.archived = !h.archived)}></button>
         </div>
       </div>
       {#if h.legacyAlgorithms}
         <div class="banner warn">
           <Icon name="alert" />
-          <span>Legacy algorithms are weaker against tampering and downgrade attacks. Keep this on only while the server can't be updated.</span>
+          <span>{t('hosts.editor.legacyBanner')}</span>
         </div>
       {/if}
       {#if h.compression}
-        <div class="banner warn"><Icon name="alert" /><span>Compression is on. Turn it off unless the link is very slow.</span></div>
+        <div class="banner warn"><Icon name="alert" /><span>{t('hosts.editor.compressionBanner')}</span></div>
       {/if}
     {/if}
   </div>
@@ -617,24 +619,24 @@
   {#if testing || testResult || testError}
     <div class="test">
       {#if testing}
-        <div class="banner"><span class="spinner"></span>Testing the connection… answer any prompt that appears.</div>
+        <div class="banner"><span class="spinner"></span>{t('hosts.editor.testing')}</div>
       {:else if testResult}
         <div class="banner ok">
           <Icon name="check" />
-          <span class="grow">Connected as <b>{testResult.user}</b>{testResult.latencyMs != null ? ` · ${testResult.latencyMs} ms` : ''}{testResult.via.length ? ` · via ${testResult.via.join(' → ')}` : ''}</span>
-          <button class="iconbtn" onclick={() => (testResult = null)} aria-label="Dismiss"><Icon name="x" size={13} /></button>
+          <span class="grow"><Trans k="hosts.editor.testConnectedAs" p={{ user: testResult.user }} />{testResult.latencyMs != null ? ` · ${t('hosts.editor.testLatency', { ms: testResult.latencyMs })}` : ''}{testResult.via.length ? ` · ${t('hosts.editor.testVia', { chain: testResult.via.join(' → ') })}` : ''}</span>
+          <button class="iconbtn" onclick={() => (testResult = null)} aria-label={t('common.actions.dismiss')}><Icon name="x" size={13} /></button>
         </div>
         <div class="kv selectable">
-          <span>Server</span><code>{testResult.serverVersion || '—'}</code>
-          <span>Key exchange</span><code>{testResult.kex}</code>
-          <span>Cipher</span><code>{testResult.cipher}{testResult.mac ? ` · ${testResult.mac}` : ''}</code>
-          <span>Host key</span><code>{testResult.hostKeyAlgorithm} {testResult.hostKeyFingerprint}</code>
+          <span>{t('hosts.editor.testServer')}</span><code>{testResult.serverVersion || '—'}</code>
+          <span>{t('hosts.editor.testKex')}</span><code>{testResult.kex}</code>
+          <span>{t('hosts.editor.testCipher')}</span><code>{testResult.cipher}{testResult.mac ? ` · ${testResult.mac}` : ''}</code>
+          <span>{t('hosts.editor.testHostKey')}</span><code>{testResult.hostKeyAlgorithm} {testResult.hostKeyFingerprint}</code>
         </div>
       {:else if testError}
         <div class="banner err">
           <Icon name="alert" />
           <span class="grow selectable">{testError}</span>
-          <button class="iconbtn" onclick={() => (testError = null)} aria-label="Dismiss"><Icon name="x" size={13} /></button>
+          <button class="iconbtn" onclick={() => (testError = null)} aria-label={t('common.actions.dismiss')}><Icon name="x" size={13} /></button>
         </div>
       {/if}
     </div>
@@ -643,20 +645,20 @@
   {#if error}<div class="banner err"><Icon name="alert" /><span class="selectable">{error}</span></div>{/if}
 
   {#snippet footer()}
-    <button class="btn ghost" onclick={test} disabled={testing}>{#if testing}<span class="spinner"></span>{:else}<Icon name="bolt" size={14} />{/if}Test connection</button>
-    {#if !isNew}<button class="btn ghost danger" onclick={() => (confirmDelete = true)}><Icon name="trash" size={14} />Delete</button>{/if}
+    <button class="btn ghost" onclick={test} disabled={testing}>{#if testing}<span class="spinner"></span>{:else}<Icon name="bolt" size={14} />{/if}{t('hosts.editor.test')}</button>
+    {#if !isNew}<button class="btn ghost danger" onclick={() => (confirmDelete = true)}><Icon name="trash" size={14} />{t('common.actions.delete')}</button>{/if}
     <span class="grow"></span>
-    <button class="btn" onclick={() => requestClose()}>Cancel</button>
-    <button class="btn pri" onclick={save} disabled={saving}>{#if saving}<span class="spinner"></span>{:else}<Icon name="check" size={14} />{/if}{isNew ? 'Add host' : 'Save host'}</button>
+    <button class="btn" onclick={() => requestClose()}>{t('common.actions.cancel')}</button>
+    <button class="btn pri" onclick={save} disabled={saving}>{#if saving}<span class="spinner"></span>{:else}<Icon name="check" size={14} />{/if}{isNew ? t('hosts.editor.addHost') : t('hosts.editor.saveHost')}</button>
   {/snippet}
 </Modal>
 
 {#if picking}
   <HostsPicker
-    title="Add a jump host"
+    title={t('hosts.jump.pickTitle')}
     multiple={false}
     exclude={[...h.jumpChain, ...(h.id ? [h.id] : [])]}
-    confirmLabel="Add hop"
+    confirmLabel={t('hosts.jump.addHop')}
     onpick={(ids) => {
       h.jumpChain = [...h.jumpChain, ...ids];
       picking = false;
@@ -667,20 +669,20 @@
 
 {#if confirmDelete}
   <HostsConfirm
-    title="Delete {host.label}?"
-    confirmLabel="Delete host"
+    title={t('hosts.delete.title', { count: 1, name: host.label })}
+    confirmLabel={t('hosts.delete.confirm', { count: 1 })}
     typeToConfirm={store.envOf(host) === 'production' ? host.label : null}
     onconfirm={remove}
     oncancel={() => (confirmDelete = false)}
   >
-    <p>The host is removed with its saved tunnels, saved password and command history. Hosts that jump through it lose that hop. You can undo right after.</p>
+    <p>{t('hosts.editor.deleteBody')}</p>
   </HostsConfirm>
 {/if}
 
 {#if confirmDiscard}
   {@const after = confirmDiscard}
-  <HostsConfirm title="Discard changes?" confirmLabel="Discard" icon="alert" onconfirm={() => { const fn = after; confirmDiscard = null; fn(); }} oncancel={() => (confirmDiscard = null)}>
-    <p>Your changes to {host.label || 'this host'} haven't been saved.</p>
+  <HostsConfirm title={t('hosts.editor.discardTitle')} confirmLabel={t('hosts.editor.discard')} icon="alert" onconfirm={() => { const fn = after; confirmDiscard = null; fn(); }} oncancel={() => (confirmDiscard = null)}>
+    <p>{host.label ? t('hosts.editor.discardBody', { name: host.label }) : t('hosts.editor.discardBodyThis')}</p>
   </HostsConfirm>
 {/if}
 
@@ -714,7 +716,7 @@
   .enverr { grid-column: 1 / -1; margin-top: -4px; }
   .numcol { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
   .porthint { margin-top: -6px; }
-  .porthint.on b { color: var(--fg); }
+  .porthint.on :global(b) { color: var(--fg); }
   .ty { width: 26px; height: 26px; border-radius: var(--rad-s); display: grid; place-items: center; font: 700 12px var(--mono); background: var(--soft); color: var(--accent); flex: none; }
   .test { display: flex; flex-direction: column; gap: 8px; }
   .test .kv { grid-template-columns: 100px 1fr; padding: 0 4px; }

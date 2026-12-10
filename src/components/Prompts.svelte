@@ -4,11 +4,14 @@
   // keys, agent use…) are answered in the secure prompt window, which this window can't
   // read or answer; here there is only a note saying where to answer, with a Show button.
   import Icon from './Icon.svelte';
+  import Trans from './Trans.svelte';
   import { api } from '../lib/api';
   import { store } from '../lib/state.svelte';
   import { fadeOut, popOut } from '../lib/motion';
   import { trapFocus } from '../lib/focus';
   import { popModal, pushModal } from '../lib/modalStack';
+  import { coreText, t } from '../lib/i18n.svelte';
+  import type * as T from '../lib/types';
 
   // Prompts raised while the vault is locked (a reconnect running underneath) wait for the
   // unlock: drawn behind the lock screen they would steal its focus. Setup and the lock
@@ -33,18 +36,23 @@
     return () => popModal(modalId);
   });
 
+  // The core's English, or its translation when it sent a key (crates/wm-core/src/texts.rs).
+  const said = (p: { tr?: T.CoreTexts }, field: string, english: string) => coreText(english, p.tr?.[field]);
+  const titleOf = (p: T.PendingPrompt) => (p.titleKey ? t(p.titleKey.key, p.titleKey.args) : coreText(p.title, p.tr));
+  const choiceTitle = $derived(choice ? said(choice, 'title', choice.title) : '');
+
   const ICON: Record<string, string> = { hostKey: 'shieldAlert', choice: 'shieldAlert', secret: 'key', recover: 'key' };
 </script>
 
 {#if choice}
   <div class="overlay" role="presentation" out:fadeOut>
-    <div class="dlg" style="width: min(520px, 96vw)" role="alertdialog" aria-label={choice.title} out:popOut use:trapFocus>
-      <div class="dh"><Icon name="info" class="acc" />{choice.title}</div>
-      <div class="db"><p class="selectable" style="white-space: pre-wrap">{choice.message}</p></div>
+    <div class="dlg" style="width: min(520px, 96vw)" role="alertdialog" aria-label={choiceTitle} out:popOut use:trapFocus>
+      <div class="dh"><Icon name="info" class="acc" />{choiceTitle}</div>
+      <div class="db"><p class="selectable" style="white-space: pre-wrap">{said(choice, 'message', choice.message)}</p></div>
       <div class="df" style="flex-wrap: wrap">
         {#each choice.choices as c, i (c.id)}
           {#if i === 1}<span class="grow"></span>{/if}
-          <button class="btn {c.primary ? 'pri' : ''} {c.danger && !c.primary ? 'danger' : ''}" onclick={() => choose(c.id)}>{c.label}</button>
+          <button class="btn {c.primary ? 'pri' : ''} {c.danger && !c.primary ? 'danger' : ''}" onclick={() => choose(c.id)}>{said(choice, `choice.${c.id}`, c.label)}</button>
         {/each}
       </div>
     </div>
@@ -56,9 +64,9 @@
   <div class="waiting" role="status" out:fadeOut>
     <span class="pulse"></span>
     <Icon name={ICON[p.kind] ?? 'lock'} size={14} />
-    <span class="ellipsis"><b>{p.title}</b> · answer in the Watermelon window</span>
+    <span class="ellipsis"><Trans k="app.prompts.answerThere" p={{ title: titleOf(p) }} /></span>
     {#if waiting.length > 1}<span class="more">+{waiting.length - 1}</span>{/if}
-    <button class="btn sm" onclick={() => api.promptFocus(p.promptId).catch(() => {})}>Show</button>
+    <button class="btn sm" onclick={() => api.promptFocus(p.promptId).catch(() => {})}>{t('common.actions.show')}</button>
   </div>
 {/if}
 

@@ -14,6 +14,7 @@ import './app.css';
 import './prompt.css';
 import type * as T from './lib/types';
 import { strength } from './lib/strength';
+import { coreText, fmtRelative, has, setLanguage, t, tParts, type Params, type Tag } from './lib/i18n.svelte';
 
 type View = T.PromptView;
 
@@ -98,6 +99,12 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, 
   return e;
 }
 
+/** A translated sentence as nodes: inline tags come only from the translation file, and
+ *  params always go in as text. `cls` gives a tag its class. */
+function tNodes(key: string, params?: Params, cls: Partial<Record<Tag, string>> = {}): Child[] {
+  return tParts(key, params).map((part) => (part.tag ? h(part.tag, { class: cls[part.tag], text: part.text }) : part.text));
+}
+
 // Stroke icons (24×24), drawn as paths only.
 const ICONS = {
   lock: ['M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z', 'M8 11V8a4 4 0 0 1 8 0v3'],
@@ -136,7 +143,7 @@ function frame(o: { icon: IconName; title: string; sub?: string | null; profile?
     { class: 'pw-head' },
     h('span', { class: 'pw-ico' }, icon(o.icon, 19)),
     h('div', { class: 'pw-titles' }, h('h1', { id: 'pw-title', text: o.title }), o.sub ? h('small', { text: o.sub }) : null),
-    o.profile ? h('span', { class: 'pw-prof', title: 'Profile' }, h('span', { class: 'av', text: o.profile.slice(0, 1).toUpperCase() }), h('span', { class: 'ellipsis', text: o.profile })) : null,
+    o.profile ? h('span', { class: 'pw-prof', title: t('prompt.profile') }, h('span', { class: 'av', text: o.profile.slice(0, 1).toUpperCase() }), h('span', { class: 'ellipsis', text: o.profile })) : null,
   );
   const body = h('div', { class: 'pw-body' });
   const foot = h('footer', { class: 'pw-foot' });
@@ -184,7 +191,7 @@ function fingerprint(fp: string, cls = ''): HTMLElement {
 }
 
 function capsHint(): HTMLElement {
-  const el = h('span', { class: 'pw-caps hidden', 'aria-live': 'polite' }, icon('alert', 12), 'Caps Lock is on');
+  const el = h('span', { class: 'pw-caps hidden', 'aria-live': 'polite' }, icon('alert', 12), t('prompt.capsLock'));
   const check = (e: KeyboardEvent) => el.classList.toggle('hidden', !e.getModifierState?.('CapsLock'));
   window.addEventListener('keydown', check);
   window.addEventListener('keyup', check);
@@ -194,7 +201,7 @@ function capsHint(): HTMLElement {
 function strengthMeter(input: HTMLInputElement): HTMLElement {
   const bars = [1, 2, 3, 4].map(() => h('i'));
   const label = h('span', { class: 'hint', 'aria-live': 'polite' });
-  const idle = 'At least 8 characters. A few random words are easy to remember and hard to guess.';
+  const idle = t('prompt.strength.idle');
   const paint = () => {
     const s = strength(input.value);
     bars.forEach((b, n) => (b.className = s.score > n ? `on s${s.score}` : ''));
@@ -207,8 +214,17 @@ function strengthMeter(input: HTMLInputElement): HTMLElement {
 
 // ------------------------------------------------------------------ answering
 
+/** An error from the core in the window's language: by its kind, as in the main window
+ *  (lib/api.ts errorMessage); kinds with their own specific text keep it. */
 function errorText(e: unknown): string {
-  return e && typeof e === 'object' && 'message' in e ? String((e as { message: unknown }).message) : String(e);
+  if (!(e && typeof e === 'object' && 'message' in e)) return String(e);
+  const err = e as T.WmError;
+  const key = `errors.${err.kind}`;
+  if (err.kind && has(key)) {
+    if (!/\{detail\}/.test(t(key, {}))) return t(key);
+    if (err.detail) return t(key, { detail: err.detail });
+  }
+  return String(err.message);
 }
 
 /** Arms the click guard for a question that just appeared. */
@@ -264,24 +280,41 @@ async function send(cmd: string, args: Record<string, unknown>, onError: (msg: s
 // ------------------------------------------------------------------ the vault's questions
 
 type FieldSpec = { label: string; role: 'current' | 'new' | 'repeat' | 'key'; big?: boolean };
-const VAULT: Record<T.VaultPromptKind, { icon: IconName; fields: FieldSpec[]; submit: string; busy: string; width: number }> = {
-  unlock: { icon: 'lock', fields: [{ label: 'Master password', role: 'current', big: true }], submit: 'Unlock', busy: 'Unlocking…', width: 420 },
-  confirm: { icon: 'shield', fields: [{ label: 'Master password', role: 'current', big: true }], submit: 'Confirm', busy: 'Checking…', width: 420 },
-  create: { icon: 'lock', fields: [{ label: 'Master password', role: 'new' }, { label: 'Repeat it', role: 'repeat' }], submit: 'Create vault', busy: 'Creating…', width: 460 },
-  change: {
-    icon: 'lock',
-    fields: [{ label: 'Current password', role: 'current' }, { label: 'New password', role: 'new' }, { label: 'Repeat the new password', role: 'repeat' }],
-    submit: 'Change password',
-    busy: 'Changing…',
-    width: 470,
-  },
-  recover: { icon: 'key', fields: [{ label: 'Recovery key', role: 'key' }, { label: 'New master password', role: 'new' }, { label: 'Repeat it', role: 'repeat' }], submit: 'Open vault', busy: 'Opening…', width: 470 },
-};
+/** Built when asked (not at import), so the text is in the window's language. */
+function vaultSpecs(): Record<T.VaultPromptKind, { icon: IconName; fields: FieldSpec[]; submit: string; busy: string; width: number }> {
+  return {
+    unlock: { icon: 'lock', fields: [{ label: t('prompt.vault.masterPassword'), role: 'current', big: true }], submit: t('prompt.vault.unlock'), busy: t('prompt.vault.unlocking'), width: 420 },
+    confirm: { icon: 'shield', fields: [{ label: t('prompt.vault.masterPassword'), role: 'current', big: true }], submit: t('prompt.vault.confirm'), busy: t('prompt.vault.checking'), width: 420 },
+    create: { icon: 'lock', fields: [{ label: t('prompt.vault.masterPassword'), role: 'new' }, { label: t('prompt.vault.repeat'), role: 'repeat' }], submit: t('prompt.vault.create'), busy: t('prompt.vault.creating'), width: 460 },
+    change: {
+      icon: 'lock',
+      fields: [{ label: t('prompt.vault.currentPassword'), role: 'current' }, { label: t('prompt.vault.newPassword'), role: 'new' }, { label: t('prompt.vault.repeatNew'), role: 'repeat' }],
+      submit: t('prompt.vault.change'),
+      busy: t('prompt.vault.changing'),
+      width: 470,
+    },
+    recover: {
+      icon: 'key',
+      fields: [{ label: t('prompt.vault.recoveryKey'), role: 'key' }, { label: t('prompt.vault.newMasterPassword'), role: 'new' }, { label: t('prompt.vault.repeat'), role: 'repeat' }],
+      submit: t('prompt.vault.recover'),
+      busy: t('prompt.vault.recovering'),
+      width: 470,
+    },
+  };
+}
+
+/** A field of the core's text in the window's language (see coreText). */
+function ct(view: { tr?: T.CoreTexts }, field: string, english: string): string;
+function ct(view: { tr?: T.CoreTexts }, field: string, english: string | null): string | null;
+function ct(view: { tr?: T.CoreTexts }, field: string, english: string | null): string | null {
+  return english === null ? null : coreText(english, view.tr?.[field]);
+}
 
 function renderVault(v: T.VaultPrompt): HTMLElement {
-  const spec = VAULT[v.kind] ?? VAULT.unlock;
-  const { card, body, foot } = frame({ icon: spec.icon, title: v.title, profile: v.profile, width: spec.width, form: true });
-  if (v.message) body.append(h('p', { class: 'pw-msg', text: v.message }));
+  const specs = vaultSpecs();
+  const spec = specs[v.kind] ?? specs.unlock;
+  const { card, body, foot } = frame({ icon: spec.icon, title: ct(v, 'title', v.title), profile: v.profile, width: spec.width, form: true });
+  if (v.message) body.append(h('p', { class: 'pw-msg', text: ct(v, 'message', v.message) }));
   const inputs: HTMLInputElement[] = [];
   const byRole = (r: FieldSpec['role']) => inputs.find((i) => i.dataset.role === r);
   let mismatch: HTMLElement | null = null;
@@ -303,7 +336,7 @@ function renderVault(v: T.VaultPrompt): HTMLElement {
     const field = h('div', { class: 'field' }, h('label', { for: id, text: f.label }), input);
     if (f.role === 'new') field.append(strengthMeter(input));
     if (f.role === 'repeat') {
-      mismatch = h('span', { class: 'err hidden', text: "The passwords don't match." });
+      mismatch = h('span', { class: 'err hidden', text: t('prompt.vault.mismatch') });
       field.append(mismatch);
     }
     body.append(field);
@@ -311,15 +344,15 @@ function renderVault(v: T.VaultPrompt): HTMLElement {
   body.append(capsHint());
   const err = errorBox();
   body.append(err.el);
-  err.set(v.error);
+  err.set(ct(v, 'error', v.error));
 
   const submit = h('button', { type: 'submit', class: 'btn pri' }, icon(v.kind === 'unlock' || v.kind === 'recover' ? 'unlock' : 'check', 14), h('span', { text: spec.submit }));
-  const cancel = button('Cancel', '');
+  const cancel = button(t('common.actions.cancel'), '');
   cancel.onclick = () => void cancelAndClose();
   // The lock screen's own link sits under this window; the main window then offers the
   // recovery key or starting over.
   if (v.kind === 'unlock') {
-    const forgot = button('Forgot your password?', 'ghost pw-link');
+    const forgot = button(t('prompt.vault.forgot'), 'ghost pw-link');
     forgot.onclick = (e) => {
       if (!armed(e) || answered) return;
       void send('prompt_forgot_password', {}, (msg) => err.set(msg));
@@ -373,22 +406,28 @@ function renderVault(v: T.VaultPrompt): HTMLElement {
     // Now the core either closes this window or asks again (see `update`).
   });
 
-  const focusFirst = (error: string | null) => {
-    const pick = (error && /recovery key/i.test(error) ? byRole('key') : null) ?? (error && /current/i.test(error) ? byRole('current') : null) ?? inputs.find((i) => !i.value) ?? inputs[0];
+  /** The field the error is about (by its key; the English text for a core without
+   *  keys), else the first empty one. */
+  const focusFirst = (view: T.VaultPrompt) => {
+    const error = view.error;
+    const key = view.tr?.error?.key ?? '';
+    const aboutKey = /recoveryKey/i.test(key) || (!key && !!error && /recovery key/i.test(error));
+    const aboutCurrent = /enterCurrent|currentWrong/.test(key) || (!key && !!error && /current/i.test(error));
+    const pick = (aboutKey ? byRole('key') : null) ?? (aboutCurrent ? byRole('current') : null) ?? inputs.find((i) => !i.value) ?? inputs[0];
     setTimeout(() => {
       pick?.focus();
       if (pick?.dataset.role === 'key') pick.select();
     }, 30);
   };
-  focusFirst(v.error);
+  focusFirst(v);
 
   update = (nv) => {
     if (nv.type !== 'vault' || nv.kind !== v.kind) return false;
     setBusy(false);
-    err.set(nv.error);
+    err.set(ct(nv, 'error', nv.error));
     if (nv.error) shake(card);
     refreshValid();
-    focusFirst(nv.error);
+    focusFirst(nv);
     arm();
     void fit();
     return true;
@@ -403,15 +442,15 @@ const AUTH_ICON: Record<string, IconName> = { password: 'lock', passphrase: 'key
 function renderAuth(p: T.AuthPrompt): HTMLElement {
   // A keyboard-interactive title already names the account and the server.
   const sub = p.kind === 'keyboardInteractive' ? null : p.user && p.host ? `${p.user} @ ${p.host}` : (p.host ?? p.keyName ?? null);
-  const { card, body, foot } = frame({ icon: AUTH_ICON[p.kind] ?? 'lock', title: p.title, sub, width: 440, form: true });
-  if (p.instructions) body.append(h('p', { class: 'pw-msg', text: p.instructions }));
+  const { card, body, foot } = frame({ icon: AUTH_ICON[p.kind] ?? 'lock', title: ct(p, 'title', p.title), sub, width: 440, form: true });
+  if (p.instructions) body.append(h('p', { class: 'pw-msg', text: ct(p, 'instructions', p.instructions) }));
   // Whatever the server wrote stays inside this box, marked as its words, never as ours.
   // Keyboard-interactive questions are the server's too (it can label a field "Watermelon
   // master password"), so their fields go in the box, captioned as asked by the server.
   const ki = p.kind === 'keyboardInteractive';
   let fieldHost: HTMLElement = body;
   if (p.serverMessage || ki) {
-    const box = h('section', { class: 'pw-server', 'aria-label': 'Message from the server' }, h('h2', {}, icon('message', 12), 'Message from the server'));
+    const box = h('section', { class: 'pw-server', 'aria-label': t('prompt.auth.serverMessage') }, h('h2', {}, icon('message', 12), t('prompt.auth.serverMessage')));
     if (p.serverMessage) box.append(h('p', { class: 'selectable', text: p.serverMessage }));
     body.append(box);
     if (ki) fieldHost = box;
@@ -421,18 +460,19 @@ function renderAuth(p: T.AuthPrompt): HTMLElement {
     const id = `f${n}`;
     const input = h('input', { id, class: 'input', type: f.echo ? 'text' : 'password', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off' });
     inputs.push(input);
-    const text = f.label.replace(/:\s*$/, '');
-    const label = ki ? h('label', { for: id, class: 'pw-asked' }, h('span', { class: 'by', text: 'Asked by the server' }), h('span', { class: 'q', text })) : h('label', { for: id, text });
+    // keyboard-interactive labels are the server's: never keyed, shown as they are
+    const text = ct(p, `field.${n}`, f.label).replace(/:\s*$/, '');
+    const label = ki ? h('label', { for: id, class: 'pw-asked' }, h('span', { class: 'by', text: t('prompt.auth.askedByServer') }), h('span', { class: 'q', text })) : h('label', { for: id, text });
     fieldHost.append(h('div', { class: 'field' }, label, input));
   });
   if (inputs.some((i) => i.type === 'password')) body.append(capsHint());
   let remember = false;
-  if (p.canRemember) body.append(toggle('Remember in the vault', (on) => (remember = on)));
+  if (p.canRemember) body.append(toggle(t('prompt.auth.remember'), (on) => (remember = on)));
   const err = errorBox();
   body.append(err.el);
-  err.set(p.error);
-  const submit = h('button', { type: 'submit', class: 'btn pri' }, h('span', { text: p.kind === 'newPassphrase' ? 'Set passphrase' : 'Continue' }));
-  const cancel = button('Cancel', '');
+  err.set(ct(p, 'error', p.error));
+  const submit = h('button', { type: 'submit', class: 'btn pri' }, h('span', { text: p.kind === 'newPassphrase' ? t('prompt.auth.setPassphrase') : t('common.actions.continue') }));
+  const cancel = button(t('common.actions.cancel'), '');
   cancel.onclick = () => void cancelAndClose();
   foot.append(h('span', { class: 'grow' }), cancel, submit);
   // Never send a blank password (a held Enter would, and fail2ban counts it).
@@ -452,15 +492,15 @@ function renderAuth(p: T.AuthPrompt): HTMLElement {
   return card;
 }
 
-function renderText(t: T.TextView): HTMLElement {
-  const { card, body, foot } = frame({ icon: t.secret ? 'lock' : 'key', title: t.title, width: 440, form: true });
-  if (t.message) body.append(h('p', { class: 'pw-msg', text: t.message }));
-  const input = h('input', { id: 'f0', class: 'input mono', type: t.secret ? 'password' : 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: t.placeholder || undefined });
-  body.append(h('div', { class: 'field' }, h('label', { for: 'f0', text: t.label }), input));
+function renderText(tv: T.TextView): HTMLElement {
+  const { card, body, foot } = frame({ icon: tv.secret ? 'lock' : 'key', title: ct(tv, 'title', tv.title), width: 440, form: true });
+  if (tv.message) body.append(h('p', { class: 'pw-msg', text: ct(tv, 'message', tv.message) }));
+  const input = h('input', { id: 'f0', class: 'input mono', type: tv.secret ? 'password' : 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: ct(tv, 'placeholder', tv.placeholder) || undefined });
+  body.append(h('div', { class: 'field' }, h('label', { for: 'f0', text: ct(tv, 'label', tv.label) }), input));
   const err = errorBox();
   body.append(err.el);
-  const submit = h('button', { type: 'submit', class: 'btn pri', disabled: true }, h('span', { text: 'Continue' }));
-  const cancel = button('Cancel', '');
+  const submit = h('button', { type: 'submit', class: 'btn pri', disabled: true }, h('span', { text: t('common.actions.continue') }));
+  const cancel = button(t('common.actions.cancel'), '');
   cancel.onclick = () => void cancelAndClose();
   foot.append(h('span', { class: 'grow' }), cancel, submit);
   input.addEventListener('input', () => (submit.disabled = !input.value.trim()));
@@ -478,31 +518,32 @@ function renderText(t: T.TextView): HTMLElement {
 // ------------------------------------------------------------------ a secret, shown once
 
 function renderSecret(s: T.SecretShown): HTMLElement {
-  const { card, body, foot } = frame({ icon: 'key', title: s.title, width: 540 });
-  if (s.message) body.append(h('p', { class: 'pw-msg', text: s.message }));
+  const title = ct(s, 'title', s.title);
+  const { card, body, foot } = frame({ icon: 'key', title, width: 540 });
+  if (s.message) body.append(h('p', { class: 'pw-msg', text: ct(s, 'message', s.message) }));
   const parts = s.secret.split(/[\s-]+/).filter(Boolean);
   const groups = parts.length > 1 ? parts : (s.secret.match(/.{1,4}/g) ?? [s.secret]);
   // Not selectable: a selection copied with Ctrl+C would go through the ordinary clipboard,
   // which clipboard managers keep. Ctrl+C here uses Copy instead.
-  const code = h('div', { class: 'pw-code', 'aria-label': s.title, role: 'group' });
+  const code = h('div', { class: 'pw-code', 'aria-label': title, role: 'group' });
   const n = groups.length;
   code.style.setProperty('--cols', String(n % 4 === 0 ? 4 : n % 3 === 0 ? 3 : Math.min(4, n)));
   for (const g of groups) code.append(h('span', { text: g }));
   body.append(code);
 
-  const hint = h('span', { class: 'hint', text: 'Paste it into your password manager, or write it on paper.' });
-  const copy = button('Copy', 'sm', {}, 'copy');
+  const hint = h('span', { class: 'hint', text: t('prompt.secret.hint') });
+  const copy = button(t('common.actions.copy'), 'sm', {}, 'copy');
   let copiedTimer = 0;
   copy.onclick = async (e) => {
     if (!armed(e)) return;
     try {
       await backend.invoke('prompt_copy_secret', { promptId });
-      copy.replaceChildren(icon('check', 13), h('span', { text: 'Copied' }));
-      hint.textContent = 'Copied as a password: clipboard managers skip it, and it is cleared after a while.';
+      copy.replaceChildren(icon('check', 13), h('span', { text: t('common.state.copied') }));
+      hint.textContent = t('prompt.secret.copiedHint');
       clearTimeout(copiedTimer);
-      copiedTimer = window.setTimeout(() => copy.replaceChildren(icon('copy', 13), h('span', { text: 'Copy' })), 2200);
+      copiedTimer = window.setTimeout(() => copy.replaceChildren(icon('copy', 13), h('span', { text: t('common.actions.copy') })), 2200);
     } catch (ex) {
-      hint.textContent = `Could not copy: ${errorText(ex)}`;
+      hint.textContent = t('prompt.secret.copyFailed', { error: errorText(ex) });
     }
   };
   body.append(h('div', { class: 'row pw-acts' }, copy, hint));
@@ -516,12 +557,12 @@ function renderSecret(s: T.SecretShown): HTMLElement {
   // The QR code is an image: an SVG drawn by the core, shown through <img>, where it can't
   // run anything or load anything.
   if (s.qrSvg) {
-    const img = h('img', { alt: `QR code of the ${s.title.toLowerCase()}`, src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(s.qrSvg)}` });
+    const img = h('img', { alt: t('prompt.secret.qrAlt', { title: title.toLowerCase() }), src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(s.qrSvg)}` });
     body.append(h('div', { class: 'pw-qr' }, img));
   }
 
-  const done = h('button', { type: 'button', class: 'btn pri', disabled: !!s.ackLabel }, icon('check', 14), h('span', { text: 'Done' }));
-  if (s.ackLabel) body.append(toggle(s.ackLabel, (on) => (done.disabled = !on)));
+  const done = h('button', { type: 'button', class: 'btn pri', disabled: !!s.ackLabel }, icon('check', 14), h('span', { text: t('common.actions.done') }));
+  if (s.ackLabel) body.append(toggle(ct(s, 'ack', s.ackLabel), (on) => (done.disabled = !on)));
   const err = errorBox();
   body.append(err.el);
   done.onclick = (e) => {
@@ -535,13 +576,13 @@ function renderSecret(s: T.SecretShown): HTMLElement {
 
 // ------------------------------------------------------------------ host keys
 
+/** "today", "yesterday", "5 days ago", "3 months ago"… in the window's language. */
 function ago(ms: number): string {
   const days = Math.floor((Date.now() - ms) / 86_400_000);
-  if (days < 1) return 'today';
-  if (days === 1) return 'yesterday';
-  if (days < 60) return `${days} days ago`;
+  if (days < 1) return fmtRelative(0, 'day');
+  if (days < 60) return fmtRelative(-days, 'day');
   const months = Math.round(days / 30);
-  return months < 24 ? `${months} months ago` : `${Math.round(days / 365)} years ago`;
+  return months < 24 ? fmtRelative(-months, 'month') : fmtRelative(-Math.round(days / 365), 'year');
 }
 
 function kv(...rows: [string, Node | string][]): HTMLElement {
@@ -561,18 +602,18 @@ function renderHostKey(p: T.HostKeyPrompt): HTMLElement {
     if (!armed(e)) return;
     void send('prompt_host_key_respond', { decision, confirm: null, acknowledged: false, ...extra }, (msg) => err.set(msg));
   };
-  const art = p.randomart ? h('pre', { class: 'art pw-art', 'aria-label': 'Key picture', text: p.randomart }) : null;
+  const art = p.randomart ? h('pre', { class: 'art pw-art', 'aria-label': t('prompt.hostKey.picture'), text: p.randomart }) : null;
 
   if (p.kind === 'new') {
-    const { card, body, foot } = frame({ icon: 'shield', title: 'First connection', sub: target, width: 520 });
+    const { card, body, foot } = frame({ icon: 'shield', title: t('prompt.hostKey.first.title'), sub: target, width: 520 });
     body.append(
-      h('p', { class: 'pw-msg', text: "Watermelon has never connected to this server. Compare its fingerprint with the one from the server's admin before you trust it." }),
-      kv(['Server', h('code', { class: 'selectable', text: target })], ['Key type', p.algorithm], ['Fingerprint', fingerprint(p.fingerprint)]),
+      h('p', { class: 'pw-msg', text: t('prompt.hostKey.first.message') }),
+      kv([t('prompt.hostKey.server'), h('code', { class: 'selectable', text: target })], [t('prompt.hostKey.keyType'), p.algorithm], [t('prompt.hostKey.fingerprint'), fingerprint(p.fingerprint)]),
       art ?? '',
       err.el,
     );
-    const reject = button('Cancel', '');
-    const trust = button('Trust and connect', 'pri', {}, 'check');
+    const reject = button(t('common.actions.cancel'), '');
+    const trust = button(t('prompt.hostKey.first.trust'), 'pri', {}, 'check');
     reject.onclick = decide('reject');
     trust.onclick = decide('trust');
     foot.append(h('span', { class: 'grow' }), reject, trust);
@@ -583,18 +624,18 @@ function renderHostKey(p: T.HostKeyPrompt): HTMLElement {
   if (p.kind === 'newType') {
     // Not a first connection: an attacker could offer a key type we haven't saved, so
     // this asks for a deliberate check (enforced by the core too).
-    const { card, body, foot } = frame({ icon: 'shieldAlert', title: 'New key type for a known server', sub: target, width: 560 });
+    const { card, body, foot } = frame({ icon: 'shieldAlert', title: t('prompt.hostKey.newType.title'), sub: target, width: 560 });
     const known = h('div', { class: 'pw-keys' }, ...(p.known ?? []).map((k) => keyLine(k.algorithm, k.fingerprint)));
-    const trust = button('Trust this key too', 'pri', { disabled: true }, 'check');
+    const trust = button(t('prompt.hostKey.newType.trust'), 'pri', { disabled: true }, 'check');
     body.append(
-      h('p', { class: 'pw-msg', text: `${target} is known with other keys, and now offers a ${p.algorithm} key that isn't saved. That's normal after a server upgrade, but it's also what someone intercepting the connection could try.` }),
-      h('div', { class: 'pw-sect' }, h('span', { class: 'label', text: 'Saved' }), known),
-      h('div', { class: 'pw-sect' }, h('span', { class: 'label', text: 'New' }), keyLine(p.algorithm, p.fingerprint, 'bad')),
+      h('p', { class: 'pw-msg', text: t('prompt.hostKey.newType.message', { target, algorithm: p.algorithm }) }),
+      h('div', { class: 'pw-sect' }, h('span', { class: 'label', text: t('prompt.hostKey.saved') }), known),
+      h('div', { class: 'pw-sect' }, h('span', { class: 'label', text: t('prompt.hostKey.new') }), keyLine(p.algorithm, p.fingerprint, 'bad')),
       art ?? '',
-      toggle("I compared the new fingerprint with one from the server's admin", (on) => (trust.disabled = !on)),
+      toggle(t('prompt.hostKey.newType.compared'), (on) => (trust.disabled = !on)),
       err.el,
     );
-    const reject = button('Cancel', '');
+    const reject = button(t('common.actions.cancel'), '');
     reject.onclick = decide('reject');
     trust.onclick = decide('trust', { acknowledged: true });
     foot.append(h('span', { class: 'grow' }), reject, trust);
@@ -603,20 +644,20 @@ function renderHostKey(p: T.HostKeyPrompt): HTMLElement {
   }
 
   // changed: blocked unless the user deliberately replaces it, typing the host name
-  const { card, body, foot } = frame({ icon: 'shieldAlert', title: 'Host key changed', sub: `${target} · connection blocked`, danger: true, width: 560 });
+  const { card, body, foot } = frame({ icon: 'shieldAlert', title: t('prompt.hostKey.changed.title'), sub: t('prompt.hostKey.changed.sub', { target }), danger: true, width: 560 });
   const typed = h('input', { id: 'hk-confirm', class: 'input mono', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off' });
-  const replaceField = h('div', { class: 'field hidden' }, h('label', { for: 'hk-confirm' }, 'Type ', h('b', { class: 'mono', text: p.host }), ' to replace the saved key'), typed);
+  const replaceField = h('div', { class: 'field hidden' }, h('label', { for: 'hk-confirm' }, ...tNodes('prompt.hostKey.changed.typeHost', { host: p.host }, { b: 'mono' })), typed);
   body.append(
-    h('p', { class: 'pw-msg', text: `${target} sent a different key from the one saved${p.savedAt ? ` ${ago(p.savedAt)}` : ''}. The server may have been reinstalled, or someone may be intercepting the connection.` }),
-    h('div', { class: 'pw-sect' }, h('span', { class: 'label', text: 'Saved' }), keyLine(p.savedAlgorithm ?? '', p.savedFingerprint ?? '')),
-    h('div', { class: 'pw-sect' }, h('span', { class: 'label', text: 'Received' }), keyLine(p.algorithm, p.fingerprint, 'bad')),
-    h('div', { class: 'banner warn' }, icon('bell', 15), h('span', { text: "Ask the server's admin for the new fingerprint before replacing the saved key." })),
+    h('p', { class: 'pw-msg', text: p.savedAt ? t('prompt.hostKey.changed.message', { target, when: ago(p.savedAt) }) : t('prompt.hostKey.changed.messageNoDate', { target }) }),
+    h('div', { class: 'pw-sect' }, h('span', { class: 'label', text: t('prompt.hostKey.saved') }), keyLine(p.savedAlgorithm ?? '', p.savedFingerprint ?? '')),
+    h('div', { class: 'pw-sect' }, h('span', { class: 'label', text: t('prompt.hostKey.received') }), keyLine(p.algorithm, p.fingerprint, 'bad')),
+    h('div', { class: 'banner warn' }, icon('bell', 15), h('span', { text: t('prompt.hostKey.changed.askAdmin') })),
     replaceField,
     err.el,
   );
-  const reveal = button('Replace saved key…', 'ghost');
-  const replace = button('Replace and connect', 'danger', { disabled: true });
-  const keep = button('Keep blocked', 'pri', {}, 'lock');
+  const reveal = button(t('prompt.hostKey.changed.reveal'), 'ghost');
+  const replace = button(t('prompt.hostKey.changed.replace'), 'danger', { disabled: true });
+  const keep = button(t('prompt.hostKey.changed.keep'), 'pri', {}, 'lock');
   replace.classList.add('hidden');
   const matches = () => typed.value.trim().toLowerCase() === p.host.trim().toLowerCase();
   typed.addEventListener('input', () => (replace.disabled = !matches()));
@@ -644,13 +685,13 @@ function renderHostKey(p: T.HostKeyPrompt): HTMLElement {
 // ------------------------------------------------------------------ secure choices
 
 function renderChoice(c: T.ChoicePrompt): HTMLElement {
-  const { card, body, foot } = frame({ icon: 'shieldAlert', title: c.title, width: 480 });
+  const { card, body, foot } = frame({ icon: 'shieldAlert', title: ct(c, 'title', c.title), width: 480 });
   const err = errorBox();
-  body.append(h('p', { class: 'pw-msg pw-pre selectable', text: c.message }), err.el);
+  body.append(h('p', { class: 'pw-msg pw-pre selectable', text: ct(c, 'message', c.message) }), err.el);
   let focus: HTMLButtonElement | null = null;
   c.choices.forEach((ch, i) => {
     if (i === 1) foot.append(h('span', { class: 'grow' }));
-    const b = button(ch.label, `${ch.primary ? 'pri' : ''} ${ch.danger && !ch.primary ? 'danger' : ''}`);
+    const b = button(ct(c, `choice.${ch.id}`, ch.label), `${ch.primary ? 'pri' : ''} ${ch.danger && !ch.primary ? 'danger' : ''}`);
     b.onclick = (e) => {
       if (!armed(e)) return;
       void send('prompt_choice_respond', { choice: ch.id }, (msg) => err.set(msg));
@@ -688,7 +729,7 @@ function render(v: View) {
 
 function gone() {
   view = null;
-  root.replaceChildren(h('p', { class: 'pw-gone', text: 'This prompt is no longer open.' }));
+  root.replaceChildren(h('p', { class: 'pw-gone', text: t('prompt.gone') }));
   setTimeout(() => void backend.close().catch(() => {}), 1500);
 }
 
@@ -712,6 +753,8 @@ async function load(again: boolean) {
 }
 
 async function start() {
+  // The app's language setting ("system", "en" or "es"); fixed for the window's life.
+  setLanguage(params.get('lang'));
   applyLook();
   if (isTauri) {
     const { invoke } = await import('@tauri-apps/api/core');

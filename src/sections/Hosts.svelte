@@ -5,6 +5,7 @@
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
   import { api, pickFile } from '../lib/api';
+  import { t, tParts } from '../lib/i18n.svelte';
   import { fmtAgo, store, type MenuItem } from '../lib/state.svelte';
   import type * as T from '../lib/types';
   import HostsConfirm from './parts/HostsConfirm.svelte';
@@ -25,7 +26,6 @@
   import {
     ENV_BADGE,
     ENV_LABEL,
-    QUERY_HINT,
     authSummary,
     effectiveUser,
     folderById,
@@ -38,7 +38,7 @@
     isEmptyQuery,
     matchesQuery,
     parseHostQuery,
-    plural,
+    queryHint,
     safeColor,
     statusClass,
     statusText,
@@ -84,16 +84,16 @@
   const tree = $derived(folderTree(lib));
 
   const chips = $derived.by((): Chip[] => {
-    const out: Chip[] = [{ id: 'all', label: 'All', n: active.length }];
+    const out: Chip[] = [{ id: 'all', label: t('hosts.list.chipAll'), n: active.length }];
     const folderNames = new Set(topFolders.map((f) => f.name.toLowerCase()));
     for (const env of ['production', 'staging', 'dev'] as const) {
       const n = active.filter((h) => store.envOf(h) === env).length;
       if (n && !folderNames.has(ENV_LABEL[env].toLowerCase())) out.push({ id: `env:${env}`, label: ENV_LABEL[env], n, env });
     }
     for (const f of topFolders) out.push({ id: `folder:${f.id}`, label: f.name, n: hostsInFolder(lib, f.id).length, icon: 'folder', folder: f });
-    out.push({ id: 'fav', label: 'Favorites', n: active.filter((h) => h.favorite).length, icon: 'star' });
-    out.push({ id: 'recent', label: 'Recently used', n: recent.length, icon: 'history' });
-    if (archived.length) out.push({ id: 'archived', label: 'Archived', n: archived.length, icon: 'archive' });
+    out.push({ id: 'fav', label: t('hosts.list.chipFavorites'), n: active.filter((h) => h.favorite).length, icon: 'star' });
+    out.push({ id: 'recent', label: t('hosts.list.chipRecent'), n: recent.length, icon: 'history' });
+    if (archived.length) out.push({ id: 'archived', label: t('hosts.list.chipArchived'), n: archived.length, icon: 'archive' });
     return out;
   });
   const effChip = $derived(chips.some((c) => c.id === chip) ? chip : chip.startsWith('folder:') && folderById(lib, chip.slice(7)) ? chip : 'all');
@@ -332,8 +332,8 @@
   function moveMenu(hosts: T.Host[]): MenuItem[] {
     const allIn = (id: string | null) => hosts.every((h) => (h.folderId ?? null) === id);
     return [
-      { header: `Move ${hosts.length === 1 ? hosts[0].label : plural(hosts.length, 'host')} to` },
-      { label: 'No folder', icon: 'minus', disabled: allIn(null), run: () => moveHosts(hosts, null) },
+      { header: t('hosts.bulk.moveTo', { count: hosts.length, name: hosts[0].label }) },
+      { label: t('hosts.bulk.noFolder'), icon: 'minus', disabled: allIn(null), run: () => moveHosts(hosts, null) },
       ...tree.map(({ folder, depth }) => ({
         label: `${indent(depth)}${folder.name}`,
         icon: 'folder',
@@ -341,53 +341,53 @@
         run: () => moveHosts(hosts, folder.id),
       })),
       { separator: true },
-      { label: 'New folder…', icon: 'plus', run: () => (folderEdit = { folder: null, parentId: null, moveIn: hosts.map((h) => h.id) }) },
+      { label: t('hosts.bulk.newFolder'), icon: 'plus', run: () => (folderEdit = { folder: null, parentId: null, moveIn: hosts.map((h) => h.id) }) },
     ];
   }
 
   function envMenu(hosts: T.Host[]): MenuItem[] {
     const set = (env: T.Environment) =>
-      changeHosts(hosts, (h) => (h.environment = env), (n) => (env === 'none' ? `${plural(n, 'host')} follow their folder's environment` : `${plural(n, 'host')} set to ${ENV_LABEL[env]}`));
+      changeHosts(hosts, (h) => (h.environment = env), (n) => (env === 'none' ? t('hosts.bulk.envFollowFolder', { count: n }) : t('hosts.bulk.envSet', { count: n, env: ENV_LABEL[env] })));
     return [
-      { header: 'Environment' },
+      { header: t('hosts.bulk.environment') },
       ...(['production', 'staging', 'dev'] as const).map((env) => ({ label: ENV_LABEL[env], icon: env === 'production' ? 'shieldAlert' : 'dot', disabled: hosts.every((h) => h.environment === env), run: () => set(env) })),
-      { label: 'None (use the folder’s)', icon: 'minus', disabled: hosts.every((h) => h.environment === 'none'), run: () => set('none') },
+      { label: t('hosts.bulk.envNone'), icon: 'minus', disabled: hosts.every((h) => h.environment === 'none'), run: () => set('none') },
     ];
   }
 
   async function addTag(hosts: T.Host[]) {
     const known = [...new Set(lib.hosts.flatMap((h) => h.tags))].sort();
-    const t = await store.ask({
-      title: `Add a tag to ${hosts.length === 1 ? hosts[0].label : plural(hosts.length, 'host')}`,
-      message: known.length ? `Tags in use: ${known.slice(0, 14).join(', ')}${known.length > 14 ? '…' : ''}` : undefined,
+    const typed = await store.ask({
+      title: t('hosts.bulk.addTagTitle', { count: hosts.length, name: hosts[0].label }),
+      message: known.length ? t('hosts.bulk.tagsInUse', { tags: `${known.slice(0, 14).join(', ')}${known.length > 14 ? '…' : ''}` }) : undefined,
       input: '',
       placeholder: 'web',
-      confirm: 'Add tag',
+      confirm: t('hosts.bulk.addTagConfirm'),
     });
-    const tag = t?.trim().replace(/\s+/g, '-');
+    const tag = typed?.trim().replace(/\s+/g, '-');
     if (!tag) return;
     await changeHosts(
       hosts.filter((h) => !h.tags.includes(tag)),
       (h) => (h.tags = [...h.tags, tag]),
-      (n) => `Tagged ${plural(n, 'host')} “${tag}”`,
+      (n) => t('hosts.bulk.tagged', { count: n, tag }),
     );
   }
 
   function tagMenu(hosts: T.Host[]): MenuItem[] {
     const present = [...new Set(hosts.flatMap((h) => h.tags))].sort();
-    const items: MenuItem[] = [{ label: 'Add tag…', icon: 'plus', run: () => addTag(hosts) }];
+    const items: MenuItem[] = [{ label: t('hosts.bulk.addTag'), icon: 'plus', run: () => addTag(hosts) }];
     if (present.length) {
-      items.push({ separator: true }, { header: 'Remove tag' });
-      for (const t of present) {
-        const n = hosts.filter((h) => h.tags.includes(t)).length;
+      items.push({ separator: true }, { header: t('hosts.bulk.removeTag') });
+      for (const tag of present) {
+        const n = hosts.filter((h) => h.tags.includes(tag)).length;
         items.push({
-          label: `${t}  ·  ${n}`,
+          label: `${tag}  ·  ${n}`,
           icon: 'x',
           run: () =>
             changeHosts(
-              hosts.filter((h) => h.tags.includes(t)),
-              (h) => (h.tags = h.tags.filter((x) => x !== t)),
-              (c) => `Removed “${t}” from ${plural(c, 'host')}`,
+              hosts.filter((h) => h.tags.includes(tag)),
+              (h) => (h.tags = h.tags.filter((x) => x !== tag)),
+              (c) => t('hosts.bulk.untagged', { count: c, tag }),
             ),
         });
       }
@@ -403,15 +403,15 @@
           h.auth.identityId = id;
           if (id) h.auth.keyId = null;
         },
-        (n) => (id ? `${plural(n, 'host')} now sign in as ${name}` : `${plural(n, 'host')} use their own user and key`),
+        (n) => (id ? t('hosts.bulk.signInAs', { count: n, name }) : t('hosts.bulk.ownUserKey', { count: n })),
       );
     return [
-      { header: 'Sign in with' },
+      { header: t('hosts.bulk.signInWith') },
       ...lib.identities.map((i) => ({ label: `${i.name}${i.user ? ` · ${i.user}` : ''}`, icon: 'user', disabled: hosts.every((h) => h.auth.identityId === i.id), run: () => set(i.id, i.name) })),
-      ...(lib.identities.length ? [] : [{ label: 'No identities yet', icon: 'info', disabled: true }]),
-      { label: 'No identity (own user and key)', icon: 'minus', disabled: hosts.every((h) => !h.auth.identityId), run: () => set(null, '') },
+      ...(lib.identities.length ? [] : [{ label: t('hosts.bulk.noIdentities'), icon: 'info', disabled: true }]),
+      { label: t('hosts.bulk.noIdentity'), icon: 'minus', disabled: hosts.every((h) => !h.auth.identityId), run: () => set(null, '') },
       { separator: true },
-      { label: 'Manage identities…', icon: 'external', run: () => store.openSection('keys') },
+      { label: t('hosts.bulk.manageIdentities'), icon: 'external', run: () => store.openSection('keys') },
     ];
   }
 
@@ -427,10 +427,10 @@
     if (selected.has(h.id) && selected.size > 1) {
       const hosts = selectedHosts;
       return [
-        { header: `${hosts.length} selected` },
-        { label: `Connect to ${hosts.length}`, icon: 'term', run: () => connectMany(hosts) },
-        { label: 'Move to…', icon: 'layers', run: () => setTimeout(() => (store.menu = { x: lastMenu.x, y: lastMenu.y, items: moveMenu(hosts) }), 0) },
-        { label: `Delete ${hosts.length}…`, icon: 'trash', danger: true, run: () => (confirmDelete = hosts.map((x) => x.id)) },
+        { header: t('common.count.selected', { count: hosts.length }) },
+        { label: t('hosts.bulk.connectTo', { count: hosts.length }), icon: 'term', run: () => connectMany(hosts) },
+        { label: t('hosts.bulk.moveToMenu'), icon: 'layers', run: () => setTimeout(() => (store.menu = { x: lastMenu.x, y: lastMenu.y, items: moveMenu(hosts) }), 0) },
+        { label: t('hosts.bulk.deleteN', { count: hosts.length }), icon: 'trash', danger: true, run: () => (confirmDelete = hosts.map((x) => x.id)) },
         { separator: true },
         ...items,
       ];
@@ -446,12 +446,12 @@
   function folderChipMenu(f: T.Folder): MenuItem[] {
     return [
       { header: f.name },
-      { label: 'New host in this folder', icon: 'plus', run: () => store.newHost({ folderId: f.id }) },
-      { label: 'Rename and edit defaults…', icon: 'edit', run: () => (folderEdit = { folder: f, parentId: f.parentId }) },
-      { label: 'New subfolder…', icon: 'folder', run: () => (folderEdit = { folder: null, parentId: f.id }) },
-      ...(selected.size ? [{ label: `Move ${plural(selected.size, 'selected host')} here`, icon: 'layers', run: () => moveHosts(selectedHosts, f.id) }] : []),
+      { label: t('hosts.list.folderNewHost'), icon: 'plus', run: () => store.newHost({ folderId: f.id }) },
+      { label: t('hosts.list.folderEdit'), icon: 'edit', run: () => (folderEdit = { folder: f, parentId: f.parentId }) },
+      { label: t('hosts.list.folderNewSub'), icon: 'folder', run: () => (folderEdit = { folder: null, parentId: f.id }) },
+      ...(selected.size ? [{ label: t('hosts.list.folderMoveHere', { count: selected.size }), icon: 'layers', run: () => moveHosts(selectedHosts, f.id) }] : []),
       { separator: true },
-      { label: 'Manage folders…', icon: 'layers', run: () => (showFolders = true) },
+      { label: t('hosts.list.manageFolders'), icon: 'layers', run: () => (showFolders = true) },
     ];
   }
 
@@ -459,23 +459,24 @@
     store.newHost(chipFolder ? { folderId: chipFolder.id } : {});
   }
 
-  async function manyOk(hosts: T.Host[], what: string): Promise<boolean> {
+  /** `titleKey` names a plural message with {count}: how many hosts. */
+  async function manyOk(hosts: T.Host[], titleKey: string): Promise<boolean> {
     if (hosts.length <= 10) return true;
     const prod = hosts.filter((h) => store.envOf(h) === 'production').length;
     return store.confirm(
-      `${what} for ${hosts.length} hosts?`,
-      `Each host gets its own tab${prod ? `, including ${plural(prod, 'production host')}` : ''}. Hosts with a terminal already open are brought forward instead of connecting again.`,
-      `Open ${hosts.length} tabs`,
+      t(titleKey, { count: hosts.length }),
+      prod ? t('hosts.bulk.manyBodyProd', { count: prod }) : t('hosts.bulk.manyBody'),
+      t('hosts.bulk.manyConfirm', { count: hosts.length }),
     );
   }
 
   async function connectMany(hosts: T.Host[]) {
-    if (!(await manyOk(hosts, 'Open terminals'))) return;
+    if (!(await manyOk(hosts, 'hosts.bulk.manyTerminals'))) return;
     for (const h of hosts) store.connect(h.id);
   }
 
   async function sftpMany(hosts: T.Host[]) {
-    if (!(await manyOk(hosts, 'Open SFTP'))) return;
+    if (!(await manyOk(hosts, 'hosts.bulk.manySftp'))) return;
     for (const h of hosts) store.openSftp(h.id);
   }
 
@@ -485,31 +486,31 @@
   }
 
   async function exportHosts() {
-    const path = await pickFile({ save: true, title: 'Export hosts', defaultPath: 'watermelon-hosts.json', filters: [{ name: 'JSON', extensions: ['json'] }, { name: 'CSV', extensions: ['csv'] }] });
+    const path = await pickFile({ save: true, title: t('hosts.list.exportTitle'), defaultPath: 'watermelon-hosts.json', filters: [{ name: 'JSON', extensions: ['json'] }, { name: 'CSV', extensions: ['csv'] }] });
     if (!path) return;
     try {
       const n = await api.hostsExportFile(path);
-      store.toast('success', `Exported ${plural(n, 'host')}`, 'Keys, key paths and passwords are left out of the file.');
+      store.toast('success', t('hosts.list.exported', { count: n }), t('hosts.list.exportedBody'));
     } catch (e) {
-      store.error('Export failed', e);
+      store.error(t('hosts.list.exportFailed'), e);
     }
   }
 
   async function importFile() {
-    const path = await pickFile({ title: 'Import hosts', filters: [{ name: 'Hosts (JSON or CSV)', extensions: ['json', 'csv'] }] });
+    const path = await pickFile({ title: t('hosts.list.importTitle'), filters: [{ name: t('hosts.list.importFilter'), extensions: ['json', 'csv'] }] });
     if (!path) return;
     try {
       const r = await api.hostsImportFile(path);
-      store.toast(r.hostsAdded ? 'success' : 'info', r.hostsAdded ? `Imported ${plural(r.hostsAdded, 'host')}` : 'No new hosts in that file', importDetail(r) || undefined);
+      store.toast(r.hostsAdded ? 'success' : 'info', r.hostsAdded ? t('hosts.list.imported', { count: r.hostsAdded }) : t('hosts.list.importedNone'), importDetail(r) || undefined);
     } catch (e) {
-      store.error('Import failed', e);
+      store.error(t('hosts.list.importFailed'), e);
     }
   }
 
   function importMenu(e: MouseEvent) {
     menuAt(e.currentTarget as HTMLElement, [
-      { label: 'From ~/.ssh/config and other apps…', icon: 'file', run: () => (showImport = true) },
-      { label: 'From a file (JSON or CSV)…', icon: 'import', run: importFile },
+      { label: t('hosts.list.importFromConfig'), icon: 'file', run: () => (showImport = true) },
+      { label: t('hosts.list.importFromFile'), icon: 'import', run: importFile },
     ]);
   }
 
@@ -526,22 +527,22 @@
 
 <div class="page">
   <div class="page-h">
-    <h1>Hosts</h1>
-    <span class="sub">{plural(active.length, 'host')} · {plural(lib.folders.length, 'folder')}</span>
+    <h1>{t('hosts.list.title')}</h1>
+    <span class="sub">{t('common.count.hosts', { count: active.length })} · {t('common.count.folders', { count: lib.folders.length })}</span>
     <div class="acts">
-      <div class="search" title={QUERY_HINT}>
+      <div class="search" title={queryHint()}>
         <Icon name="search" size={14} />
-        <input bind:this={filterEl} bind:value={query} placeholder="Filter · tag: env: user: is:fav" aria-label="Filter hosts. {QUERY_HINT}" onkeydown={filterKey} spellcheck="false" />
+        <input bind:this={filterEl} bind:value={query} placeholder={t('hosts.list.filterPlaceholder')} aria-label={t('hosts.list.filterAria', { hint: queryHint() })} onkeydown={filterKey} spellcheck="false" />
         {#if query}
-          <button class="iconbtn sm" onclick={clearSearch} aria-label="Clear filter"><Icon name="x" size={12} /></button>
+          <button class="iconbtn sm" onclick={clearSearch} aria-label={t('hosts.list.clearFilter')}><Icon name="x" size={12} /></button>
         {:else}
           <span class="kbd">/</span>
         {/if}
       </div>
-      <button class="btn" onclick={importMenu}><Icon name="download" size={15} />Import<Icon name="chevd" size={12} /></button>
-      <button class="btn" onclick={exportHosts} disabled={!lib.hosts.length}><Icon name="upload" size={15} />Export</button>
-      <button class="btn" onclick={() => (showFolders = true)}><Icon name="folder" size={15} />Folders</button>
-      <button class="btn pri" onclick={newHost}><Icon name="plus" size={15} />New host</button>
+      <button class="btn" onclick={importMenu}><Icon name="download" size={15} />{t('common.actions.import')}<Icon name="chevd" size={12} /></button>
+      <button class="btn" onclick={exportHosts} disabled={!lib.hosts.length}><Icon name="upload" size={15} />{t('common.actions.export')}</button>
+      <button class="btn" onclick={() => (showFolders = true)}><Icon name="folder" size={15} />{t('hosts.list.folders')}</button>
+      <button class="btn pri" onclick={newHost}><Icon name="plus" size={15} />{t('hosts.list.newHost')}</button>
     </div>
   </div>
 
@@ -549,16 +550,16 @@
     <div class="card grow">
       <div class="empty">
         <Icon name="server" size={30} class="acc" />
-        <h3>No hosts yet</h3>
-        <p>Add a server by hand, or bring in the hosts you already have in ~/.ssh/config. Nothing leaves this computer.</p>
+        <h3>{t('hosts.list.emptyTitle')}</h3>
+        <p>{t('hosts.list.emptyBody')}</p>
         <div class="row">
-          <button class="btn pri" onclick={() => store.newHost()}><Icon name="plus" size={15} />New host</button>
-          <button class="btn" onclick={() => (showImport = true)}><Icon name="download" size={15} />Import from ~/.ssh/config</button>
+          <button class="btn pri" onclick={() => store.newHost()}><Icon name="plus" size={15} />{t('hosts.list.newHost')}</button>
+          <button class="btn" onclick={() => (showImport = true)}><Icon name="download" size={15} />{t('hosts.list.importFromConfigButton')}</button>
         </div>
       </div>
     </div>
   {:else}
-    <div class="chips" role="tablist" aria-label="Host groups">
+    <div class="chips" role="tablist" aria-label={t('hosts.list.groupsAria')}>
       {#each chips as c (c.id)}
         {@const fid = c.folder?.id ?? null}
         <button
@@ -582,10 +583,10 @@
     </div>
 
     {#if dragCount}
-      <div class="dropbar" role="group" aria-label="Drop to move">
-        <span class="mut">Move {plural(dragCount, 'host')} to</span>
+      <div class="dropbar" role="group" aria-label={t('hosts.list.dropAria')}>
+        <span class="mut">{t('hosts.list.dropMove', { count: dragCount })}</span>
         <button class="dz" class:drop={dropOn === dropKey(null)} ondragover={(e) => over(e, null)} ondragleave={(e) => leave(e, null)} ondrop={(e) => drop(e, null)}>
-          <Icon name="minus" size={12} />No folder
+          <Icon name="minus" size={12} />{t('hosts.bulk.noFolder')}
         </button>
         {#each tree as { folder: f, depth } (f.id)}
           <button class="dz" class:drop={dropOn === f.id} ondragover={(e) => over(e, f.id)} ondragleave={(e) => leave(e, f.id)} ondrop={(e) => drop(e, f.id, f.name)} title={folderPath(lib, f.id)}>
@@ -611,9 +612,9 @@
           <thead>
             <tr>
               <th>
-                <button class="check" class:on={allVisibleSelected} role="checkbox" aria-checked={allVisibleSelected} aria-label="Select all visible hosts" onclick={toggleAllVisible}></button>
+                <button class="check" class:on={allVisibleSelected} role="checkbox" aria-checked={allVisibleSelected} aria-label={t('hosts.list.selectAll')} onclick={toggleAllVisible}></button>
               </th>
-              {#each [['label', 'Name'], ['address', 'Address'], ['user', 'User'], ['auth', 'Auth'], ['folder', 'Folder'], ['lastUsed', 'Last used'], ['tags', 'Tags']] as [k, label] (k)}
+              {#each [['label', t('hosts.list.colName')], ['address', t('hosts.list.colAddress')], ['user', t('hosts.list.colUser')], ['auth', t('hosts.list.colAuth')], ['folder', t('hosts.list.colFolder')], ['lastUsed', t('hosts.list.colLastUsed')], ['tags', t('hosts.list.colTags')]] as [k, label] (k)}
                 <th aria-sort={ariaSort(k as SortKey)}>
                   <button class="sorth" class:on={sort.key === k} onclick={() => sortBy(k as SortKey)}>
                     {label}{#if sort.key === k}<Icon name={sort.asc ? 'up' : 'down'} size={11} />{/if}
@@ -652,7 +653,7 @@
                     class:on={selected.has(h.id)}
                     role="checkbox"
                     aria-checked={selected.has(h.id)}
-                    aria-label="Select {h.label}"
+                    aria-label={t('hosts.list.selectRow', { name: h.label })}
                     tabindex="-1"
                     onclick={(e) => { e.stopPropagation(); toggle(h.id); }}
                     ondblclick={(e) => e.stopPropagation()}
@@ -661,20 +662,20 @@
                 <td>
                   <span class="nm">
                     <span class="dot {statusClass(st)}" title={store.conn[h.id]?.message ?? statusText(st)}></span>
-                    {#if color}<span class="hc" style="background:{color}" title={h.color ? undefined : 'Folder color'}></span>{/if}
+                    {#if color}<span class="hc" style="background:{color}" title={h.color ? undefined : t('hosts.list.folderColor')}></span>{/if}
                     <span class="ellipsis">{h.label}</span>
                     {#if env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}
                     {#if h.favorite}<Icon name="star" size={12} class="acc" />{/if}
                   </span>
                 </td>
                 <td class="mono">{hostAddress(h, lib)}</td>
-                <td class:inh={u.inherited} title={u.from === 'identity' ? `From the identity ${u.source}` : u.from === 'folder' ? `From the folder ${u.source}` : undefined}>{u.user || '—'}</td>
+                <td class:inh={u.inherited} title={u.from === 'identity' ? t('hosts.list.fromIdentity', { name: u.source }) : u.from === 'folder' ? t('hosts.list.fromFolder', { name: u.source }) : undefined}>{u.user || '—'}</td>
                 <td><span class="row" class:inh={a.inherited}><Icon name={a.icon} size={13} /><span class="ellipsis">{a.text}</span></span></td>
                 <td>{folderPath(lib, h.folderId) || '—'}</td>
                 <td>{fmtAgo(h.lastUsed)}</td>
                 <td title={h.tags.length ? h.tags.join(', ') : undefined}>
                   <span class="tags">
-                    {#each h.tags.slice(0, 3) as t (t)}<span class="tagc">{t}</span>{/each}
+                    {#each h.tags.slice(0, 3) as tag (tag)}<span class="tagc">{tag}</span>{/each}
                     {#if h.tags.length > 3}<span class="mut">+{h.tags.length - 3}</span>{/if}
                   </span>
                 </td>
@@ -686,34 +687,34 @@
           <div class="empty">
             {#if searching}
               <Icon name="search" size={22} />
-              <h3>No hosts match “{query.trim()}”{effChip !== 'all' ? ` in ${chips.find((c) => c.id === effChip)?.label ?? 'this group'}` : ''}</h3>
-              <p>Search looks at names, addresses, users, tags, notes and folders. Narrow it with <span class="mono">tag:</span>, <span class="mono">user:</span>, <span class="mono">env:</span>, <span class="mono">folder:</span>, <span class="mono">port:</span>, <span class="mono">is:fav</span> or <span class="mono">is:prod</span>.</p>
+              <h3>{effChip !== 'all' ? t('hosts.list.noMatchIn', { query: query.trim(), group: chips.find((c) => c.id === effChip)?.label ?? t('hosts.list.thisGroup') }) : t('hosts.list.noMatch', { query: query.trim() })}</h3>
+              <p>{#each tParts('hosts.list.searchHelp') as part, i (i)}{#if part.tag}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}</p>
               <div class="row">
-                <button class="btn sm" onclick={clearSearch}>Clear filter</button>
-                {#if effChip !== 'all'}<button class="btn sm" onclick={() => pickChip('all')}>Search all hosts</button>{/if}
+                <button class="btn sm" onclick={clearSearch}>{t('hosts.list.clearFilter')}</button>
+                {#if effChip !== 'all'}<button class="btn sm" onclick={() => pickChip('all')}>{t('hosts.list.searchAll')}</button>{/if}
               </div>
             {:else if effChip === 'fav'}
               <Icon name="star" size={22} class="acc" />
-              <h3>No favorites yet</h3>
-              <p>Favorites stay pinned at the top of the sidebar. Right-click a host and choose “Add to favorites”, or select a few and press Favorite.</p>
-              <button class="btn sm" onclick={() => pickChip('all')}>Show all hosts</button>
+              <h3>{t('hosts.list.noFavTitle')}</h3>
+              <p>{t('hosts.list.noFavBody')}</p>
+              <button class="btn sm" onclick={() => pickChip('all')}>{t('hosts.list.showAll')}</button>
             {:else if effChip === 'recent'}
               <Icon name="history" size={22} />
-              <h3>Nothing used recently</h3>
-              <p>Hosts you connect to show up here, newest first.</p>
-              <button class="btn sm" onclick={() => pickChip('all')}>Show all hosts</button>
+              <h3>{t('hosts.list.noRecentTitle')}</h3>
+              <p>{t('hosts.list.noRecentBody')}</p>
+              <button class="btn sm" onclick={() => pickChip('all')}>{t('hosts.list.showAll')}</button>
             {:else if chipFolder}
               <Icon name="folder" size={22} />
-              <h3>{chipFolder.name} is empty</h3>
-              <p>Add a host here, or drag hosts from another group onto the “{chipFolder.name}” chip.</p>
+              <h3>{t('hosts.list.folderEmptyTitle', { name: chipFolder.name })}</h3>
+              <p>{t('hosts.list.folderEmptyBody', { name: chipFolder.name })}</p>
               <div class="row">
-                <button class="btn sm pri" onclick={newHost}><Icon name="plus" size={13} />New host in {chipFolder.name}</button>
-                <button class="btn sm" onclick={() => pickChip('all')}>Show all hosts</button>
+                <button class="btn sm pri" onclick={newHost}><Icon name="plus" size={13} />{t('hosts.list.newHostIn', { name: chipFolder.name })}</button>
+                <button class="btn sm" onclick={() => pickChip('all')}>{t('hosts.list.showAll')}</button>
               </div>
             {:else}
               <Icon name="server" size={22} />
-              <h3>Nothing here</h3>
-              <button class="btn sm" onclick={newHost}><Icon name="plus" size={13} />New host</button>
+              <h3>{t('hosts.list.nothingHere')}</h3>
+              <button class="btn sm" onclick={newHost}><Icon name="plus" size={13} />{t('hosts.list.newHost')}</button>
             {/if}
           </div>
         {/if}
@@ -723,35 +724,35 @@
     {#if selected.size}
       {@const allFav = selectedHosts.every((h) => h.favorite)}
       {@const allArchived = selectedHosts.every((h) => h.archived)}
-      <div class="bulk" role="toolbar" aria-label="Selected hosts">
-        <b>{selected.size} selected{#if hiddenSelected}<span class="hid" title="Hidden by the current filter or group; bulk actions still apply to them"> ({hiddenSelected} hidden)</span>{/if}</b>
-        <button class="btn pri" onclick={() => connectMany(selectedHosts)}><Icon name="term" size={15} />Connect</button>
-        <button class="btn" onclick={() => store.openGrid(selectedHosts.map((h) => h.id), `Broadcast · ${selectedHosts.length}`)} disabled={selectedHosts.length < 2} title="Open the hosts side by side and type into all of them">
-          <Icon name="grid" size={15} />Broadcast
+      <div class="bulk" role="toolbar" aria-label={t('hosts.bulk.toolbarAria')}>
+        <b>{t('common.count.selected', { count: selected.size })}{#if hiddenSelected}<span class="hid" title={t('hosts.bulk.hiddenTitle')}> {t('hosts.bulk.hidden', { count: hiddenSelected })}</span>{/if}</b>
+        <button class="btn pri" onclick={() => connectMany(selectedHosts)}><Icon name="term" size={15} />{t('common.actions.connect')}</button>
+        <button class="btn" onclick={() => store.openGrid(selectedHosts.map((h) => h.id), t('hosts.bulk.broadcastTab', { count: selectedHosts.length }))} disabled={selectedHosts.length < 2} title={t('hosts.bulk.broadcastTitle')}>
+          <Icon name="grid" size={15} />{t('hosts.bulk.broadcast')}
         </button>
-        <button class="btn" onclick={() => sftpMany(selectedHosts)}><Icon name="folder" size={15} />Open SFTP</button>
-        <button class="btn ghost" onclick={() => store.openSection('snippets', { members: selectedHosts.map((h) => h.id) })}><Icon name="bolt" size={15} />Run snippet</button>
+        <button class="btn" onclick={() => sftpMany(selectedHosts)}><Icon name="folder" size={15} />{t('hosts.menu.openSftp')}</button>
+        <button class="btn ghost" onclick={() => store.openSection('snippets', { members: selectedHosts.map((h) => h.id) })}><Icon name="bolt" size={15} />{t('hosts.bulk.runSnippet')}</button>
         <span class="sep"></span>
-        <button class="btn ghost" onclick={(e) => menuAt(e.currentTarget, moveMenu(selectedHosts))}><Icon name="layers" size={15} />Move to<Icon name="chevd" size={11} /></button>
-        <button class="btn ghost" onclick={(e) => menuAt(e.currentTarget, envMenu(selectedHosts))}><Icon name="shieldAlert" size={15} />Environment<Icon name="chevd" size={11} /></button>
-        <button class="btn ghost" onclick={(e) => menuAt(e.currentTarget, tagMenu(selectedHosts))}><Icon name="filter" size={15} />Tags<Icon name="chevd" size={11} /></button>
-        <button class="btn ghost" onclick={(e) => menuAt(e.currentTarget, identityMenu(selectedHosts))}><Icon name="user" size={15} />Identity<Icon name="chevd" size={11} /></button>
-        <button class="btn ghost" onclick={() => setFavorite(selectedHosts, !allFav)}><Icon name="star" size={15} />{allFav ? 'Unfavorite' : 'Favorite'}</button>
-        <button class="btn ghost" onclick={() => archiveMany(selectedHosts, !allArchived)}><Icon name="archive" size={15} />{allArchived ? 'Unarchive' : 'Archive'}</button>
+        <button class="btn ghost" onclick={(e) => menuAt(e.currentTarget, moveMenu(selectedHosts))}><Icon name="layers" size={15} />{t('hosts.bulk.moveToButton')}<Icon name="chevd" size={11} /></button>
+        <button class="btn ghost" onclick={(e) => menuAt(e.currentTarget, envMenu(selectedHosts))}><Icon name="shieldAlert" size={15} />{t('hosts.bulk.environment')}<Icon name="chevd" size={11} /></button>
+        <button class="btn ghost" onclick={(e) => menuAt(e.currentTarget, tagMenu(selectedHosts))}><Icon name="filter" size={15} />{t('hosts.bulk.tags')}<Icon name="chevd" size={11} /></button>
+        <button class="btn ghost" onclick={(e) => menuAt(e.currentTarget, identityMenu(selectedHosts))}><Icon name="user" size={15} />{t('hosts.bulk.identity')}<Icon name="chevd" size={11} /></button>
+        <button class="btn ghost" onclick={() => setFavorite(selectedHosts, !allFav)}><Icon name="star" size={15} />{allFav ? t('hosts.bulk.unfavorite') : t('hosts.bulk.favorite')}</button>
+        <button class="btn ghost" onclick={() => archiveMany(selectedHosts, !allArchived)}><Icon name="archive" size={15} />{allArchived ? t('hosts.bulk.unarchive') : t('hosts.bulk.archive')}</button>
         <span class="grow"></span>
-        <button class="btn ghost danger" onclick={() => (confirmDelete = [...selected])}><Icon name="trash" size={15} />Delete</button>
-        <button class="iconbtn" onclick={() => selected.clear()} aria-label="Clear selection" title="Clear selection"><Icon name="x" size={14} /></button>
+        <button class="btn ghost danger" onclick={() => (confirmDelete = [...selected])}><Icon name="trash" size={15} />{t('common.actions.delete')}</button>
+        <button class="iconbtn" onclick={() => selected.clear()} aria-label={t('hosts.bulk.clearSelection')} title={t('hosts.bulk.clearSelection')}><Icon name="x" size={14} /></button>
       </div>
     {/if}
   {/if}
 </div>
 
 {#if showImport}
-  <Modal title="Import from ~/.ssh/config and other apps" icon="download" width={700} onclose={() => (showImport = false)}>
+  <Modal title={t('hosts.list.importModalTitle')} icon="download" width={700} onclose={() => (showImport = false)}>
     <WelcomeImport
       onskip={() => (showImport = false)}
-      skipLabel="Cancel"
-      finishLabel="Done"
+      skipLabel={t('common.actions.cancel')}
+      finishLabel={t('common.actions.done')}
       onfinish={() => (showImport = false)}
     />
   </Modal>
@@ -773,9 +774,9 @@
 
 {#if confirmDelete && delHosts.length}
   <HostsConfirm
-    title={delHosts.length === 1 ? `Delete ${delHosts[0].label}?` : `Delete ${delHosts.length} hosts?`}
-    confirmLabel={delHosts.length === 1 ? 'Delete host' : `Delete ${delHosts.length} hosts`}
-    typeToConfirm={delProd.length ? (delHosts.length === 1 ? delProd[0].label : `delete ${delHosts.length} hosts`) : null}
+    title={t('hosts.delete.title', { count: delHosts.length, name: delHosts[0].label })}
+    confirmLabel={t('hosts.delete.confirm', { count: delHosts.length })}
+    typeToConfirm={delProd.length ? (delHosts.length === 1 ? delProd[0].label : t('hosts.delete.typeMany', { count: delHosts.length })) : null}
     onconfirm={() => doDelete(delHosts.map((h) => h.id))}
     oncancel={() => (confirmDelete = null)}
   >
@@ -784,15 +785,17 @@
         {@const env = store.envOf(h)}
         <li><Icon name="server" size={13} /><b>{h.label}</b><span class="mono mut">{hostAddress(h, lib)}</span>{#if env !== 'none'}<span class="badge {env}">{ENV_BADGE[env]}</span>{/if}</li>
       {/each}
-      {#if delHosts.length > 8}<li class="mut">and {delHosts.length - 8} more</li>{/if}
+      {#if delHosts.length > 8}<li class="mut">{t('hosts.delete.andMore', { count: delHosts.length - 8 })}</li>{/if}
     </ul>
-    <p>Their saved tunnels, saved password and command history are removed too. Hosts that jump through them lose that hop. You can undo right after.</p>
-    {#if delProd.length}<p><b>{delProd.length === 1 ? 'This is a production host.' : `${delProd.length} of them are production hosts.`}</b></p>{/if}
+    <p>{t('hosts.delete.dialogBody')}</p>
+    {#if delProd.length}<p><b>{delHosts.length === 1 ? t('hosts.delete.prodOne') : t('hosts.delete.prodMany', { count: delProd.length })}</b></p>{/if}
   </HostsConfirm>
 {/if}
 
 <style>
-  .search { display: flex; align-items: center; gap: 7px; height: 30px; width: 270px; padding: 0 6px 0 9px; border-radius: var(--rad-s); background: var(--inp); border: 1px solid var(--line); color: var(--muted); }
+  /* shrinks first, so longer button labels (Spanish) still fit the narrowest window */
+  .page-h .acts { flex-wrap: nowrap; }
+  .search { display: flex; align-items: center; gap: 7px; height: 30px; flex: 0 1 270px; min-width: 150px; padding: 0 6px 0 9px; border-radius: var(--rad-s); background: var(--inp); border: 1px solid var(--line); color: var(--muted); }
   .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--soft); }
   .search input { flex: 1; min-width: 0; border: none; background: none; outline: none; font-size: 12.5px; color: var(--fg); user-select: text; -webkit-user-select: text; }
   .search input::placeholder { color: var(--faint); }

@@ -11,7 +11,17 @@ const fp = 'SHA256:pX9aK3dN7wQe2LrT5yUv8bHn1mZc4sFg6jDk0oPiRtE';
 
 function sample(name: string): T.PromptView {
   const id = 'demo';
-  const vault = (kind: T.VaultPromptKind, title: string, message: string): T.PromptView => ({ type: 'vault', promptId: id, kind, title, message, profile: 'Personal', error: null });
+  // `tr`: the keys the core sends with its text (crates/wm-core/src/texts.rs)
+  const vault = (kind: T.VaultPromptKind, title: string, message: string, messageTr: T.CoreTexts[string] = { key: `core.vault.${kind}.message` }): T.PromptView => ({
+    type: 'vault',
+    promptId: id,
+    kind,
+    title,
+    message,
+    profile: 'Personal',
+    error: null,
+    tr: { title: { key: `core.vault.${kind}.title` }, message: messageTr },
+  });
   const hostKey = (kind: T.HostKeyPrompt['kind']): T.PromptView => ({
     type: 'hostKey',
     promptId: id,
@@ -31,7 +41,7 @@ function sample(name: string): T.PromptView {
     type: 'auth',
     promptId: id,
     kind,
-    title: kind === 'keyboardInteractive' ? 'prod-api-01 (deploy@10.0.4.11:22) asks' : 'Password for prod-api-01',
+    title: kind === 'keyboardInteractive' ? 'prod-api-01 (deploy@10.0.4.11:22) asks' : 'Password for deploy@prod-api-01',
     host: '10.0.4.11',
     user: 'deploy',
     keyName: null,
@@ -40,6 +50,10 @@ function sample(name: string): T.PromptView {
     canRemember: kind === 'password',
     error: null,
     serverMessage,
+    tr:
+      kind === 'keyboardInteractive'
+        ? { title: { key: 'core.ki.title', args: { host: 'prod-api-01', target: 'deploy@10.0.4.11:22' } } }
+        : { title: { key: 'core.password.title', args: { user: 'deploy', host: 'prod-api-01' } }, 'field.0': { key: 'core.field.password' } },
   });
   switch (name) {
     case 'create':
@@ -49,11 +63,20 @@ function sample(name: string): T.PromptView {
     case 'recover':
       return vault('recover', 'Use your recovery key', 'Type the recovery key you saved, then choose a new master password.');
     case 'confirm':
-      return vault('confirm', 'Confirm with your master password', 'Save the private key “deploy” to a file.');
+      return vault('confirm', 'Confirm with your master password', 'Save the private key “deploy” to a file.', { key: 'core.vault.reason.exportKey', args: { name: 'deploy' } });
     case 'secret':
-      return { type: 'secret', promptId: id, title: 'Your recovery key', message: 'If you forget the master password, this key opens the vault and lets you set a new one. It is shown only now, and anyone who has it can open the vault: keep it in a password manager or on paper, away from this computer. It takes effect when you press Done.', secret: 'K7Q2-M4XD-9TRB-WPZ3-H6FN-2CJV-8YAE-5GSD-R4TW', qrSvg: null, ackLabel: 'I saved my recovery key somewhere safe' };
+      return { type: 'secret', promptId: id, title: 'Your recovery key', message: 'If you forget the master password, this key opens the vault and lets you set a new one. It is shown only now, and anyone who has it can open the vault: keep it in a password manager or on paper, away from this computer. It takes effect when you press Done.', secret: 'K7Q2-M4XD-9TRB-WPZ3-H6FN-2CJV-8YAE-5GSD-R4TW', qrSvg: null, ackLabel: 'I saved my recovery key somewhere safe', tr: { title: { key: 'core.vault.recoveryKey.title' }, message: { key: 'core.vault.recoveryKey.message' }, ack: { key: 'core.vault.recoveryKey.ack' } } };
     case 'text':
-      return { type: 'text', promptId: id, title: 'Join a sync group', message: 'Type the pairing code shown on your other device.', label: 'Pairing code', placeholder: 'XXXX-XXXX-XXXX-XXXX', secret: false };
+      return {
+        type: 'text',
+        promptId: id,
+        title: 'Join an existing sync',
+        message: 'On a device that already syncs, open Sync & devices and choose Add a device. Type the code it shows.',
+        label: 'Pairing code',
+        placeholder: 'XXXXXX-XXXXXX-XXXXXX-XXXXXX-XXXXXX-XXXXXX-XXXXXX',
+        secret: false,
+        tr: { title: { key: 'core.sync.join.title' }, message: { key: 'core.sync.join.message' }, label: { key: 'core.sync.join.label' } },
+      };
     case 'password':
       return auth('password', null);
     case 'keyboardInteractive':
@@ -65,7 +88,26 @@ function sample(name: string): T.PromptView {
     case 'hostKeyChanged':
       return hostKey('changed');
     case 'choice':
-      return { type: 'choice', promptId: id, title: 'Allow agent use?', message: 'prod-api-01 wants to sign with your key “deploy” (SHA256:pX9aK3dN…) to log in somewhere else.\n\nOnly allow this if you started that login.', choices: [{ id: 'deny', label: 'Deny', primary: false, danger: false }, { id: 'ten', label: 'Allow for 10 minutes', primary: false, danger: false }, { id: 'once', label: 'Allow once', primary: true, danger: false }], defaultChoice: 'deny', secure: true };
+      return {
+        type: 'choice',
+        promptId: id,
+        title: 'Allow agent use?',
+        message: `prod-api-01 (deploy@10.0.4.11:22) asks your SSH agent to sign a login as “deploy” with the key “deploy” (${fp}).\n\nOnly allow this if you just started that on the server: while it can use your agent, the server can log in elsewhere as you.`,
+        choices: [
+          { id: 'deny', label: 'Deny', primary: false, danger: false },
+          { id: 'window', label: 'Allow for 10 minutes on this connection', primary: false, danger: true },
+          { id: 'once', label: 'Allow once', primary: true, danger: false },
+        ],
+        defaultChoice: 'deny',
+        secure: true,
+        tr: {
+          title: { key: 'core.agentUse.title' },
+          message: { key: 'core.agentUse.message.loginNamed', args: { host: 'prod-api-01', target: 'deploy@10.0.4.11:22', word: 'deploy', name: 'deploy', fingerprint: fp } },
+          'choice.deny': { key: 'core.agentUse.deny' },
+          'choice.window': { key: 'core.agentUse.window' },
+          'choice.once': { key: 'core.agentUse.once' },
+        },
+      };
     default:
       return vault('unlock', 'Unlock Watermelon', 'Enter your master password to open the vault.');
   }
@@ -88,7 +130,9 @@ export function demoBackend(name: string): PromptBackend {
       if (cmd === 'auth_prompt_respond' && view.type === 'vault' && args.answers && !refused) {
         refused = true;
         setTimeout(() => {
-          view = { ...view, error: view.type === 'vault' && view.kind === 'recover' ? "That recovery key doesn't open this vault." : 'Wrong master password. Try again.' } as T.PromptView;
+          const recover = view.type === 'vault' && view.kind === 'recover';
+          const error = recover ? { text: "That recovery key doesn't open this vault.", key: 'core.vault.error.recoveryKeyWrong' } : { text: 'Wrong master password. Try again.', key: 'core.vault.error.wrongPassword' };
+          view = { ...view, error: error.text, tr: { ...(view.type === 'vault' ? view.tr : {}), error: { key: error.key } } } as T.PromptView;
           refresh();
         }, 700);
         return undefined as R;

@@ -1,0 +1,64 @@
+{
+  "switchProfile": "Cambiar de perfil",
+  "profiles": "Perfiles",
+  "newProfile": "Nuevo perfil…",
+  "manageProfiles": "Administrar perfiles…",
+  "showWindow": "Mostrar ventana",
+  "unlock": {
+    "title": "Watermelon está bloqueado",
+    "encrypted": "Tus hosts, claves y contraseñas están cifrados hasta que desbloquees.",
+    "tunnels": {
+      "one": "{count} túnel sigue activo.",
+      "other": "{count} túneles siguen activos."
+    },
+    "transfers": {
+      "one": "{count} transferencia sigue en curso.",
+      "other": "{count} transferencias siguen en curso."
+    },
+    "both": "{tunnels} y {transfers} siguen en curso.",
+    "tunnelCount": {
+      "one": "{count} túnel",
+      "other": "{count} túneles"
+    },
+    "transferCount": {
+      "one": "{count} transferencia",
+      "other": "{count} transferencias"
+    },
+    "waitingRecover": "Usa tu clave de recuperación en la ventana de Watermelon.",
+    "waitingUnlock": "Escribe tu contraseña maestra en la ventana de Watermelon.",
+    "button": "Desbloquear",
+    "orPress": "o pulsa <kbd>Enter</kbd>",
+    "footer": "Bóveda: Argon2id + XChaCha20-Poly1305 · tus claves nunca salen de este dispositivo"
+  },
+  "forgot": {
+    "title": "¿Olvidaste tu contraseña?",
+    "intro": "Nadie puede abrir la bóveda sin ella, ni siquiera Watermelon. Esto es lo que puedes hacer:",
+    "recoverOpen": "La ventana de recuperación está abierta.",
+    "unlockOpen": "La ventana de desbloqueo sigue abierta. Ciérrala primero o usa “¿Olvidaste tu contraseña?” en ella.",
+    "useKey": "Usar tu clave de recuperación",
+    "useKeyMade": "Creada el {date}. Abre la bóveda y establece una nueva contraseña.",
+    "useKeyNone": "Esta bóveda no tiene clave de recuperación.",
+    "startOver": "Empezar de nuevo",
+    "startOverHint": "Comienza con una bóveda vacía. Esta se conserva, bloqueada, como un perfil aparte por si la recuerdas."
+  },
+  "recover": {
+    "title": "Usa tu clave de recuperación",
+    "waiting": "En la ventana de Watermelon, escribe la clave que guardaste y luego elige una nueva contraseña maestra.",
+    "waitingStatus": "Esperando la ventana de Watermelon…",
+    "closed": "Se cerró la ventana. Ábrela de nuevo para escribir tu clave de recuperación y elegir una nueva contraseña maestra.",
+    "button": "Escribir clave de recuperación",
+    "done": "Bóveda abierta con tu clave de recuperación",
+    "doneDetail": "Tu nueva contraseña maestra está lista. La clave de recuperación sigue funcionando; puedes crear una nueva en Configuración → Seguridad."
+  },
+  "startOver": {
+    "title": "Empezar de nuevo",
+    "kept": "Esta bóveda se conserva, todavía bloqueada, como el perfil <b>“{name}”</b>. Si recuerdas la contraseña, ábrela desde el menú de perfiles.",
+    "then": "Luego creas una nueva contraseña maestra y empiezas con una bóveda vacía. Puedes restaurar una copia de seguridad cifrada desde Configuración → Datos.",
+    "stops": "Los túneles y las transferencias en curso se detienen.",
+    "phrase": "empezar de nuevo",
+    "confirm": "Escribe <code>{phrase}</code> para confirmar",
+    "button": "Empezar de nuevo",
+    "oldKept": "Tu bóveda anterior se conserva",
+    "oldKeptDetail": "Ahora es el perfil “{name}”. Ábrela desde el menú de perfiles si recuerdas su contraseña."
+  }
+}

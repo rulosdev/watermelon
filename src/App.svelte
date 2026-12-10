@@ -30,6 +30,7 @@
   import { api, isTauri } from './lib/api';
   import { fresh } from './lib/motion';
   import { anyModalOpen } from './lib/modalStack';
+  import { fmtList, t, tParts } from './lib/i18n.svelte';
 
   let bootError = $state<string | null>(null);
 
@@ -45,13 +46,14 @@
           if (!dirty.length && !running.length) return;
           event.preventDefault();
           const lines = [
-            ...(dirty.length ? [`${dirty.map((t) => t.title.slice(2)).join(', ')} ${dirty.length === 1 ? 'has' : 'have'} unsaved changes.`] : []),
-            ...(running.length ? [`Still running:\n${running.slice(0, 4).join('\n')}${running.length > 4 ? `\n…and ${running.length - 4} more` : ''}`] : []),
+            ...(dirty.length ? [t('app.close.unsavedMessage', { count: dirty.length, names: fmtList(dirty.map((d) => d.title.slice(2))) })] : []),
+            // the commands stay out of t(): shown exactly as typed
+            ...(running.length ? [`${t('app.quit.stillRunning')}\n${running.slice(0, 4).join('\n')}${running.length > 4 ? `\n${t('app.close.more', { count: running.length - 4 })}` : ''}`] : []),
           ];
           const ok = await store.confirm(
-            dirty.length ? (dirty.length === 1 ? 'Quit without saving?' : `Quit with ${dirty.length} unsaved files?`) : 'Quit while programs are running?',
+            dirty.length ? t('app.quit.unsavedTitle', { count: dirty.length }) : t('app.quit.runningTitle'),
             lines.join('\n\n'),
-            'Quit anyway',
+            t('app.quit.anyway'),
             true,
           );
           if (ok) await win.destroy();
@@ -182,7 +184,7 @@
 <svelte:window onkeydown={onKey} />
 
 {#if bootError}
-  <div class="boot"><Logo size={48} /><p>Watermelon could not start: {bootError}</p></div>
+  <div class="boot"><Logo size={48} /><p>{t('app.boot.failed', { error: bootError })}</p></div>
 {:else if !store.booted}
   <div class="boot"><Logo size={48} /><span class="spinner"></span></div>
 {:else}
@@ -194,12 +196,12 @@
     <header class="tb">
       <div class="brand"><Logo />Watermelon</div>
       <button class="search" onclick={() => (store.paletteOpen = true)}>
-        <Icon name="search" size={15} /><span class="grow">Search hosts, files, commands…</span><span class="kbd">{pretty(binding(store.settings, 'palette'))}</span>
+        <Icon name="search" size={15} /><span class="grow">{t('app.header.search')}</span><span class="kbd">{pretty(binding(store.settings, 'palette'))}</span>
       </button>
       <div class="tbr">
-        {#if !isTauri}<span class="chip warn" title="Running in a browser with sample data">Preview mode</span>{/if}
-        <button class="btn sm ghost setbtn" class:on={store.activeTab?.kind === 'section' && store.activeTab.section === 'settings'} title="Settings ({pretty(binding(store.settings, 'settings'))})" onclick={() => store.openSection('settings')}><Icon name="gear" size={15} />Settings</button>
-        <button class="iconbtn" title="Lock" onclick={() => store.lock()}><Icon name="lock" /></button>
+        {#if !isTauri}<span class="chip warn" title={t('app.header.previewTitle')}>{t('app.header.preview')}</span>{/if}
+        <button class="btn sm ghost setbtn" class:on={store.activeTab?.kind === 'section' && store.activeTab.section === 'settings'} title={t('app.withShortcut', { label: t('app.sections.settings'), key: pretty(binding(store.settings, 'settings')) })} onclick={() => store.openSection('settings')}><Icon name="gear" size={15} />{t('app.sections.settings')}</button>
+        <button class="iconbtn" title={t('app.lock')} onclick={() => store.lock()}><Icon name="lock" /></button>
       </div>
     </header>
     <div class="body">
@@ -222,7 +224,7 @@
                 {:then { default: Editor }}
                   <Editor {tab} />
                 {:catch e}
-                  <div class="lazy mut">The editor could not load: {String(e?.message ?? e)}</div>
+                  <div class="lazy mut">{t('app.editorFailed', { error: String(e?.message ?? e) })}</div>
                 {/await}
               {:else if tab.section === 'hosts'}
                 <Hosts />
@@ -250,21 +252,21 @@
           {#if !store.tabs.length}
             <div class="home">
               <Logo size={64} />
-              <h2>Where to?</h2>
-              <p class="mut">Pick a host on the left, press <span class="kbd">{pretty(binding(store.settings, 'palette'))}</span> to search, or start with one of these.</p>
+              <h2>{t('app.home.title')}</h2>
+              <p class="mut">{#each tParts('app.home.hint', { key: pretty(binding(store.settings, 'palette')) }) as part, i (i)}{#if part.tag}<span class="kbd">{part.text}</span>{:else}{part.text}{/if}{/each}</p>
               <div class="quick">
-                <button class="btn" onclick={() => store.newHost()}><Icon name="plus" size={15} />New host</button>
-                <button class="btn" onclick={() => store.openLocal()}><Icon name="term" size={15} />Local terminal</button>
-                <button class="btn" onclick={() => store.openSection('hosts')}><Icon name="server" size={15} />All hosts</button>
-                <button class="btn" onclick={() => store.openSection('files')}><Icon name="folder" size={15} />Files</button>
+                <button class="btn" onclick={() => store.newHost()}><Icon name="plus" size={15} />{t('app.newHost')}</button>
+                <button class="btn" onclick={() => store.openLocal()}><Icon name="term" size={15} />{t('app.localTerminal')}</button>
+                <button class="btn" onclick={() => store.openSection('hosts')}><Icon name="server" size={15} />{t('app.home.allHosts')}</button>
+                <button class="btn" onclick={() => store.openSection('files')}><Icon name="folder" size={15} />{t('app.sections.files')}</button>
               </div>
               {#if workspaces.length}
                 <div class="recent">
-                  <div class="label">Workspaces</div>
+                  <div class="label">{t('app.home.workspaces')}</div>
                   <div class="wss">
                     {#each workspaces as w (w.id)}
                       {@const n = ((w.layout as { tabs?: unknown[] } | null)?.tabs ?? []).length}
-                      <button class="ws" onclick={() => store.openWorkspace(w)} title="Open {n} tab{n === 1 ? '' : 's'}">
+                      <button class="ws" onclick={() => store.openWorkspace(w)} title={t('app.home.openTabs', { count: n })}>
                         <Icon name="grid" size={14} /><span class="ellipsis">{w.name}</span><span class="mut">{n}</span>
                       </button>
                     {/each}
@@ -273,7 +275,7 @@
               {/if}
               {#if recent.length}
                 <div class="recent">
-                  <div class="label">Recent</div>
+                  <div class="label">{t('app.home.recent')}</div>
                   {#each recent as h (h.id)}
                     <button class="rh" onclick={() => store.connect(h.id)}>
                       <span class="dot {store.conn[h.id]?.state === 'connected' ? '' : 'off'}"></span>

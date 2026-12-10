@@ -1,0 +1,142 @@
+{
+  "title": "Sincronización y dispositivos",
+  "sub": "Desactivada por defecto · cifrado de extremo a extremo",
+  "errorTitle": "Sincronización",
+  "syncNow": "Sincronizar ahora",
+  "toggle": "Sincronizar",
+  "reading": "Leyendo el estado de la sincronización…",
+  "offToast": "Sincronización desactivada",
+  "offToastDetail": "Todo se queda en este dispositivo.",
+  "pickFolder": "Elige una carpeta que ya sincronices (Syncthing, Dropbox, iCloud Drive, OneDrive)",
+  "onToast": "Sincronización activada",
+  "onToastDetail": "Los archivos cifrados van a {folder}",
+  "pickSyncFolder": "Elige la carpeta de sincronización",
+  "synced": "Sincronizado",
+  "upToDate": "Ya está al día",
+  "syncedDetail": "Nuevos: {added} · actualizados: {updated} · eliminados: {deleted}",
+  "devicesSkipped": "Se omitieron algunos dispositivos",
+  "deviceAdded": "Se agregó {name}",
+  "deviceAddedDetail": "A partir de ahora se sincroniza con este dispositivo.",
+  "fileDeleted": "Se eliminó el archivo de este dispositivo",
+  "noFile": "No había ningún archivo para eliminar",
+  "fileDeletedDetail": "Lo que tus otros dispositivos ya fusionaron se queda en ellos.",
+  "revoked": "Se revocó {name}",
+  "revokedWithAdded": {
+    "one": "Se revocaron {name} y {count} dispositivo que agregó",
+    "other": "Se revocaron {name} y {count} dispositivos que agregó"
+  },
+  "revokedDetail": "Se rotó la clave de sincronización. Tus otros dispositivos cambian a la nueva en su próxima sincronización.",
+  "revokeFailed": "No se revocó el dispositivo",
+  "left": "Saliste de la sincronización",
+  "leftDetail": "Los archivos de este dispositivo se eliminaron de la carpeta. Todo lo sincronizado hasta ahora se queda aquí.",
+  "pickJoinFolder": "Elige la carpeta en la que sincroniza el otro dispositivo",
+  "joined": "Te uniste a la sincronización",
+  "joinedDetail": "Nuevos: {added} · actualizados: {updated}",
+  "what": {
+    "title": "Qué sincronizar",
+    "hosts": {
+      "label": "Hosts y carpetas",
+      "sub": "Incluye túneles y claves de hosts conocidos"
+    },
+    "identities": {
+      "label": "Identidades",
+      "sub": "Las contraseñas guardadas van con ellas"
+    },
+    "snippets": {
+      "label": "Snippets"
+    },
+    "settings": {
+      "label": "Configuración y temas",
+      "sub": "También los atajos y las reglas de resaltado"
+    },
+    "history": {
+      "label": "Historial de comandos",
+      "sub": "Desactivado por defecto: se queda en cada dispositivo"
+    },
+    "privateKeys": "Claves privadas",
+    "privateKeysHint": "{synced} de {total} · se eligen una por una"
+  },
+  "on": {
+    "encryptedLast": "Todo se cifra en este dispositivo antes de salir. El almacenamiento solo ve archivos cifrados. Última sincronización: {ago}.",
+    "encryptedNever": "Todo se cifra en este dispositivo antes de salir. El almacenamiento solo ve archivos cifrados. Aún no se ha sincronizado.",
+    "removedBy": "“{name}” quitó este dispositivo de la sincronización, así que ya no se sincroniza. Todo se queda en este dispositivo. Para volver a sincronizar, sal de esta sincronización y únete desde un dispositivo que sincronice.",
+    "removedByUnknown": "Otro dispositivo quitó este de la sincronización, así que ya no se sincroniza. Todo se queda en este dispositivo. Para volver a sincronizar, sal de esta sincronización y únete desde un dispositivo que sincronice.",
+    "leave": "Salir de esta sincronización",
+    "waiting": "Este dispositivo aún no tiene la clave de sincronización más reciente, así que no comparte sus cambios hasta que uno de tus otros dispositivos le dé la clave (en su próxima sincronización).",
+    "noKey": "Este dispositivo aún no está en una sincronización. Sincronizar ahora inicia una, o únete desde un dispositivo que ya sincronice."
+  },
+  "off": {
+    "intro": "La sincronización está desactivada y nada sale de esta computadora. Actívala para mantener iguales los hosts, las claves que elijas, los snippets y la configuración en todos tus dispositivos, a través de un almacenamiento que ya tienes. No necesitas cuenta.",
+    "removeOffer": "La carpeta de sincronización todavía tiene el archivo cifrado de este dispositivo. ¿Eliminarlo? Tus otros dispositivos conservan lo que ya fusionaron.",
+    "deleteIt": "Eliminarlo",
+    "keepIt": "Conservarlo"
+  },
+  "where": {
+    "title": "Dónde sincronizar",
+    "folder": "Una carpeta que ya sincronizas",
+    "folderHint": "Syncthing, Dropbox, iCloud Drive, OneDrive",
+    "noFolder": "Ninguna carpeta elegida",
+    "change": "Cambiar…",
+    "server": "Servidor de Watermelon autoalojado",
+    "serverHint": "Solo guarda datos cifrados",
+    "git": "Repositorio Git",
+    "gitHint": "Cualquier host · archivos cifrados",
+    "webdav": "WebDAV",
+    "webdavHint": "Nextcloud y similares",
+    "later": "próximamente"
+  },
+  "join": {
+    "title": "Unirse a una sincronización existente",
+    "intro": "En un dispositivo que ya sincroniza, abre Sincronización y dispositivos y elige “Agregar un dispositivo”. Aquí, elige la misma carpeta sincronizada y luego Unirse: escribes el código en la ventana de Watermelon, que después muestra un código para comparar con el otro dispositivo.",
+    "folder": "Carpeta sincronizada",
+    "notChosen": "Sin elegir",
+    "waiting": "Escribe el código en la ventana de Watermelon y luego comprueba que ambos dispositivos muestren el mismo código.",
+    "button": "Unirse"
+  },
+  "devices": {
+    "title": "Dispositivos",
+    "nameLabel": "Nombre del dispositivo",
+    "revoked": "revocado",
+    "seen": "visto {ago}",
+    "fingerprintTitle": "Huella de sus claves de sincronización",
+    "addedBy": "agregado por {name}",
+    "thisDevice": "este dispositivo",
+    "oldKey": "clave antigua",
+    "oldKeyTitle": "No se ha sincronizado desde que cambió la clave de sincronización",
+    "stale": "inactivo",
+    "revoke": "Revocar",
+    "onlyThis": "Por ahora, solo este dispositivo.",
+    "pairWaiting": "Esperando el nuevo dispositivo",
+    "pairWaitingHint": "El código está en la ventana de Watermelon. Mantenla abierta hasta que el nuevo dispositivo pida unirse; lo confirmas ahí.",
+    "add": "Agregar un dispositivo",
+    "addHint": "Pide tu contraseña maestra y luego muestra un código y un código QR en la ventana de Watermelon",
+    "addOff": "Primero activa la sincronización"
+  },
+  "keys": {
+    "title": "Claves privadas para sincronizar",
+    "intro": "Las claves elegidas se cifran de extremo a extremo como todo lo demás y se pueden usar en tus otros dispositivos. Las que no elijas nunca salen de esta computadora.",
+    "passphraseSet": "con frase de contraseña",
+    "noPassphrase": "sin frase de contraseña",
+    "noPassphraseTitle": "Cualquiera que desbloquee uno de tus dispositivos puede usarla",
+    "selected": {
+      "one": "{count} clave seleccionada",
+      "other": "{count} claves seleccionadas"
+    }
+  },
+  "revokeDialog": {
+    "title": "¿Revocar {name}?",
+    "confirm": "Revocar dispositivo",
+    "body": "{name} deja de sincronizarse. Se crea una nueva clave de sincronización para tus otros dispositivos, que cambian a ella en su próxima sincronización. Desde entonces, {name} no puede leer nada de lo sincronizado y nada de lo que escriba se fusiona.",
+    "also": {
+      "one": "Revocar también el dispositivo que agregó: {list}",
+      "other": "Revocar también los dispositivos que agregó: {list}"
+    },
+    "after": "Lo que ya está en {name} se queda ahí. Cuando todos los dispositivos muestren aquí la nueva clave (sin ninguna “clave antigua”), cambia las contraseñas guardadas y rota las claves privadas que tenía, sobre todo si se perdió o lo robaron. Además, deja de compartir con él la carpeta de sincronización."
+  },
+  "leaveDialog": {
+    "title": "¿Salir de esta sincronización?",
+    "confirm": "Salir",
+    "body": "Este dispositivo deja de sincronizarse y sus archivos cifrados se eliminan de la carpeta de sincronización. Todo lo sincronizado hasta ahora se queda en este dispositivo, y tus otros dispositivos conservan lo que tienen.",
+    "again": "Para volver a sincronizar, únete desde un dispositivo que sincronice (con Agregar un dispositivo en ese dispositivo)."
+  }
+}

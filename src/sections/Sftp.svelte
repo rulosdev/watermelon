@@ -4,10 +4,11 @@
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
   import { api, copyText, errorMessage, pickFiles } from '../lib/api';
-  import { store, fmtBytes, fmtRate, fmtDuration, fmtAgo, type Tab } from '../lib/state.svelte';
+  import { store, tabTitle, fmtBytes, fmtRate, fmtDuration, fmtAgo, type Tab } from '../lib/state.svelte';
+  import { t } from '../lib/i18n.svelte';
   import type { Host } from '../lib/types';
   import { baseName, parentPath, shownName } from './parts/SftpFiles';
-  import { QUERY_HINT, effectiveUser, hostAddress, hostScore, matchesQuery, parseHostQuery } from './parts/HostsUtil';
+  import { queryHint, effectiveUser, hostAddress, hostScore, matchesQuery, parseHostQuery } from './parts/HostsUtil';
 
   let { tab }: { tab: Tab } = $props();
 
@@ -37,7 +38,7 @@
   const host = $derived(store.hostById(rightHost));
   const env = $derived(store.envOf(host));
   const prod = $derived(env === 'production');
-  const leftLabel = $derived(leftHost ? (store.hostById(leftHost)?.label ?? 'Server') : 'Local');
+  const leftLabel = $derived(leftHost ? (store.hostById(leftHost)?.label ?? t('sftp.server')) : t('sftp.local'));
   const leftRemote = $derived(leftHost !== null);
 
   // the same search as everywhere else: free text plus tag:, user:, env:, folder:, port:, is:
@@ -118,29 +119,29 @@
       return;
     }
     if (leftRemote || !rightHost) {
-      store.toast('info', 'Select files on the left first');
+      store.toast('info', t('sftp.upload.selectLeftFirst'));
       return;
     }
-    const files = await pickFiles({ title: `Upload to ${rightPath}` });
+    const files = await pickFiles({ title: t('sftp.upload.pickTitle', { path: rightPath }) });
     if (!files.length || !rightPath) return;
     try {
       await api.transferStart({ hostId: rightHost, direction: 'upload', sources: files, destDir: rightPath });
-      store.toast('info', files.length === 1 ? `Uploading ${shownName(baseName(files[0]))}` : `Uploading ${files.length} items`, `To ${host?.label ?? 'the server'}: ${rightPath}`, {
-        label: 'Transfers',
+      store.toast('info', files.length === 1 ? t('sftp.upload.startedOne', { name: shownName(baseName(files[0])) }) : t('sftp.upload.startedMany', { count: files.length }), host ? t('sftp.upload.toHost', { host: host.label, path: rightPath }) : t('sftp.upload.toServer', { path: rightPath }), {
+        label: t('sftp.xbar.transfers'),
         run: () => store.openSection('transfers'),
       });
     } catch (e) {
-      store.error('The upload could not start', e);
+      store.error(t('sftp.upload.failed'), e);
     }
   }
 
   function download() {
-    if (!rightPane?.sendSelection()) store.toast('info', `Select files on ${host?.label ?? 'the server'} first`);
+    if (!rightPane?.sendSelection()) store.toast('info', host ? t('sftp.download.selectFirst', { host: host.label }) : t('sftp.download.selectFirstServer'));
   }
 
   function permissions() {
     const p = focused === 'left' && leftRemote ? leftPane : rightPane;
-    if (!p?.editPermissions()) store.toast('info', 'Select files on a server first', 'Permissions can be changed on remote files.');
+    if (!p?.editPermissions()) store.toast('info', t('sftp.perm.selectFirst'), t('sftp.perm.remoteOnly'));
   }
 
   function refreshAll() {
@@ -201,13 +202,13 @@
   <div class="pick">
     <div class="psearch">
       <Icon name="search" size={14} />
-      <input class="pinput" placeholder="Search hosts (tag:, user:, env:, folder:, is:fav…)" title={QUERY_HINT} bind:value={pickQuery} use:autofocus aria-label="Search hosts. {QUERY_HINT}" spellcheck="false" />
+      <input class="pinput" placeholder={t('sftp.pick.searchPlaceholder')} title={queryHint()} bind:value={pickQuery} use:autofocus aria-label={t('sftp.pick.searchAria', { hint: queryHint() })} spellcheck="false" />
     </div>
     <div class="list plist scroll">
       {#if includeLocal}
         <button class="lr" class:sel={leftHost === null && picking === 'left'} onclick={() => choose(null)}>
           <Icon name="home" size={16} />
-          <div class="grow"><b>This computer</b><small>Local files</small></div>
+          <div class="grow"><b>{t('sftp.pick.thisComputer')}</b><small>{t('sftp.pick.localFiles')}</small></div>
         </button>
       {/if}
       {#each hostsSorted as h (h.id)}
@@ -219,12 +220,12 @@
             <b>{h.label}{#if e !== 'none'}<span class="badge {e}">{e === 'production' ? 'prod' : e}</span>{/if}</b>
             <small class="mono">{hostLine(h)}</small>
           </div>
-          <span class="mut when">{c === 'connected' ? 'connected' : h.lastUsed ? fmtAgo(h.lastUsed) : ''}</span>
+          <span class="mut when">{c === 'connected' ? t('sftp.pick.connected') : h.lastUsed ? fmtAgo(h.lastUsed) : ''}</span>
         </button>
       {:else}
         <div class="empty">
-          <p>{pickQuery ? 'No hosts match.' : 'No hosts yet. Add one to browse its files.'}</p>
-          {#if !pickQuery}<button class="btn sm" onclick={addHost}><Icon name="plus" size={13} />New host</button>{/if}
+          <p>{pickQuery ? t('sftp.pick.noMatch') : t('sftp.pick.noHosts')}</p>
+          {#if !pickQuery}<button class="btn sm" onclick={addHost}><Icon name="plus" size={13} />{t('sftp.newHost')}</button>{/if}
         </div>
       {/each}
     </div>
@@ -234,16 +235,16 @@
 {#if tab.kind === 'sftp' && tab.deferred}
   <div class="deferred">
     <Icon name="folder" size={28} />
-    <b>{tab.title}</b>
-    <span class="mut">Restored from your last session{tab.path ? ` · ${shownName(tab.path)}` : ''}.</span>
-    <button class="btn pri" onclick={() => store.updateTab(tab.id, { deferred: false })}><Icon name="bolt" size={14} />Open</button>
+    <b>{tabTitle(tab)}</b>
+    <span class="mut">{tab.path ? t('sftp.deferred.restoredPath', { path: shownName(tab.path) }) : t('sftp.deferred.restored')}</span>
+    <button class="btn pri" onclick={() => store.updateTab(tab.id, { deferred: false })}><Icon name="bolt" size={14} />{t('common.actions.open')}</button>
   </div>
 {:else if !rightHost}
   <div class="page">
     <div class="page-h">
-      <h1>Files</h1>
-      <span class="sub">Pick a server to browse. This computer is shown beside it.</span>
-      <div class="acts"><button class="btn" onclick={() => store.newHost()}><Icon name="plus" size={14} />New host</button></div>
+      <h1>{t('sftp.title')}</h1>
+      <span class="sub">{t('sftp.subtitle')}</span>
+      <div class="acts"><button class="btn" onclick={() => store.newHost()}><Icon name="plus" size={14} />{t('sftp.newHost')}</button></div>
     </div>
     <div class="card pickcard">
       {@render hostList(false)}
@@ -252,23 +253,23 @@
 {:else}
   <div class="sftp">
     <div class="tool">
-      <button class="btn pri" onclick={upload} title={leftRemote ? `Copy the selection on the left to ${host?.label}` : `Upload to ${host?.label}`}>
-        <Icon name={leftRemote ? 'right' : 'upload'} size={14} />{leftRemote ? 'Copy →' : 'Upload'}
+      <button class="btn pri" onclick={upload} title={leftRemote ? t('sftp.tool.copyRightTitle', { host: host?.label ?? t('sftp.server') }) : t('sftp.tool.uploadTitle', { host: host?.label ?? t('sftp.server') })}>
+        <Icon name={leftRemote ? 'right' : 'upload'} size={14} />{leftRemote ? t('sftp.tool.copyRight') : t('common.actions.upload')}
       </button>
-      <button class="btn" onclick={download} disabled={!rightSel.length} title={leftRemote ? `Copy the selection on the right to ${leftLabel}` : 'Download the selected files'}>
-        <Icon name={leftRemote ? 'left' : 'download'} size={14} />{leftRemote ? '← Copy' : 'Download'}
+      <button class="btn" onclick={download} disabled={!rightSel.length} title={leftRemote ? t('sftp.tool.copyLeftTitle', { target: leftLabel }) : t('sftp.tool.downloadTitle')}>
+        <Icon name={leftRemote ? 'left' : 'download'} size={14} />{leftRemote ? t('sftp.tool.copyLeft') : t('common.actions.download')}
       </button>
       <span class="sep"></span>
-      <button class="btn ghost" onclick={() => focusedPane()?.newFolder()}><Icon name="folder" size={14} />New folder</button>
-      <button class="btn ghost" onclick={permissions}><Icon name="perm" size={14} />Permissions</button>
-      <button class="btn ghost" onclick={refreshAll}><Icon name="refresh" size={14} />Refresh</button>
+      <button class="btn ghost" onclick={() => focusedPane()?.newFolder()}><Icon name="folder" size={14} />{t('sftp.tool.newFolder')}</button>
+      <button class="btn ghost" onclick={permissions}><Icon name="perm" size={14} />{t('sftp.tool.permissions')}</button>
+      <button class="btn ghost" onclick={refreshAll}><Icon name="refresh" size={14} />{t('common.actions.refresh')}</button>
       <div class="tright">
         <div class="fbox">
           <Icon name="filter" size={14} />
-          <input placeholder="Filter files" value={filter} oninput={(e) => setFilter(e.currentTarget.value)} aria-label="Filter both panes" spellcheck="false" />
-          {#if filter}<button class="iconbtn" title="Clear" onclick={() => setFilter('')}><Icon name="x" size={12} /></button>{/if}
+          <input placeholder={t('sftp.tool.filterPlaceholder')} value={filter} oninput={(e) => setFilter(e.currentTarget.value)} aria-label={t('sftp.tool.filterAria')} spellcheck="false" />
+          {#if filter}<button class="iconbtn" title={t('common.actions.clear')} onclick={() => setFilter('')}><Icon name="x" size={12} /></button>{/if}
         </div>
-        <button class="btn ghost" onclick={openSearch} title="Find files by name on the server"><Icon name="search" size={14} />Search on server</button>
+        <button class="btn ghost" onclick={openSearch} title={t('sftp.tool.searchTitle')}><Icon name="search" size={14} />{t('sftp.tool.search')}</button>
       </div>
     </div>
 
@@ -286,10 +287,10 @@
         />
       </div>
       <div class="mid">
-        <button class="arrow" title="Send the selection on the left to the right" disabled={!leftSel.length || !rightPath} onclick={() => leftPane?.sendSelection()}>
+        <button class="arrow" title={t('sftp.tool.sendRight')} disabled={!leftSel.length || !rightPath} onclick={() => leftPane?.sendSelection()}>
           <Icon name="right" size={15} />
         </button>
-        <button class="arrow" title="Send the selection on the right to the left" disabled={!rightSel.length || !leftPath} onclick={() => rightPane?.sendSelection()}>
+        <button class="arrow" title={t('sftp.tool.sendLeft')} disabled={!rightSel.length || !leftPath} onclick={() => rightPane?.sendSelection()}>
           <Icon name="left" size={15} />
         </button>
       </div>
@@ -298,7 +299,7 @@
           bind:this={rightPane}
           hostId={rightHost}
           path={tab.path ?? null}
-          label={host?.label ?? 'Server'}
+          label={host?.label ?? t('sftp.server')}
           peer={leftPath ? { hostId: leftHost, path: leftPath } : null}
           onpath={(p) => {
             rightPath = p;
@@ -313,53 +314,53 @@
 
     <div class="xbar">
       {#if xfers.head}
-        {@const t = xfers.head}
-        <Icon name={t.direction === 'upload' ? 'upload' : t.direction === 'download' ? 'download' : 'swap'} size={15} class="acc" />
-        <span class="ellipsis xname">{xfers.live.length > 1 ? `${shownName(t.name)} and ${xfers.live.length - 1} more` : shownName(t.name)}</span>
+        {@const x = xfers.head}
+        <Icon name={x.direction === 'upload' ? 'upload' : x.direction === 'download' ? 'download' : 'swap'} size={15} class="acc" />
+        <span class="ellipsis xname">{xfers.live.length > 1 ? t('sftp.xbar.andMore', { name: shownName(x.name), count: xfers.live.length - 1 }) : shownName(x.name)}</span>
         <div class="pb"><i style="width:{xfers.pct.toFixed(1)}%"></i></div>
         <span class="mut">
-          {#if xfers.running.length}{fmtRate(xfers.speed)}{xfers.eta ? ` · ${fmtDuration(xfers.eta)} left` : ''}{:else if t.state === 'paused'}Paused{:else}Queued{/if}
+          {#if xfers.running.length}{xfers.eta ? t('sftp.xbar.rateEta', { rate: fmtRate(xfers.speed), eta: fmtDuration(xfers.eta) }) : fmtRate(xfers.speed)}{:else if x.state === 'paused'}{t('sftp.xbar.paused')}{:else}{t('sftp.xbar.queued')}{/if}
         </span>
       {:else}
         <Icon name="swap" size={15} class="mut" />
         <span class="mut ellipsis">
-          {xfers.lastDone ? `Last: ${shownName(xfers.lastDone.name)} · ${fmtBytes(xfers.lastDone.bytesTotal)} · ${fmtAgo(xfers.lastDone.finishedAt)}` : 'No transfers running. Drag files between the panes to copy them.'}
+          {xfers.lastDone ? t('sftp.xbar.last', { name: shownName(xfers.lastDone.name), size: fmtBytes(xfers.lastDone.bytesTotal), ago: fmtAgo(xfers.lastDone.finishedAt) }) : t('sftp.xbar.idle')}
         </span>
       {/if}
       <span class="grow"></span>
-      <button class="btn ghost sm" onclick={() => store.openSection('transfers')}><Icon name="swap" size={13} />{xfers.live.length ? `Queue · ${xfers.live.length}` : 'Transfers'}</button>
+      <button class="btn ghost sm" onclick={() => store.openSection('transfers')}><Icon name="swap" size={13} />{xfers.live.length ? t('sftp.xbar.queue', { count: xfers.live.length }) : t('sftp.xbar.transfers')}</button>
     </div>
   </div>
 {/if}
 
 {#if picking}
-  <Modal title={picking === 'left' ? 'Show on the left' : 'Show on the right'} icon="server" width={520} onclose={() => ((picking = null), (pickQuery = ''))}>
+  <Modal title={picking === 'left' ? t('sftp.pick.titleLeft') : t('sftp.pick.titleRight')} icon="server" width={520} onclose={() => ((picking = null), (pickQuery = ''))}>
     {@render hostList(picking === 'left')}
   </Modal>
 {/if}
 
 {#if search}
   {@const s = search}
-  <Modal title="Search on {host?.label ?? 'the server'}" icon="search" width={680} onclose={() => (search = null)}>
+  <Modal title={host ? t('sftp.search.titleHost', { host: host.label }) : t('sftp.search.titleServer')} icon="search" width={680} onclose={() => (search = null)}>
     <div class="row">
       <div class="field grow">
-        <label for="wm-sftp-q">Name contains</label>
-        <input id="wm-sftp-q" class="input" bind:value={s.pattern} placeholder="e.g. nginx.conf or .log" onkeydown={(e) => e.key === 'Enter' && runSearch()} use:autofocus spellcheck="false" />
+        <label for="wm-sftp-q">{t('sftp.search.nameLabel')}</label>
+        <input id="wm-sftp-q" class="input" bind:value={s.pattern} placeholder={t('sftp.search.namePlaceholder')} onkeydown={(e) => e.key === 'Enter' && runSearch()} use:autofocus spellcheck="false" />
       </div>
       <div class="field grow">
-        <label for="wm-sftp-d">In folder</label>
+        <label for="wm-sftp-d">{t('sftp.search.folderLabel')}</label>
         <input id="wm-sftp-d" class="input mono" bind:value={s.dir} onkeydown={(e) => e.key === 'Enter' && runSearch()} spellcheck="false" />
       </div>
       <button class="btn pri sbtn" disabled={!s.pattern.trim() || s.busy} onclick={runSearch}>
-        {#if s.busy}<span class="spinner"></span>{:else}<Icon name="search" size={14} />{/if}Search
+        {#if s.busy}<span class="spinner"></span>{:else}<Icon name="search" size={14} />{/if}{t('common.actions.search')}
       </button>
     </div>
     {#if s.error}
       <div class="banner err"><Icon name="alert" size={14} />{s.error}</div>
     {:else if s.results}
       <div class="mut rcount">
-        {s.results.length ? `${s.results.length}${s.results.length >= 500 ? '+' : ''} result${s.results.length === 1 ? '' : 's'}` : 'Nothing found.'}
-        {#if s.results.length >= 500}Showing the first 500. Narrow the search to see more.{/if}
+        {s.results.length ? (s.results.length >= 500 ? t('sftp.search.resultsCapped', { count: s.results.length }) : t('sftp.search.results', { count: s.results.length })) : t('sftp.search.nothing')}
+        {#if s.results.length >= 500}{t('sftp.search.capped', { count: 500 })}{/if}
       </div>
       {#if s.results.length}
         <div class="card results">
@@ -368,15 +369,15 @@
               <div class="lr">
                 <Icon name="file" size={15} />
                 <div class="grow"><b class="mono rn">{shownName(baseName(r))}</b><small class="mono">{shownName(parentPath(r))}</small></div>
-                <button class="btn sm ghost" title="Copy path" onclick={() => copyText(r).then(() => store.toast('success', 'Path copied'))}><Icon name="copy" size={13} /></button>
-                <button class="btn sm" onclick={() => reveal(r)}><Icon name="folderOpen" size={13} />Reveal</button>
+                <button class="btn sm ghost" title={t('sftp.search.copyPath')} onclick={() => copyText(r).then(() => store.toast('success', t('sftp.search.pathCopied')))}><Icon name="copy" size={13} /></button>
+                <button class="btn sm" onclick={() => reveal(r)}><Icon name="folderOpen" size={13} />{t('sftp.search.reveal')}</button>
               </div>
             {/each}
           </div>
         </div>
       {/if}
     {:else}
-      <p class="mut">Searches file and folder names below the folder, on the same disk. Nothing is installed on the server.</p>
+      <p class="mut">{t('sftp.search.hint')}</p>
     {/if}
   </Modal>
 {/if}

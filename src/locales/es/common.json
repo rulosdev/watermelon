@@ -1,0 +1,150 @@
+{
+  "appName": "Watermelon",
+  "actions": {
+    "add": "Agregar",
+    "apply": "Aplicar",
+    "back": "Atrás",
+    "browse": "Examinar…",
+    "cancel": "Cancelar",
+    "change": "Cambiar",
+    "choose": "Elegir…",
+    "clear": "Borrar",
+    "close": "Cerrar",
+    "connect": "Conectar",
+    "continue": "Continuar",
+    "copy": "Copiar",
+    "create": "Crear",
+    "delete": "Eliminar",
+    "disconnect": "Desconectar",
+    "dismiss": "Descartar",
+    "done": "Listo",
+    "download": "Descargar",
+    "duplicate": "Duplicar",
+    "edit": "Editar",
+    "export": "Exportar",
+    "forget": "Olvidar",
+    "hide": "Ocultar",
+    "import": "Importar",
+    "keep": "Conservar",
+    "next": "Siguiente",
+    "no": "No",
+    "ok": "Aceptar",
+    "open": "Abrir",
+    "paste": "Pegar",
+    "reconnect": "Reconectar",
+    "refresh": "Actualizar",
+    "remove": "Quitar",
+    "rename": "Renombrar",
+    "replace": "Reemplazar",
+    "reset": "Restablecer",
+    "restore": "Restaurar",
+    "retry": "Reintentar",
+    "run": "Ejecutar",
+    "save": "Guardar",
+    "search": "Buscar",
+    "select": "Seleccionar",
+    "selectAll": "Seleccionar todo",
+    "show": "Mostrar",
+    "skip": "Omitir",
+    "start": "Iniciar",
+    "stop": "Detener",
+    "test": "Probar",
+    "undo": "Deshacer",
+    "upload": "Subir",
+    "yes": "Sí"
+  },
+  "state": {
+    "loading": "Cargando…",
+    "saving": "Guardando…",
+    "saved": "Guardado",
+    "copied": "Copiado",
+    "on": "Activado",
+    "off": "Desactivado",
+    "none": "Ninguno",
+    "never": "Nunca",
+    "unknown": "Desconocido",
+    "default": "Predeterminado",
+    "system": "Sistema",
+    "optional": "Opcional",
+    "required": "Obligatorio",
+    "empty": "Vacío",
+    "nothingMatches": "No hay coincidencias.",
+    "dark": "Oscuro",
+    "light": "Claro"
+  },
+  "conn": {
+    "connecting": "Conectando",
+    "authenticating": "Autenticando",
+    "connected": "Conectado",
+    "reconnecting": "Reconectando",
+    "disconnected": "Desconectado",
+    "failed": "Falló",
+    "notConnected": "Sin conexión"
+  },
+  "env": {
+    "production": "Producción",
+    "staging": "Staging",
+    "dev": "Desarrollo",
+    "none": "Ninguno"
+  },
+  "time": {
+    "justNow": "justo ahora",
+    "never": "nunca"
+  },
+  "duration": {
+    "s": "{s} s",
+    "ms": "{m} min {s} s",
+    "hm": "{h} h {m} min",
+    "dh": "{d} d {h} h"
+  },
+  "size": {
+    "B": "B",
+    "KB": "KB",
+    "MB": "MB",
+    "GB": "GB",
+    "TB": "TB",
+    "PB": "PB",
+    "perSecond": "{size}/s",
+    "bytes": {
+      "one": "{count} byte",
+      "other": "{count} bytes"
+    }
+  },
+  "count": {
+    "items": {
+      "one": "{count} elemento",
+      "other": "{count} elementos"
+    },
+    "hosts": {
+      "one": "{count} host",
+      "other": "{count} hosts"
+    },
+    "tabs": {
+      "one": "{count} pestaña",
+      "other": "{count} pestañas"
+    },
+    "files": {
+      "one": "{count} archivo",
+      "other": "{count} archivos"
+    },
+    "folders": {
+      "one": "{count} carpeta",
+      "other": "{count} carpetas"
+    },
+    "selected": {
+      "one": "{count} seleccionado",
+      "other": "{count} seleccionados"
+    }
+  },
+  "importDetail": {
+    "skipped": {
+      "one": "Se omitió {count} elemento: {list}",
+      "other": "Se omitieron {count} elementos: {list}"
+    }
+  },
+  "pick": {
+    "path": "Ruta",
+    "paths": "Rutas",
+    "pathsHint": "Separa varias rutas con comas."
+  }
+}

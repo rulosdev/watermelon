@@ -1,6 +1,7 @@
 // Helpers shared by FilePane and the SFTP section: paths, icons, name display.
 
 import type { FileEntry } from '../../lib/types';
+import { t } from '../../lib/i18n.svelte';
 // The core's list of characters that disguise names, so both sides escape the same ones.
 import unsafeCharsJson from '../../../crates/wm-core/src/unsafe_chars.json?raw';
 
@@ -171,11 +172,11 @@ export function hasUnsafeChars(name: string): boolean {
 
 /** Returns an error message, or null when the name can be used as a single path component. */
 export function nameError(name: string, windows = false): string | null {
-  if (!name.trim()) return 'Enter a name';
-  if (name === '.' || name === '..') return 'That name is reserved';
-  if (name.includes('/') || (windows && name.includes('\\'))) return 'A name cannot contain a slash';
-  if (name.includes('\u0000')) return 'The name contains an invalid character';
-  if (name.length > 255) return 'The name is too long';
+  if (!name.trim()) return t('files.name.empty');
+  if (name === '.' || name === '..') return t('files.name.reserved');
+  if (name.includes('/') || (windows && name.includes('\\'))) return t('files.name.slash');
+  if (name.includes('\u0000')) return t('files.name.invalid');
+  if (name.length > 255) return t('files.name.tooLong');
   return null;
 }
 
@@ -193,11 +194,11 @@ export function symbolic(mode: number): string {
 }
 
 export function kindLabel(e: FileEntry): string {
-  if (e.kind === 'dir') return 'Folder';
-  if (e.kind === 'symlink') return e.targetIsDir ? 'Link to a folder' : 'Symbolic link';
-  if (e.kind === 'other') return 'Special file';
+  if (e.kind === 'dir') return t('files.kind.folder');
+  if (e.kind === 'symlink') return e.targetIsDir ? t('files.kind.folderLink') : t('files.kind.symlink');
+  if (e.kind === 'other') return t('files.kind.special');
   const x = extOf(e.name);
-  return x ? `${x.toUpperCase()} file` : 'File';
+  return x ? t('files.kind.ext', { ext: x.toUpperCase() }) : t('files.kind.file');
 }
 
 /**

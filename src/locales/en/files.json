@@ -1,0 +1,334 @@
+{
+  "place": {
+    "theServer": "the server",
+    "server": "server",
+    "thisComputer": "this computer"
+  },
+  "pane": {
+    "remote": "Remote files",
+    "local": "Local files",
+    "list": "Files"
+  },
+  "localTab": "Local",
+  "bar": {
+    "switch": "Switch",
+    "back": "Back (Alt+Left)",
+    "forward": "Forward (Alt+Right)",
+    "up": "Up one folder (Backspace or Alt+Up)",
+    "path": "Folder path",
+    "pathHint": "Click or press Ctrl+L to type a path",
+    "filter": "Filter",
+    "showHidden": "Show hidden files",
+    "hideHidden": "Hide hidden files",
+    "uploadHere": "Upload files here",
+    "refresh": "Refresh (F5)",
+    "more": "More"
+  },
+  "bookmarks": {
+    "title": "Bookmarks",
+    "none": "No bookmarks yet",
+    "add": "Bookmark this folder",
+    "remove": "Remove this folder",
+    "removeFromBookmarks": "Remove this folder from bookmarks",
+    "removeBookmark": "Remove bookmark",
+    "added": "Folder bookmarked",
+    "removed": "Bookmark removed"
+  },
+  "filter": {
+    "placeholder": "Filter by name (* and ? work)",
+    "label": "Filter files",
+    "matches": {
+      "one": "{count} match",
+      "other": "{count} matches"
+    },
+    "clear": "Clear filter"
+  },
+  "columns": {
+    "name": "Name",
+    "size": "Size",
+    "mtime": "Modified",
+    "perm": "Permissions"
+  },
+  "sortBy": {
+    "name": "Sort by name",
+    "size": "Sort by size",
+    "mtime": "Sort by date modified",
+    "perm": "Sort by permissions"
+  },
+  "state": {
+    "openFailedPath": "Could not open {path}",
+    "openFailed": "Could not open the folder",
+    "homeFolder": "Home folder",
+    "opening": "Opening {name}…",
+    "noMatch": "No files match the filter",
+    "onlyHidden": "Only hidden files here ({count})",
+    "empty": "This folder is empty",
+    "upload": "Upload…"
+  },
+  "suspicious": {
+    "row": "This name contains unusual or invisible characters (shown escaped). It may be trying to look like another file.",
+    "props": "This name contains unusual or invisible characters. They are shown escaped so the name cannot pretend to be another file."
+  },
+  "status": {
+    "hidden": {
+      "one": "{count} hidden",
+      "other": "{count} hidden"
+    },
+    "dropUpload": "Drop to upload here",
+    "dropDownload": "Drop to download here"
+  },
+  "menu": {
+    "openInEditor": "Open in editor",
+    "openLocalApp": "Open with local app",
+    "downloadTo": "Download to…",
+    "copyToOther": "Copy to the other folder",
+    "uploadTo": "Upload to {name}",
+    "copyTo": "Copy to {name}",
+    "copyPath": "Copy path",
+    "copyPaths": "Copy paths",
+    "rename": "Rename…",
+    "symlink": "Create symlink…",
+    "permissions": "Permissions…",
+    "checksum": "Checksum (SHA-256)",
+    "compress": "Compress…",
+    "extract": "Extract here",
+    "diskUsage": "Disk usage",
+    "newFolder": "New folder…",
+    "newFile": "New file…",
+    "delete": "Delete…",
+    "trash": "Move to trash…",
+    "properties": "Properties",
+    "uploadHere": "Upload files here…",
+    "copyFolderPath": "Copy folder path",
+    "diskUsageHere": "Disk usage of this folder",
+    "terminalHere": "Open a terminal here",
+    "openFullTab": "Open in a full SFTP tab"
+  },
+  "newFolder": "New folder",
+  "newFile": "New file",
+  "inside": "Inside {path}",
+  "rename": {
+    "title": "Rename",
+    "current": "Current name: {name}"
+  },
+  "symlink": {
+    "title": "Create symlink",
+    "message": "A link to {target}, in the same folder"
+  },
+  "openBinary": {
+    "downloadTitle": "Download {name}?",
+    "copyTitle": "Copy {name} to {peer}?",
+    "downloadBody": "This {size} file isn't text the editor can open. It will be downloaded to {path}.",
+    "copyBody": "This {size} file isn't text the editor can open. It will be copied to {path}."
+  },
+  "pick": {
+    "downloadTo": "Download to",
+    "uploadTo": "Upload to {path}"
+  },
+  "transfer": {
+    "uploadingName": "Uploading {name}",
+    "uploadingCount": {
+      "one": "Uploading {count} item",
+      "other": "Uploading {count} items"
+    },
+    "downloadingName": "Downloading {name}",
+    "downloadingCount": {
+      "one": "Downloading {count} item",
+      "other": "Downloading {count} items"
+    },
+    "copyingName": "Copying {name}",
+    "copyingCount": {
+      "one": "Copying {count} item",
+      "other": "Copying {count} items"
+    },
+    "to": "To {host}: {path}",
+    "open": "Transfers"
+  },
+  "copied": {
+    "files": {
+      "one": "Copied {count} file",
+      "other": "Copied {count} files"
+    },
+    "to": "To {path}",
+    "paths": {
+      "one": "Path copied",
+      "other": "Copied {count} paths"
+    }
+  },
+  "move": {
+    "doneName": "Moved {name}",
+    "doneCount": {
+      "one": "Moved {count} item",
+      "other": "Moved {count} items"
+    },
+    "into": "Into {path}"
+  },
+  "delete": {
+    "titleName": "Delete “{name}”?",
+    "titleCount": {
+      "one": "Delete {count} item?",
+      "other": "Delete {count} items?"
+    },
+    "body": {
+      "one": "{names} will be deleted from {host} permanently, including everything inside folders. This cannot be undone.",
+      "other": "{names} will be deleted from {host} permanently, including everything inside folders. This cannot be undone."
+    },
+    "prodNote": "This is a production server.",
+    "confirm": "Delete permanently",
+    "doneName": "Deleted “{name}”",
+    "doneCount": {
+      "one": "Deleted {count} item",
+      "other": "Deleted {count} items"
+    },
+    "doneBody": {
+      "one": "Permanently removed from {host}",
+      "other": "Permanently removed from {host}"
+    },
+    "more": {
+      "one": "{names} and {count} more",
+      "other": "{names} and {count} more"
+    }
+  },
+  "trash": {
+    "titleName": "Move “{name}” to the trash?",
+    "titleCount": {
+      "one": "Move {count} item to the trash?",
+      "other": "Move {count} items to the trash?"
+    },
+    "body": {
+      "one": "{names} will be moved to the trash.",
+      "other": "{names} will be moved to the trash."
+    },
+    "confirm": "Move to trash",
+    "doneName": "Moved “{name}” to the trash",
+    "doneCount": {
+      "one": "Moved {count} item to the trash",
+      "other": "Moved {count} items to the trash"
+    },
+    "none": "No trash available",
+    "noneBody": "This system has no trash to move {names} into. Delete permanently? This can't be undone.",
+    "permDoneName": "Deleted “{name}” permanently",
+    "permDoneCount": {
+      "one": "Deleted {count} item permanently",
+      "other": "Deleted {count} items permanently"
+    }
+  },
+  "chmod": {
+    "title": "Permissions",
+    "octal": "Octal",
+    "result": "Result",
+    "owner": "Owner",
+    "group": "Group",
+    "others": "Others",
+    "read": "Read",
+    "write": "Write",
+    "execute": "Execute",
+    "bit": "{who} {bit}",
+    "recursive": "Apply to everything inside",
+    "recursiveHint": "Files and folders below get the same mode, so files may become executable.",
+    "recursiveLabel": "Recursive",
+    "apply": "Apply {mode}",
+    "done": "Permissions set to {mode}",
+    "doneRecursive": "Applied to everything inside too"
+  },
+  "compress": {
+    "title": "Compress",
+    "confirm": "Compress",
+    "hint": "End the name with .zip for a zip archive, otherwise a .tar.gz is made.",
+    "defaultName": "archive",
+    "progressName": "Compressing {name}…",
+    "progressCount": {
+      "one": "Compressing {count} item…",
+      "other": "Compressing {count} items…"
+    },
+    "done": "Archive ready"
+  },
+  "extract": {
+    "progress": "Extracting {name}…",
+    "progressBody": "Into {path}. Files that already exist are kept.",
+    "done": "Extracted {name}",
+    "doneBody": "Files that already existed were kept."
+  },
+  "openLocal": {
+    "refusedTitle": "Not opened: {name}",
+    "refusedBody": "{reason} Download it instead?",
+    "download": "Download…",
+    "done": "Opened {name}",
+    "doneBody": "Changes are uploaded when you save the file in the other app."
+  },
+  "terminal": {
+    "unsafe": "Folder not typed",
+    "unsafeBody": "Its name has a line break or another hidden character in it.",
+    "closed": "That terminal is closed",
+    "closedBody": "Nothing was typed.",
+    "typed": "Folder typed in the terminal",
+    "typedBody": "Press Enter there to go to it."
+  },
+  "checksum": {
+    "title": "SHA-256 checksum",
+    "computing": "Computing on the server…",
+    "compare": "Compare with",
+    "comparePlaceholder": "Paste the expected checksum",
+    "matches": "Matches",
+    "noMatch": "Does not match",
+    "copied": "Checksum copied"
+  },
+  "du": {
+    "title": "Disk usage",
+    "measuring": "Measuring on the server…",
+    "bytes": {
+      "one": "{count} byte on disk",
+      "other": "{count} bytes on disk"
+    }
+  },
+  "props": {
+    "title": "Properties",
+    "name": "Name",
+    "path": "Path",
+    "location": "Location",
+    "type": "Type",
+    "target": "Points to",
+    "size": "Size",
+    "sizeValue": {
+      "one": "{size} ({count} byte)",
+      "other": "{size} ({count} bytes)"
+    },
+    "modified": "Modified",
+    "permissions": "Permissions",
+    "owner": "Owner",
+    "ownerGroup": "{owner} · group {group}",
+    "server": "Server",
+    "thisComputer": "This computer"
+  },
+  "kind": {
+    "folder": "Folder",
+    "folderLink": "Link to a folder",
+    "symlink": "Symbolic link",
+    "special": "Special file",
+    "ext": "{ext} file",
+    "file": "File"
+  },
+  "name": {
+    "empty": "Enter a name",
+    "reserved": "That name is reserved",
+    "slash": "A name cannot contain a slash",
+    "invalid": "The name contains an invalid character",
+    "tooLong": "The name is too long"
+  },
+  "errors": {
+    "home": "Could not open the home folder",
+    "copy": "Could not copy",
+    "transfer": "The transfer could not start",
+    "createFolder": "Could not create the folder",
+    "createFile": "Could not create the file",
+    "rename": "Could not rename",
+    "symlink": "Could not create the link",
+    "move": "Could not move {name}",
+    "undoMove": "Could not undo the move",
+    "delete": "Could not delete",
+    "chmod": "Could not change permissions",
+    "compress": "Could not compress",
+    "extract": "Could not extract",
+    "openFile": "Could not open the file"
+  }
+}

@@ -688,7 +688,8 @@ pub struct Settings {
     pub appearance: String,
     /// "system" (follow the OS reduce-motion setting) | "full" | "reduced"
     pub motion: String,
-    /// "en" | "es"
+    /// "system" (follow the OS language) | "en" | "es". Settings files from before
+    /// "system" existed say "en" and keep it.
     pub language: String,
     pub terminal: TerminalSettings,
     pub security: SecuritySettings,
@@ -705,13 +706,25 @@ pub struct Settings {
     pub onboarded: bool,
 }
 
+/// The UI languages, besides "system".
+pub const LANGUAGES: [&str; 2] = ["en", "es"];
+
+impl Settings {
+    /// An unknown language (a newer version's, a hand-edited file) means "system".
+    pub fn normalize_language(&mut self) {
+        if self.language != "system" && !LANGUAGES.contains(&self.language.as_str()) {
+            self.language = "system".into();
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             accent: "#C41E3A".into(),
             appearance: "dark".into(),
             motion: "system".into(),
-            language: "en".into(),
+            language: "system".into(),
             terminal: TerminalSettings::default(),
             security: SecuritySettings::default(),
             transfers: TransferSettings::default(),

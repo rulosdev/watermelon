@@ -1,0 +1,339 @@
+{
+  "nav": {
+    "label": "Settings sections",
+    "search": "Search settings"
+  },
+  "loading": "Loading settings…",
+  "pages": {
+    "general": {
+      "label": "General",
+      "sub": "This device and language",
+      "keywords": "device name language sidebar compact profile profiles vault work personal switch"
+    },
+    "appearance": {
+      "label": "Appearance",
+      "sub": "Accent color and light or dark",
+      "keywords": "theme accent color red dark light system motion animation reduce"
+    },
+    "terminal": {
+      "label": "Terminal",
+      "sub": "Font, cursor and highlight rules",
+      "keywords": "font size line height cursor blink scrollback copy select bell renderer webgl ligatures highlight regex"
+    },
+    "keyboard": {
+      "label": "Keyboard",
+      "sub": "Every shortcut can be changed",
+      "keywords": "shortcuts keybindings keys hotkeys"
+    },
+    "security": {
+      "label": "Security & privacy",
+      "sub": "Safe defaults; risky options are off",
+      "keywords": "lock vault master password recovery key forgot host key legacy agent forwarding paste clipboard osc 52 links telemetry crash updates post-quantum"
+    },
+    "transfers": {
+      "label": "Transfers",
+      "sub": "Parallel files, checksums and limits",
+      "keywords": "sftp parallel checksum conflict overwrite bandwidth limit awake exclude"
+    },
+    "notifications": {
+      "label": "Notifications",
+      "sub": "What tells you when you are elsewhere",
+      "keywords": "notify alerts transfer disconnect agent command"
+    },
+    "data": {
+      "label": "Data",
+      "sub": "Export, import and backups",
+      "keywords": "export import backup restore folder json csv"
+    },
+    "about": {
+      "label": "About",
+      "sub": "Version, license and privacy",
+      "keywords": "version license privacy"
+    }
+  },
+  "general": {
+    "deviceName": "Device name",
+    "deviceNameHint": "Shown to your other devices when sync is on",
+    "deviceRenamed": "Device renamed",
+    "deviceNotRenamed": "Device not renamed",
+    "language": "Language",
+    "languageHint": "System follows your computer's language",
+    "languageSystem": "System ({name})",
+    "compactSidebar": "Compact sidebar",
+    "compactSidebarHint": "A narrow rail: hosts as initials, folders open a menu, sections stay as icons",
+    "sync": "Sync & devices",
+    "syncOn": "On · end-to-end encrypted",
+    "syncOff": "Off · everything stays on this computer",
+    "lockNow": "Lock now",
+    "lockNowHint": "Open sessions keep running",
+    "lock": "Lock",
+    "profiles": "Profiles",
+    "profilesHint": "separate vaults, each with its own master password"
+  },
+  "transfers": {
+    "parallelFiles": "Files at the same time",
+    "parallelFilesHint": "Per transfer queue",
+    "verify": "Verify with a checksum",
+    "verifyHint": "Compares SHA-256 on both sides after each file; slower on big files",
+    "conflict": "When a file already exists",
+    "conflictAsk": "Ask",
+    "conflictNewer": "Replace if newer",
+    "conflictRename": "Keep both",
+    "bandwidth": "Bandwidth limit",
+    "bandwidthHint": "KiB/s for all transfers together; 0 means unlimited",
+    "bandwidthLabel": "Bandwidth limit in KiB/s",
+    "keepAwake": "Keep the computer awake",
+    "keepAwakeHint": "While transfers run",
+    "keepExec": "Keep executable permission",
+    "keepExecHint": "Downloads keep the server's execute bits. When off, downloaded files are never executable",
+    "exclude": "Skip these in folder transfers",
+    "excludeHint": "One name or glob per line, like .git, node_modules or *.tmp",
+    "excludeLabel": "Excluded names"
+  },
+  "notifications": {
+    "transferDone": {
+      "label": "A transfer finishes",
+      "sub": "Toast in the app, plus an OS notification when Watermelon is in the background"
+    },
+    "disconnect": {
+      "label": "A connection drops",
+      "sub": "Only while Watermelon is in the background"
+    },
+    "agentInput": {
+      "label": "An AI agent needs input",
+      "sub": "Claude Code, Codex, Gemini CLI and similar tools"
+    },
+    "agentDone": {
+      "label": "An AI agent finishes"
+    },
+    "commandDone": {
+      "label": "A long command finishes in a background tab",
+      "sub": "Needs shell integration on the host"
+    }
+  },
+  "about": {
+    "tagline": "Fast, private SSH and SFTP",
+    "version": "Version",
+    "platform": "Platform",
+    "license": "License",
+    "licenseValue": "MIT, open source",
+    "privacy": "No account and no telemetry. Your hosts, keys and passwords stay in an encrypted vault on this computer. Nothing leaves it unless you turn on sync, which is end-to-end encrypted, or the update check, which sends only the version and platform."
+  },
+  "appearance": {
+    "accent": "Accent color",
+    "accentNamed": "Accent color · {name}",
+    "accentCustom": "Accent color · custom",
+    "pickAny": "Pick any color",
+    "customLabel": "Custom accent color",
+    "hexLabel": "Accent color as hex",
+    "hexError": "Use a hex color like #C41E3A",
+    "hexHint": "Any color works; text on it switches between white and dark for contrast.",
+    "theme": "Appearance",
+    "followSystem": "Follow system",
+    "motion": "Motion",
+    "motionFull": "Full",
+    "motionReduced": "Reduced",
+    "motionHint": "Reduced turns off slides and fades. Follow system uses your desktop's reduce-motion setting.",
+    "preview": "Preview",
+    "previewOpenSftp": "Open SFTP",
+    "previewInAgent": "in agent",
+    "previewRunning": "running"
+  },
+  "data": {
+    "hosts": "Hosts",
+    "exportTitle": "Export hosts",
+    "exportHint": "Hosts, folders, ports, users and colors as JSON, or a CSV for spreadsheets. Keys, key paths and passwords are left out.",
+    "exportButton": "Export…",
+    "exported": {
+      "one": "Exported {count} host",
+      "other": "Exported {count} hosts"
+    },
+    "exportedDetail": "Keys, key paths and passwords are left out of the file.",
+    "exportFailed": "Export failed",
+    "importTitle": "Import hosts",
+    "importHint": "From a Watermelon export or a CSV file. Startup commands, environment variables and agent forwarding are turned off on the way in.",
+    "importButton": "Import…",
+    "importFilter": "Hosts (JSON or CSV)",
+    "imported": {
+      "one": "Imported {count} host",
+      "other": "Imported {count} hosts"
+    },
+    "importNothing": "No new hosts in that file",
+    "importFailed": "Import failed",
+    "importOther": "Import from ~/.ssh/config and other apps",
+    "importOtherHint": "Preview and pick what to bring in",
+    "openHosts": "Open Hosts",
+    "backup": "Encrypted backup",
+    "backupSave": "Save a backup",
+    "backupSaveHint": "Everything, secrets included, in one file protected by a password you type in the secure window",
+    "backupSaveButton": "Save backup…",
+    "backupSaveTitle": "Save encrypted backup",
+    "backupFilter": "Watermelon backup",
+    "backupSaved": "Backup saved",
+    "backupNotSaved": "Backup not saved",
+    "backupRestore": "Restore a backup",
+    "backupRestoreHint": "Adds what's missing; nothing on this device is overwritten",
+    "backupRestoreButton": "Restore…",
+    "backupRestoreTitle": "Restore from a backup",
+    "backupRestored": "Backup restored",
+    "backupRestoredDetail": "{hosts}, {keys} and {hostKeys} added.",
+    "backupNotRestored": "Backup not restored",
+    "keys": {
+      "one": "{count} key",
+      "other": "{count} keys"
+    },
+    "hostKeys": {
+      "one": "{count} host key",
+      "other": "{count} host keys"
+    },
+    "storage": "Storage",
+    "dataFolder": "Data folder",
+    "copyPath": "Copy path",
+    "copyPathLabel": "Copy data folder path",
+    "pathCopied": "Path copied",
+    "copyFailed": "Could not copy",
+    "openFailed": "Could not open the folder",
+    "stored": "What is stored there",
+    "storedHint": "An encrypted vault (hosts, keys, passwords, history) and a plain settings file. Without your master password the vault only shows how many items it holds."
+  },
+  "security": {
+    "vault": "Vault",
+    "seconds": {
+      "one": "{count} second",
+      "other": "{count} seconds"
+    },
+    "minutes": {
+      "one": "{count} minute",
+      "other": "{count} minutes"
+    },
+    "hours": {
+      "one": "{count} hour",
+      "other": "{count} hours"
+    },
+    "lockIdle": "Lock after idle",
+    "lockIdleHint": "Open sessions stay open; keys are wiped from memory",
+    "lockSleep": "Lock when the computer sleeps",
+    "lockSleepHint": "Before it suspends or hibernates",
+    "lockScreen": "Lock when the screen locks",
+    "lockScreenHint": "When you lock your desktop session",
+    "masterPassword": "Master password",
+    "masterPasswordHint": "Argon2id + XChaCha20-Poly1305 · can't be recovered if lost",
+    "answerInWindow": "Answer in the Watermelon window",
+    "showWindow": "Show window",
+    "change": "Change…",
+    "replace": "Replace…",
+    "create": "Create…",
+    "passwordFailed": "Could not change the master password",
+    "passwordChanged": "Master password changed",
+    "passwordChangedDetail": "Use the new password next time you unlock.",
+    "recoveryKey": "Recovery key",
+    "recoveryKeyMade": "Made on {date} · opens the vault if you forget the password",
+    "recoveryKeyNone": "None · a forgotten password means starting over",
+    "recoveryRemove": "Remove the recovery key",
+    "recoveryLegacy": "Your recovery key was made by an older version. Make a new one to finish securing your vault.",
+    "recoveryMakeNew": "Make a new key…",
+    "recoveryFailed": "Could not make a recovery key",
+    "recoverySaved": "Recovery key saved",
+    "recoveryReplaced": "New recovery key saved",
+    "recoveryReplacedDetail": "The old one no longer works.",
+    "recoveryNotKept": "No new recovery key",
+    "recoveryNotKeptReplacing": "Its window closed before you confirmed saving it, so nothing changed: your current key still works.",
+    "recoveryNotKeptNew": "Its window closed before you confirmed saving it, so it was not kept.",
+    "recoveryRemoveFailed": "Could not remove the recovery key",
+    "recoveryRemoved": "Recovery key removed",
+    "recoveryRemovedDetail": "Only your master password opens this vault now.",
+    "clearClipboard": "Clear copied passwords",
+    "clearClipboardHint": "Removes them from the clipboard after a while",
+    "clearClipboardLabel": "Clear copied passwords after",
+    "connections": "Connections",
+    "hostKeyPolicy": "Host key policy",
+    "hostKeyPolicyHint": "Block when a saved key changes",
+    "hostKeyStrict": "Strict · always",
+    "pqKex": "Post-quantum key exchange first",
+    "pqKexHint": "mlkem768x25519 when the server supports it",
+    "legacy": "Legacy algorithms",
+    "legacyHint": "ssh-rsa (SHA-1) and CBC ciphers for every host. Better: turn it on per host.",
+    "legacyWarn": "Weak algorithms are allowed on every connection, which makes downgrade attacks possible.",
+    "agentForwarding": "Agent forwarding for new hosts",
+    "agentForwardingHint": "Off is safer; turn it on per host instead",
+    "terminal": "Terminal",
+    "pasteWarn": "Warn before multi-line paste",
+    "pasteWarnHint": "Always on for production hosts, and when the shell would run each line at once",
+    "pasteAlways": "Always",
+    "pasteProduction": "Production hosts only",
+    "clipboardWrite": "Programs may write to the clipboard",
+    "clipboardWriteAsk": "Ask each host",
+    "clipboardWriteAllow": "Allow",
+    "clipboardRead": "Programs may read the clipboard",
+    "clipboardReadHint": "Always blocked to protect your data",
+    "clipboardReadLabel": "Programs may read the clipboard (always off)",
+    "links": "Open links from programs",
+    "linksHint": "Shows the real address first; only http and https",
+    "linksAsk": "Ask",
+    "linksAllow": "Open directly",
+    "privacy": "Privacy",
+    "telemetry": "Telemetry",
+    "telemetryHint": "Nothing is collected, ever",
+    "crashReports": "Crash reports",
+    "crashReportsHint": "Kept on this computer. You see the redacted report before anything is sent.",
+    "crashAsk": "Ask every time",
+    "crashNever": "Never send",
+    "updates": "Check for updates",
+    "updatesHint": "Sends only the app version and platform"
+  },
+  "keyboard": {
+    "search": "Search shortcuts",
+    "changed": {
+      "one": "{count} changed",
+      "other": "{count} changed"
+    },
+    "resetAll": "Reset all",
+    "inUse": "<code>{combo}</code> is already used by <b>{action}</b>.",
+    "swap": "Swap shortcuts",
+    "sameAs": "Same shortcut as {actions}",
+    "default": "Default: {combo}",
+    "recordingLabel": "Recording a shortcut; press keys or Escape to cancel",
+    "pressKeys": "Press keys…",
+    "escCancels": "Esc cancels",
+    "clickToChange": "Click to change",
+    "changeLabel": "Change shortcut for {action}, currently {combo}",
+    "resetDefault": "Reset to default",
+    "resetLabel": "Reset {action}",
+    "needModifier": "Include Ctrl or Alt (Shift alone would type a capital letter). F1–F12 work on their own.",
+    "noMatch": "No shortcut matches “{query}”.",
+    "otherKeys": "Other keys",
+    "otherKeysHint": "· always on, not rebindable",
+    "fixed": {
+      "goToTab": "Go to that tab",
+      "goToLastTab": "Go to the last tab",
+      "middleClickTab": "Middle-click a tab",
+      "closeIt": "Close it",
+      "wheelTabs": "Mouse wheel on the tabs",
+      "scrollTabs": "Scroll through them when they don’t fit",
+      "move": "Move",
+      "openOrConnect": "Open or connect",
+      "connectWithFiles": "Connect with files beside",
+      "rightOrTab": "→ or Tab",
+      "moreActions": "More actions for the host, snippet or workspace",
+      "closeOrBack": "Close or go back",
+      "searchHosts": "Search the host list",
+      "doubleClick": "Double-click",
+      "ctrlOrMiddleClick": "Ctrl+click or middle-click",
+      "anotherSession": "Another session to the same host",
+      "deleteHosts": "Delete the selected hosts (with undo)",
+      "openFile": "Open the file or folder",
+      "backspaceOrAltUp": "Backspace or Alt+↑",
+      "upFolder": "Up one folder",
+      "backForward": "Back and forward (also the mouse’s side buttons)",
+      "deleteAsks": "Delete (asks first)",
+      "typeName": "Type a name",
+      "jumpToFile": "Jump to the file that starts with it",
+      "newLineAgent": "New line in an AI agent’s prompt (Claude Code, Codex…)",
+      "reconnectEnded": "Reconnect when the session has ended",
+      "dropFile": "Drop a file",
+      "uploadHere": "Upload it here and type its path",
+      "saveToServer": "Save to the server",
+      "findReplace": "Find and replace"
+    }
+  }
+}

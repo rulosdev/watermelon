@@ -1,0 +1,421 @@
+{
+  "sections": {
+    "hosts": "Hosts",
+    "files": "Files",
+    "transfers": "Transfers",
+    "tunnels": "Tunnels",
+    "keys": "Keys",
+    "snippets": "Snippets",
+    "stats": "Server stats",
+    "agents": "AI agents",
+    "sync": "Sync & devices",
+    "settings": "Settings"
+  },
+  "accents": {
+    "cardinal": "Cardinal",
+    "crimson": "Crimson",
+    "watermelon": "Watermelon",
+    "imperial": "Imperial",
+    "vermilion": "Vermilion",
+    "scarlet": "Scarlet",
+    "neon": "Neon",
+    "signal": "Signal",
+    "rose": "Rose",
+    "coral": "Coral"
+  },
+  "withShortcut": "{label} ({key})",
+  "thisComputer": "This computer",
+  "newHost": "New host",
+  "newLocal": "New local terminal",
+  "localTerminal": "Local terminal",
+  "lock": "Lock",
+  "lockApp": "Lock Watermelon",
+  "openSftp": "Open SFTP",
+  "newSession": "New session",
+  "reopenTab": "Reopen closed tab",
+  "saveWorkspace": "Save open tabs as a workspace…",
+  "expandSidebar": "Expand the sidebar",
+  "compactSidebar": "Compact sidebar",
+  "moreActions": "More actions",
+  "boot": {
+    "failed": "Watermelon could not start: {error}"
+  },
+  "header": {
+    "search": "Search hosts, files, commands…",
+    "previewTitle": "Running in a browser with sample data",
+    "preview": "Preview mode"
+  },
+  "editorFailed": "The editor could not load: {error}",
+  "home": {
+    "title": "Where to?",
+    "hint": "Pick a host on the left, press <kbd>{key}</kbd> to search, or start with one of these.",
+    "allHosts": "All hosts",
+    "workspaces": "Workspaces",
+    "openTabs": {
+      "one": "Open {count} tab",
+      "other": "Open {count} tabs"
+    },
+    "recent": "Recent"
+  },
+  "quit": {
+    "unsavedTitle": {
+      "one": "Quit without saving?",
+      "other": "Quit with {count} unsaved files?"
+    },
+    "runningTitle": "Quit while programs are running?",
+    "stillRunning": "Still running:",
+    "anyway": "Quit anyway"
+  },
+  "close": {
+    "unsavedTitle": {
+      "one": "Close without saving?",
+      "other": "Close {count} files without saving?"
+    },
+    "unsavedMessage": {
+      "one": "{names} has unsaved changes.",
+      "other": "{names} have unsaved changes."
+    },
+    "runningTitle": {
+      "one": "Close while it is still running?",
+      "other": "Close {count} running programs?"
+    },
+    "endsRunning": {
+      "one": "Closing ends it.",
+      "other": "Closing ends them."
+    },
+    "more": "…and {count} more",
+    "anyway": "Close anyway"
+  },
+  "running": {
+    "inTab": "in {tab}",
+    "agentWorking": "{agent} is working · in {tab}",
+    "aTerminal": "a terminal"
+  },
+  "toasts": {
+    "refreshFailed": "Could not refresh",
+    "settingsNotSaved": "Settings not saved",
+    "newRecoveryKey": "Make a new recovery key",
+    "newRecoveryKeyBody": "Your recovery key was made by an older version. Make a new one to finish securing your vault.",
+    "openSecurity": "Open Security",
+    "connectFailed": "Could not connect to {host}",
+    "connectFailedUnknown": "Could not connect to the host",
+    "uploaded": "Uploaded {name}",
+    "downloaded": "Downloaded {name}",
+    "copied": "Copied {name}",
+    "checksumOk": "Checksum verified",
+    "transferFailed": "Transfer failed: {name}",
+    "openServerFirst": "Open a server terminal first",
+    "sftpHereHint": "This shortcut opens the files of the server you are in.",
+    "broadcastHereHint": "This shortcut opens every host in its folder. You can also right-click a folder in the sidebar and pick “Connect to all”.",
+    "aloneInFolder": "{host} is alone in {folder}",
+    "aloneOutside": "{host} is alone outside folders",
+    "broadcastNeedsTwo": "Broadcast needs at least two hosts in the same folder."
+  },
+  "notify": {
+    "connectionLost": "Connection lost",
+    "hostDisconnected": "{host} disconnected",
+    "someHostDisconnected": "A host disconnected",
+    "transferFinished": "Transfer finished",
+    "agentNeedsYou": "{agent} needs you",
+    "agentFinished": "{agent} finished"
+  },
+  "hostKey": {
+    "changed": "The host key of {host} changed",
+    "check": "Check the host key of {host}"
+  },
+  "workspaces": {
+    "nothingToSave": "Nothing to save yet",
+    "nothingToSaveBody": "Open the tabs you want in the workspace first.",
+    "replaceTitle": "Replace “{name}”?",
+    "replaceExisting": {
+      "one": "A workspace with this name exists. It will hold the {count} tab open now.",
+      "other": "A workspace with this name exists. It will hold the {count} tabs open now."
+    },
+    "replaceOpen": {
+      "one": "It will hold the {count} tab open now.",
+      "other": "It will hold the {count} tabs open now."
+    },
+    "saved": "Workspace “{name}” saved",
+    "updated": "Workspace “{name}” updated",
+    "savedBody": {
+      "one": "{count} tab · open it from the + menu or the command palette",
+      "other": "{count} tabs · open it from the + menu or the command palette"
+    },
+    "saveFailed": "Could not save the workspace",
+    "saveAsTitle": "Save the open tabs as a workspace",
+    "saveAsMessage": {
+      "one": "{count} tab. Terminals reconnect when you open the workspace again.",
+      "other": "{count} tabs. Terminals reconnect when you open the workspace again."
+    },
+    "defaultName": "My workspace",
+    "updateFailed": "Could not update the workspace",
+    "empty": "“{name}” is empty",
+    "renameTitle": "Rename the workspace",
+    "renameFailed": "Could not rename the workspace",
+    "deleted": "Workspace “{name}” deleted",
+    "restoreFailed": "Could not restore the workspace",
+    "deleteFailed": "Could not delete the workspace"
+  },
+  "tabs": {
+    "local": "Local",
+    "files": "Files",
+    "broadcast": "Broadcast",
+    "hideFiles": "Hide files",
+    "showFiles": "Show files beside",
+    "closeSplit": "Close the split",
+    "split": "Split",
+    "closeOthers": "Close others",
+    "closeAll": "Close all",
+    "newTab": "New tab",
+    "localShell": "Local · {shell}",
+    "connectHost": "Connect to a host…",
+    "newHost": "New host…",
+    "workspaces": "Workspaces",
+    "openTabs": {
+      "one": "{count} open tab",
+      "other": "{count} open tabs"
+    },
+    "closeAllTabs": "Close all tabs",
+    "agentState": "{agent}: {state}",
+    "agentStates": {
+      "working": "working",
+      "waiting": "waiting",
+      "finished": "finished",
+      "idle": "idle"
+    },
+    "ended": "Session ended",
+    "bell": "The bell rang",
+    "unread": "New output",
+    "closeTab": "Close tab",
+    "allTabs": "All tabs",
+    "allTabsTitle": {
+      "one": "All {count} tab",
+      "other": "All {count} tabs"
+    }
+  },
+  "sidebar": {
+    "newHostHere": "New host here",
+    "newSubfolder": "New subfolder…",
+    "editFolder": "Rename and edit defaults…",
+    "moveTop": "Move to the top level",
+    "connectAll": "Connect to all in a broadcast grid",
+    "connectAllCount": "Connect to all ({count}) in a broadcast grid",
+    "showInHosts": "Show in Hosts",
+    "manageFolders": "Manage folders…",
+    "noHostsYet": "No hosts yet",
+    "cantNest": "{folder} can't go inside itself",
+    "cantNestBody": "Pick a folder outside it.",
+    "movedInto": "Moved {folder} into {target}",
+    "movedTop": "Moved {folder} to the top level",
+    "notUndone": "Not undone",
+    "notMoved": "Folder not moved",
+    "hostTitle": "{target} · Ctrl+click or middle-click opens another session",
+    "filter": "Filter hosts",
+    "filterAria": "Filter hosts. {hint}",
+    "clearFilter": "Clear filter",
+    "results": "Results",
+    "noMatch": "No hosts match. Try <code>tag:</code>, <code>env:prod</code> or <code>is:fav</code>, or <b>clear the filter</b>.",
+    "favorites": "Favorites",
+    "loose": "Hosts outside folders",
+    "moveOut": "Move out of folders",
+    "empty": "No hosts yet. Add one, or <b>import your ~/.ssh/config</b>."
+  },
+  "palette": {
+    "aria": "Command palette",
+    "placeholder": "Hosts, tabs, actions, settings · tag:web env:prod · user@host",
+    "filterActions": "Filter actions",
+    "groups": {
+      "quick": "Quick connect",
+      "recent": "Recent",
+      "favorites": "Favorites",
+      "hosts": "Hosts",
+      "tabs": "Open tabs",
+      "actions": "Actions",
+      "settings": "Settings",
+      "workspaces": "Workspaces",
+      "snippets": "Snippets",
+      "tunnels": "Tunnels"
+    },
+    "moreFor": "More actions for {name}",
+    "nothing": "Nothing matches “{query}”.",
+    "navigate": "Navigate",
+    "withFiles": "With files beside",
+    "host": {
+      "goToTerminal": "Go to its terminal",
+      "withFiles": "Connect with files beside",
+      "edit": "Edit…",
+      "copySsh": "Copy SSH command",
+      "copyAddress": "Copy address",
+      "newTunnel": "New tunnel through this host",
+      "unfavorite": "Remove from favorites",
+      "favorite": "Add to favorites"
+    },
+    "workspace": {
+      "replace": "Replace with the open tabs",
+      "openNow": {
+        "one": "{count} open now",
+        "other": "{count} open now"
+      },
+      "rename": "Rename…",
+      "undoHint": "Undo from the notice"
+    },
+    "tabDetail": {
+      "terminalOn": "Terminal · {target}",
+      "terminal": "Terminal",
+      "files": "Files",
+      "broadcast": {
+        "one": "Broadcast · {count} host",
+        "other": "Broadcast · {count} hosts"
+      },
+      "section": "Section"
+    },
+    "snippet": {
+      "runIn": "Run in {tab}",
+      "asksValues": "Asks for each value first",
+      "openIn": "Open in Snippets",
+      "openDetail": "Fill in values, run on many hosts",
+      "copy": "Copy the command",
+      "copied": "Command copied",
+      "copyFailed": "Could not copy"
+    },
+    "quick": {
+      "connectTo": "Connect to {target}",
+      "saves": "Saves it as a new host",
+      "savesVia": "Saves it as a new host · via {chain}",
+      "jumpMissing": {
+        "one": "Saves it as a new host · jump host {hosts} isn't saved: add it first",
+        "other": "Saves it as a new host · jump hosts {hosts} aren't saved: add them first"
+      },
+      "addJumpFirst": "Add the jump host first",
+      "addJumpFirstBody": {
+        "one": "{hosts} is not in your hosts. Save it, then paste the command again.",
+        "other": "{hosts} are not in your hosts. Save them, then paste the command again."
+      },
+      "createFailed": "Could not create the host"
+    },
+    "actions": {
+      "newTunnel": "New tunnel",
+      "newSnippet": "New snippet",
+      "generateKey": "Generate key",
+      "importConfig": "Import ~/.ssh/config",
+      "importDetail": "And PuTTY, FileZilla, known_hosts",
+      "closeSplit": "Close the split terminal",
+      "split": "Split terminal",
+      "toggleFiles": "Toggle files beside the terminal",
+      "sftpHere": "Full SFTP tab in the current folder",
+      "broadcastHere": "Broadcast to the hosts in this folder",
+      "darkTheme": "Switch to dark theme",
+      "lightTheme": "Switch to light theme",
+      "themeDetail": "Toggle light/dark",
+      "openSection": "Open {section}",
+      "workspaceDetail": "Workspace layout",
+      "shortcuts": "Keyboard shortcuts"
+    },
+    "settingsPage": "Settings · {page}",
+    "workspaceWord": "workspace",
+    "openWorkspace": "Open workspace “{name}”",
+    "runSnippet": "Run “{name}”",
+    "values": {
+      "one": "{count} value",
+      "other": "{count} values"
+    },
+    "startTunnel": "Start tunnel “{name}”",
+    "stopTunnel": "Stop tunnel “{name}”",
+    "tunnelFailed": "Tunnel"
+  },
+  "status": {
+    "editHost": "Edit {host}",
+    "hostKey": "Host key {fingerprint}",
+    "kexCipher": "Key exchange · cipher",
+    "via": "via {chain}",
+    "agentsWaiting": {
+      "one": "{count} agent waiting",
+      "other": "{count} agents waiting"
+    },
+    "tunnels": {
+      "one": "{count} tunnel",
+      "other": "{count} tunnels"
+    },
+    "transfers": {
+      "one": "{count} transfer · {rate}",
+      "other": "{count} transfers · {rate}"
+    }
+  },
+  "ask": {
+    "typeToConfirm": "Type <b>{text}</b> to confirm"
+  },
+  "prompts": {
+    "answerThere": "<b>{title}</b> · answer in the Watermelon window"
+  },
+  "profiles": {
+    "listFailed": "Could not list profiles",
+    "rename": "Rename…",
+    "remove": "Remove…",
+    "openNow": "Open now",
+    "lastOpened": "Last opened {ago}",
+    "neverOpened": "Never opened here",
+    "noVault": "No vault yet",
+    "moreFor": "More for {name}",
+    "new": "New profile",
+    "hint": "Each profile is a separate vault with its own master password.",
+    "switchTitle": "Open “{name}”?",
+    "switchMessage": "Watermelon restarts into this profile.",
+    "switch": "Switch",
+    "switchFailed": "Could not switch profiles",
+    "newMessage": "A profile is a separate vault with its own master password, hosts and settings. Handy to keep work and personal servers apart.",
+    "newPlaceholder": "Work",
+    "openNowTitle": "Open “{name}” now?",
+    "openNowMessage": "Watermelon restarts into it so you can create its vault.",
+    "openIt": "Open it",
+    "createFailed": "Could not create the profile",
+    "renameTitle": "Rename profile",
+    "renameFailed": "Could not rename the profile",
+    "removeTitle": "Remove “{name}”?",
+    "removeMessage": "Its vault and settings move to the trash. Empty the trash only if you are sure you will never need this vault again.",
+    "moveToTrash": "Move to trash",
+    "inTrash": "“{name}” is in the trash",
+    "removeFailed": "Could not remove the profile",
+    "willClose": "{list} will close.",
+    "terminals": {
+      "one": "{count} terminal",
+      "other": "{count} terminals"
+    },
+    "tunnels": {
+      "one": "{count} tunnel",
+      "other": "{count} tunnels"
+    },
+    "transfers": {
+      "one": "{count} transfer",
+      "other": "{count} transfers"
+    }
+  },
+  "run": {
+    "closed": "That terminal is closed",
+    "closedBody": "Open a terminal tab, then run the command again.",
+    "valueFor": "Value for {name}",
+    "step": "{n} of {total}.",
+    "typedInto": "Typed into {tab}.",
+    "notRun": "Command not run",
+    "prodTitle": "Run on production?",
+    "prodMessage": "This types the command into {tab}, on {host} (production):",
+    "sendIt": "Send it",
+    "nothingSent": "Nothing was sent.",
+    "sendFailed": "Could not send to the terminal"
+  },
+  "bookmarks": {
+    "saveFailed": "Could not save the bookmark"
+  },
+  "termView": {
+    "filesBeside": "Files beside the terminal",
+    "production": "PRODUCTION",
+    "restored": "Restored from your last session.",
+    "startShell": "Start shell",
+    "resizeSplit": "Resize the split",
+    "resizeSplitTitle": "Drag to resize, double-click to make both halves equal",
+    "closeSplit": "Close the split",
+    "resizeFiles": "Resize the file pane",
+    "followsTitle": "The file pane follows the shell's folder",
+    "follows": "Follows terminal",
+    "openFullSftp": "Open in a full SFTP tab"
+  }
+}

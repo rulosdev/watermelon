@@ -499,10 +499,14 @@ async fn run_job(core: Arc<Core>, job: Arc<Job>) {
     let skipped = std::mem::take(&mut *job.skipped.lock().unwrap());
     if !skipped.is_empty() {
         let shown: Vec<&str> = skipped.iter().take(5).map(String::as_str).collect();
+        let (name, list) = (display_name(&job.name).0, format!("{}{}", shown.join(", "), if skipped.len() > shown.len() { ", …" } else { "" }));
         core.emit(Event::Notify {
-            title: format!("{} item{} skipped in “{}”", skipped.len(), if skipped.len() == 1 { "" } else { "s" }, display_name(&job.name).0),
-            body: format!("Not copied: {}{}", shown.join(", "), if skipped.len() > shown.len() { ", …" } else { "" }),
+            title: format!("{} item{} skipped in “{name}”", skipped.len(), if skipped.len() == 1 { "" } else { "s" }),
+            body: format!("Not copied: {list}"),
             kind: "warning".into(),
+            tr: crate::texts::Texts::new()
+                .with("title", "core.transfer.skipped.title", &[("count", &skipped.len().to_string()), ("name", &name)])
+                .with("body", "core.transfer.skipped.body", &[("list", &list)]),
         });
     }
     match result {
@@ -949,6 +953,14 @@ async fn resolve_conflicts(core: &Arc<Core>, job: &Job, tasks: Vec<FileTask>, po
             ],
             default_choice: "cancel".into(),
             secure: false,
+            tr: crate::texts::Texts::new()
+                .with("title", "core.conflict.title", &[("count", &n.to_string())])
+                .with("message", if n == 1 { "core.conflict.messageOne" } else { "core.conflict.messageMany" }, &[("name", &first)])
+                .with("choice.cancel", "core.conflict.cancel", &[])
+                .with("choice.skip", "core.conflict.skip", &[])
+                .with("choice.rename", "core.conflict.rename", &[])
+                .with("choice.newer", "core.conflict.newer", &[])
+                .with("choice.overwrite", "core.conflict.overwrite", &[]),
         };
         job.set_state("paused");
         core.emit(Event::Transfer(job.info()));

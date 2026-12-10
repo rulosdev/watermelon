@@ -1,0 +1,291 @@
+{
+  "title": "Keys & identities",
+  "count": {
+    "keys": {
+      "one": "{count} key",
+      "other": "{count} keys"
+    },
+    "identities": {
+      "one": "{count} identity",
+      "other": "{count} identities"
+    }
+  },
+  "importFile": "Import file",
+  "findOnDisk": "Find keys on disk",
+  "generateKey": "Generate key",
+  "views": {
+    "label": "Keys views",
+    "keys": "Keys",
+    "identities": "Identities",
+    "known": "Known hosts",
+    "agent": "Agent"
+  },
+  "import": {
+    "pickTitle": "Import a private key (OpenSSH, PEM or PuTTY .ppk)",
+    "done": "Imported {name}",
+    "keepsPassphrase": "Its passphrase is kept",
+    "failed": "Key not imported"
+  },
+  "copyPublic": {
+    "done": "Public key copied",
+    "hint": "Paste it into ~/.ssh/authorized_keys or your Git host.",
+    "failed": "Could not copy the public key"
+  },
+  "passphrase": {
+    "changed": "Passphrase of {name} updated",
+    "failed": "Passphrase not changed"
+  },
+  "rename": {
+    "title": "Rename {name}",
+    "placeholder": "Key name",
+    "done": "Renamed to {name}",
+    "failed": "Key not renamed"
+  },
+  "delete": {
+    "done": "Deleted {name}",
+    "failed": "Key not deleted",
+    "title": "Delete {name}?",
+    "confirm": "Delete key",
+    "usedBy": "Used by {list}. They can't sign in with it any more.",
+    "usedByProd": {
+      "one": "Used by {list}, including {count} production host. They can't sign in with it any more.",
+      "other": "Used by {list}, including {count} production hosts. They can't sign in with it any more."
+    },
+    "body": "The private key is removed from the vault for good. Export it first if you may need it. Servers keep the public key in authorized_keys until you remove it there."
+  },
+  "fingerprint": {
+    "copy": "Copy fingerprint",
+    "copied": "Fingerprint copied"
+  },
+  "copyFailed": "Could not copy",
+  "inAgent": "in agent",
+  "menu": {
+    "rename": "Rename…",
+    "export": "Export…",
+    "delete": "Delete…",
+    "copyPublic": "Copy public key",
+    "install": "Install on server…",
+    "rotate": "Rotate key…"
+  },
+  "empty": {
+    "title": "No keys yet",
+    "body": "Generate an Ed25519 key, import a key file, or let Watermelon look for keys you already have."
+  },
+  "list": {
+    "label": "Keys"
+  },
+  "detail": {
+    "more": "More",
+    "moreActions": "More actions",
+    "type": "Type",
+    "fingerprint": "Fingerprint",
+    "comment": "Comment",
+    "created": "Created",
+    "importedFrom": "Imported from",
+    "typeWithPassphrase": "{label} · passphrase set",
+    "typeNoPassphrase": "{label} · no passphrase",
+    "randomart": "Randomart of the key",
+    "usedBy": "USED BY",
+    "editHost": "Edit {name}",
+    "identity": "Identity",
+    "unused": "No host or identity uses this key yet.",
+    "changePassphrase": "Change passphrase",
+    "addPassphrase": "Add a passphrase",
+    "note": "Passphrases are typed in the secure window that opens when needed. Private keys never reach this page."
+  },
+  "agent": {
+    "title": "SSH agent",
+    "reading": "reading…",
+    "emptyTitle": "No keys in the agent",
+    "emptyBody": "No agent is running, or it holds no keys. Watermelon talks to the agent named by SSH_AUTH_SOCK, including 1Password, Bitwarden, KeePassXC and Secretive agents.",
+    "noComment": "no comment",
+    "inVault": "vault: {name}",
+    "inVaultTitle": "The same key is in your vault",
+    "footer": "Read only. Hosts with “Keys in the SSH agent” turned on try these keys; the agent never hands the private keys to Watermelon."
+  },
+  "export": {
+    "title": "Export {name}",
+    "savePublic": "Save public key",
+    "savePrivate": "Save private key",
+    "publicSaved": "Public key saved",
+    "privateSaved": "Private key saved",
+    "failed": "Export failed",
+    "what": "What to export",
+    "format": "Export format",
+    "public": "Public key",
+    "private": "Private key (OpenSSH)",
+    "publicNote": "The public half, safe to share. Servers list it in ~/.ssh/authorized_keys.",
+    "privateNote": "Watermelon asks for your master password first, in its own window. The file keeps the key's passphrase.",
+    "privateNoPassphrase": "This key has no passphrase. Anyone who gets the file can sign in wherever the key is installed. Consider adding a passphrase first. Watermelon asks for your master password before saving it.",
+    "chooseFile": "Choose file…"
+  },
+  "generate": {
+    "title": "Generate key",
+    "needName": "Give the key a name, like “work-ed25519”.",
+    "taken": "A key with that name already exists.",
+    "done": "Generated {name}",
+    "protected": "Protected with your passphrase",
+    "unprotected": "No passphrase: anyone with the vault unlocked can use it",
+    "failed": "Key not generated",
+    "name": "Name",
+    "algorithm": "Algorithm",
+    "comment": "Comment",
+    "commentPlaceholder": "you@laptop",
+    "commentHint": "Stored in the public key so servers' authorized_keys show where it came from.",
+    "protect": "Protect with a passphrase",
+    "protectHint": "You type it in the secure window that opens next; it never passes through this page",
+    "noPassphraseWarning": "Without a passphrase, the key is only as safe as your vault password. Fine for automation keys.",
+    "submit": "Generate"
+  },
+  "identities": {
+    "anyUser": "any user",
+    "agent": "agent",
+    "password": "password",
+    "needName": "The identity needs a name.",
+    "saved": "Saved {name}",
+    "savedHosts": {
+      "one": "{count} host uses the new settings",
+      "other": "{count} hosts use the new settings"
+    },
+    "deleted": "Deleted {name}",
+    "deleteFailed": "Identity not deleted",
+    "passwordForgotten": "Saved password forgotten",
+    "forgetFailed": "Could not forget the password",
+    "title": "Identities",
+    "new": "New identity",
+    "passwordSavedHere": "Password saved on this device",
+    "emptyTitle": "No identities yet",
+    "emptyBody": "Bundle a user with a key, agent or password once, then pick it on many hosts. Changing it updates all of them.",
+    "edit": "Edit identity",
+    "unsaved": "unsaved",
+    "name": "Name",
+    "user": "User",
+    "userPlaceholder": "leave empty to use the host's",
+    "key": "Key",
+    "noKey": "No key",
+    "agentKeys": "Keys in the SSH agent",
+    "agentKeysHint": "Try the agent's keys too",
+    "useAgent": "Use the SSH agent",
+    "passwordLabel": "Password",
+    "passwordHint": "Asked in the secure window, never here",
+    "allowPassword": "Allow password",
+    "savedPassword": "Saved password",
+    "savedPasswordOn": "Remembered on this device, encrypted in the vault",
+    "savedPasswordOff": "None saved",
+    "chipSaved": "saved",
+    "chipNone": "none",
+    "usedBy": "Used by",
+    "folderDefault": "Folder default",
+    "unused": "No host or folder uses it yet.",
+    "revert": "Revert",
+    "save": "Save identity",
+    "select": "Select an identity or create one.",
+    "deleteTitle": "Delete identity {name}?",
+    "deleteConfirm": "Delete identity",
+    "deleteUsedBy": {
+      "one": "{count} host uses it: {list}. It falls back to its own user and key settings.",
+      "other": "{count} hosts use it: {list}. They fall back to their own user and key settings."
+    },
+    "deleteUsedByProd": {
+      "one": "{count} production host uses it: {list}. It falls back to its own user and key settings.",
+      "other": "{count} hosts use it, {prod} of them in production: {list}. They fall back to their own user and key settings."
+    },
+    "deleteUnused": "No host uses this identity.",
+    "deleteNote": "Its saved password is removed too. The key itself stays in the vault."
+  },
+  "install": {
+    "title": "Install {name} on…",
+    "note": "The public key is appended to ~/.ssh/authorized_keys on each server, without duplicates and with safe permissions. You sign in the usual way to do it.",
+    "confirm": "Install",
+    "installing": "Installing {name}",
+    "added": "Installed",
+    "present": "Already installed",
+    "connecting": "Connecting…",
+    "waiting": "Waiting"
+  },
+  "known": {
+    "forgot": "Forgot the key of {host}",
+    "forgotHint": "You will be asked to check it again on the next connection.",
+    "removeFailed": "Host key not removed",
+    "title": "Trusted host keys",
+    "sub": {
+      "one": "{count} key · strict: a changed key blocks the connection",
+      "other": "{count} keys · strict: a changed key blocks the connection"
+    },
+    "filter": "Filter",
+    "filterLabel": "Filter host keys",
+    "reload": "Reload",
+    "emptyTitle": "No trusted host keys yet",
+    "emptyBody": "The first time you connect to a server, you check its fingerprint and it is saved here.",
+    "colHost": "Host",
+    "colAlgorithm": "Algorithm",
+    "colFingerprint": "Fingerprint",
+    "colSource": "Source",
+    "colAdded": "Added",
+    "copyFingerprintOf": "Copy fingerprint of {host}",
+    "forget": "Forget this key",
+    "forgetOf": "Forget the key of {host}",
+    "noMatch": "No host key matches “{query}”.",
+    "forgetTitle": "Forget the key of {host}?",
+    "forgetConfirm": "Forget key",
+    "forgetBody": "The next connection shows the server's fingerprint again and asks you to trust it. Only do this when you know the server's key changed on purpose, and compare the new fingerprint with the server's admin.",
+    "forgetKnownHosts": "The entry is removed from Watermelon's list; ~/.ssh/known_hosts is not edited."
+  },
+  "rotate": {
+    "title": "Rotate {name}",
+    "noHostsDone": "New key created. No host used the old key.",
+    "allDone": {
+      "one": "Rotated on {count} host. The new key works and the old one was removed.",
+      "other": "Rotated on all {count} hosts. The new key works and the old one was removed."
+    },
+    "someDone": {
+      "one": "Rotated on {ok} of {count} host. Hosts with a problem still accept the old key.",
+      "other": "Rotated on {ok} of {count} hosts. Hosts with a problem still accept the old key."
+    },
+    "colHost": "Host",
+    "colInstalled": "Installed",
+    "colWorks": "Works",
+    "colOldRemoved": "Old removed",
+    "after": "Hosts and identities that used {name} now use the new key. The old key stays in the vault until you delete it.",
+    "intro": "A new key is generated and installed on each host below. Watermelon signs in with it to check that it works, and only then removes {name} from that host.",
+    "newType": "New key type",
+    "passphrase": "Passphrase",
+    "protect": "Protect the new key",
+    "hosts": "Hosts to update",
+    "noHosts": "No host uses this key directly. The new key is only generated.",
+    "noHostsIdentities": "No host uses this key directly. The new key is only generated and given to its identities.",
+    "alsoIdentities": "Also switched: {list} (identities).",
+    "prodWarning": {
+      "one": "{count} production host will have its authorized_keys changed.",
+      "other": "{count} production hosts will have their authorized_keys changed."
+    },
+    "typeToConfirm": "Type <b>{name}</b> to confirm",
+    "busy": "Rotating… answer any prompt that appears.",
+    "runOn": {
+      "one": "Rotate on {count} host",
+      "other": "Rotate on {count} hosts"
+    },
+    "runKey": "Rotate key"
+  },
+  "scan": {
+    "title": "Find keys on disk",
+    "imported": {
+      "one": "Imported {count} key",
+      "other": "Imported {count} keys"
+    },
+    "intro": "Looks in ~/.ssh, Downloads, Documents and Desktop, without following symlinks. Nothing is imported until you pick it.",
+    "scanning": "Scanning…",
+    "emptyTitle": "No private keys found",
+    "emptyBody": "You can still import a key file directly.",
+    "unknownType": "unknown type",
+    "chipPassphrase": "passphrase",
+    "chipDuplicate": "already imported",
+    "chipImported": "imported",
+    "note": "Keys with a passphrase keep it. If one is needed to read the key, the secure window asks for it.",
+    "again": "Scan again",
+    "importN": {
+      "one": "Import {count} key",
+      "other": "Import {count} keys"
+    }
+  }
+}

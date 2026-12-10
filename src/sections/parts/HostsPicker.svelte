@@ -4,15 +4,16 @@
   import { SvelteSet } from 'svelte/reactivity';
   import Modal from '../../components/Modal.svelte';
   import Icon from '../../components/Icon.svelte';
+  import { t } from '../../lib/i18n.svelte';
   import { store } from '../../lib/state.svelte';
-  import { ENV_BADGE, QUERY_HINT, effectiveUser, folderPath, hostAddress, matchesQuery, parseHostQuery } from './HostsUtil';
+  import { ENV_BADGE, effectiveUser, folderPath, hostAddress, matchesQuery, parseHostQuery, queryHint } from './HostsUtil';
 
   let {
-    title = 'Choose hosts',
+    title,
     multiple = true,
     exclude = [],
     initial = [],
-    confirmLabel = 'Choose',
+    confirmLabel,
     note = null,
     onpick,
     oncancel,
@@ -66,15 +67,15 @@
   }
 </script>
 
-<Modal {title} icon="server" width={520} onclose={oncancel}>
+<Modal title={title ?? t('hosts.picker.title')} icon="server" width={520} onclose={oncancel}>
   {#if note}<p class="mut">{note}</p>{/if}
   <div class="row">
     <input
       bind:this={inputEl}
       class="input grow"
-      placeholder="Filter: name, tag:web, env:prod, folder:eu…"
-      title={QUERY_HINT}
-      aria-label="Filter hosts"
+      placeholder={t('hosts.picker.filterPlaceholder')}
+      title={queryHint()}
+      aria-label={t('hosts.picker.filterAria')}
       bind:value={query}
       onkeydown={(e) => {
         if (e.key === 'Enter' && hosts.length === 1) {
@@ -83,7 +84,7 @@
         }
       }}
     />
-    {#if multiple}<button class="btn sm ghost" onclick={allVisible} disabled={!hosts.length}>Select all</button>{/if}
+    {#if multiple}<button class="btn sm ghost" onclick={allVisible} disabled={!hosts.length}>{t('common.actions.selectAll')}</button>{/if}
   </div>
   <div class="list pk scroll">
     {#each hosts as h (h.id)}
@@ -97,14 +98,14 @@
         </div>
       </button>
     {:else}
-      <div class="empty"><Icon name="search" size={20} /><p>No hosts match.</p></div>
+      <div class="empty"><Icon name="search" size={20} /><p>{t('hosts.picker.noMatch')}</p></div>
     {/each}
   </div>
   {#snippet footer()}
-    <span class="mut">{picked.size ? `${picked.size} selected` : 'Nothing selected'}</span>
+    <span class="mut">{picked.size ? t('common.count.selected', { count: picked.size }) : t('hosts.picker.nothingSelected')}</span>
     <span class="grow"></span>
-    <button class="btn" onclick={oncancel}>Cancel</button>
-    <button class="btn pri" onclick={done} disabled={!picked.size}>{confirmLabel}</button>
+    <button class="btn" onclick={oncancel}>{t('common.actions.cancel')}</button>
+    <button class="btn pri" onclick={done} disabled={!picked.size}>{confirmLabel ?? t('hosts.picker.choose')}</button>
   {/snippet}
 </Modal>
 

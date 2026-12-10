@@ -1,13 +1,14 @@
 <script lang="ts">
   // Chips input for tags: Enter or comma adds, Backspace on an empty field removes the last.
   import Icon from '../../components/Icon.svelte';
+  import { t } from '../../lib/i18n.svelte';
 
   let {
     tags = $bindable([]),
-    placeholder = 'Add tag…',
+    placeholder,
     suggestions = [],
     id = undefined,
-    label = 'Tags',
+    label,
   }: { tags?: string[]; placeholder?: string; suggestions?: string[]; id?: string; label?: string } = $props();
 
   let text = $state('');
@@ -38,14 +39,14 @@
 </script>
 
 <div class="tagin">
-  {#each tags as t (t)}
-    <span class="tagc">{t}<button class="x" onclick={() => remove(t)} aria-label="Remove tag {t}"><Icon name="x" size={10} stroke={2.4} /></button></span>
+  {#each tags as tag (tag)}
+    <span class="tagc">{tag}<button class="x" onclick={() => remove(tag)} aria-label={t('hosts.tagInput.remove', { tag })}><Icon name="x" size={10} stroke={2.4} /></button></span>
   {/each}
   <input
     {id}
-    aria-label={label}
+    aria-label={label ?? t('hosts.tagInput.label')}
     list={options.length ? listId : undefined}
-    {placeholder}
+    placeholder={placeholder ?? t('hosts.tagInput.placeholder')}
     bind:value={text}
     onkeydown={key}
     onblur={() => text.trim() && add(text)}

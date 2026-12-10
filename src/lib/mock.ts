@@ -105,7 +105,7 @@ const db = {
 
 function defaultSettings(): T.Settings {
   return {
-    accent: '#C41E3A', appearance: 'dark', motion: 'system', language: 'en',
+    accent: '#C41E3A', appearance: 'dark', motion: 'system', language: 'system',
     terminal: { fontFamily: 'JetBrains Mono, Cascadia Code, Fira Code, DejaVu Sans Mono, monospace', fontSize: 13, lineHeight: 1.25, cursorStyle: 'block', cursorBlink: true, scrollback: 10000, copyOnSelect: false, theme: 'watermelon', bell: 'visual', ligatures: false, renderer: 'auto' },
     security: { autoLockMinutes: 15, lockOnSleep: true, lockOnScreenLock: true, pasteWarning: 'always', osc52Write: 'ask', linkOpen: 'ask', pqKexFirst: true, legacyAlgorithms: false, agentForwardingDefault: false, checkUpdates: false, crashReports: 'ask', clearClipboardSeconds: 30 },
     transfers: { parallelFiles: 4, verifyChecksum: false, conflictDefault: 'ask', bandwidthLimitKbps: 0, keepAwake: true, exclude: ['.git', 'node_modules'], keepExec: false },

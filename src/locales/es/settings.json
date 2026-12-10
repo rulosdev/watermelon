@@ -1,0 +1,339 @@
+{
+  "nav": {
+    "label": "Secciones de configuración",
+    "search": "Buscar opciones"
+  },
+  "loading": "Cargando la configuración…",
+  "pages": {
+    "general": {
+      "label": "General",
+      "sub": "Este dispositivo e idioma",
+      "keywords": "dispositivo nombre idioma lenguaje español inglés barra lateral compacta perfil perfiles bóveda trabajo personal cambiar"
+    },
+    "appearance": {
+      "label": "Apariencia",
+      "sub": "Color de acento y modo claro u oscuro",
+      "keywords": "tema acento color rojo oscuro claro sistema movimiento animación animaciones reducir"
+    },
+    "terminal": {
+      "label": "Terminal",
+      "sub": "Fuente, cursor y reglas de resaltado",
+      "keywords": "fuente letra tamaño altura línea cursor parpadeo historial desplazamiento copiar seleccionar campana renderizador webgl ligaduras resaltado regex"
+    },
+    "keyboard": {
+      "label": "Teclado",
+      "sub": "Puedes cambiar cualquier atajo",
+      "keywords": "atajos teclas combinaciones accesos rápidos"
+    },
+    "security": {
+      "label": "Seguridad y privacidad",
+      "sub": "Valores seguros; las opciones riesgosas están desactivadas",
+      "keywords": "bloquear bóveda contraseña maestra clave recuperación olvidé clave del host heredados antiguos reenvío del agente pegar portapapeles osc 52 enlaces telemetría fallos errores actualizaciones poscuántico"
+    },
+    "transfers": {
+      "label": "Transferencias",
+      "sub": "Archivos en paralelo, checksums y límites",
+      "keywords": "sftp paralelo checksum suma verificación conflicto reemplazar sobrescribir ancho de banda límite despierta suspensión excluir"
+    },
+    "notifications": {
+      "label": "Notificaciones",
+      "sub": "Qué te avisa cuando estás en otra parte",
+      "keywords": "notificar avisos alertas transferencia desconexión agente comando"
+    },
+    "data": {
+      "label": "Datos",
+      "sub": "Exportar, importar y copias de seguridad",
+      "keywords": "exportar importar copia de seguridad respaldo restaurar carpeta json csv"
+    },
+    "about": {
+      "label": "Acerca de",
+      "sub": "Versión, licencia y privacidad",
+      "keywords": "versión licencia privacidad"
+    }
+  },
+  "general": {
+    "deviceName": "Nombre del dispositivo",
+    "deviceNameHint": "Lo ven tus otros dispositivos cuando la sincronización está activada",
+    "deviceRenamed": "Dispositivo renombrado",
+    "deviceNotRenamed": "No se renombró el dispositivo",
+    "language": "Idioma",
+    "languageHint": "Sistema usa el idioma de tu computadora",
+    "languageSystem": "Sistema ({name})",
+    "compactSidebar": "Barra lateral compacta",
+    "compactSidebarHint": "Una franja estrecha: los hosts como iniciales, las carpetas abren un menú y las secciones quedan como íconos",
+    "sync": "Sincronización y dispositivos",
+    "syncOn": "Activada · cifrado de extremo a extremo",
+    "syncOff": "Desactivada · todo se queda en esta computadora",
+    "lockNow": "Bloquear ahora",
+    "lockNowHint": "Las sesiones abiertas siguen activas",
+    "lock": "Bloquear",
+    "profiles": "Perfiles",
+    "profilesHint": "bóvedas separadas, cada una con su contraseña maestra"
+  },
+  "transfers": {
+    "parallelFiles": "Archivos a la vez",
+    "parallelFilesHint": "Por cola de transferencia",
+    "verify": "Verificar con un checksum",
+    "verifyHint": "Compara SHA-256 en ambos lados después de cada archivo; es más lento con archivos grandes",
+    "conflict": "Cuando un archivo ya existe",
+    "conflictAsk": "Preguntar",
+    "conflictNewer": "Reemplazar si es más nuevo",
+    "conflictRename": "Conservar ambos",
+    "bandwidth": "Límite de ancho de banda",
+    "bandwidthHint": "KiB/s para todas las transferencias juntas; 0 significa sin límite",
+    "bandwidthLabel": "Límite de ancho de banda en KiB/s",
+    "keepAwake": "Mantener la computadora despierta",
+    "keepAwakeHint": "Mientras haya transferencias en curso",
+    "keepExec": "Conservar el permiso de ejecución",
+    "keepExecHint": "Las descargas conservan los bits de ejecución del servidor. Si está desactivado, los archivos descargados nunca son ejecutables",
+    "exclude": "Omitir esto al transferir carpetas",
+    "excludeHint": "Un nombre o patrón glob por línea, como .git, node_modules o *.tmp",
+    "excludeLabel": "Nombres excluidos"
+  },
+  "notifications": {
+    "transferDone": {
+      "label": "Termina una transferencia",
+      "sub": "Un aviso en la app, más una notificación del sistema cuando Watermelon está en segundo plano"
+    },
+    "disconnect": {
+      "label": "Se cae una conexión",
+      "sub": "Solo mientras Watermelon está en segundo plano"
+    },
+    "agentInput": {
+      "label": "Un agente de IA necesita una respuesta",
+      "sub": "Claude Code, Codex, Gemini CLI y herramientas similares"
+    },
+    "agentDone": {
+      "label": "Termina un agente de IA"
+    },
+    "commandDone": {
+      "label": "Termina un comando largo en una pestaña en segundo plano",
+      "sub": "Requiere la integración del shell en el host"
+    }
+  },
+  "about": {
+    "tagline": "SSH y SFTP rápido y privado",
+    "version": "Versión",
+    "platform": "Plataforma",
+    "license": "Licencia",
+    "licenseValue": "MIT, código abierto",
+    "privacy": "Sin cuenta y sin telemetría. Tus hosts, claves y contraseñas se quedan en una bóveda cifrada en esta computadora. Nada sale de ella a menos que actives la sincronización, que está cifrada de extremo a extremo, o la búsqueda de actualizaciones, que solo envía la versión y la plataforma."
+  },
+  "appearance": {
+    "accent": "Color de acento",
+    "accentNamed": "Color de acento · {name}",
+    "accentCustom": "Color de acento · personalizado",
+    "pickAny": "Elegir cualquier color",
+    "customLabel": "Color de acento personalizado",
+    "hexLabel": "Color de acento en hexadecimal",
+    "hexError": "Usa un color hexadecimal como #C41E3A",
+    "hexHint": "Cualquier color sirve; el texto encima cambia entre blanco y oscuro para mantener el contraste.",
+    "theme": "Apariencia",
+    "followSystem": "Seguir el sistema",
+    "motion": "Animaciones",
+    "motionFull": "Completas",
+    "motionReduced": "Reducidas",
+    "motionHint": "Reducidas desactiva los deslizamientos y fundidos. Seguir el sistema usa la opción de reducir movimiento de tu escritorio.",
+    "preview": "Vista previa",
+    "previewOpenSftp": "Abrir SFTP",
+    "previewInAgent": "en el agente",
+    "previewRunning": "activo"
+  },
+  "data": {
+    "hosts": "Hosts",
+    "exportTitle": "Exportar hosts",
+    "exportHint": "Hosts, carpetas, puertos, usuarios y colores en JSON, o un CSV para hojas de cálculo. Se excluyen las claves, las rutas de claves y las contraseñas.",
+    "exportButton": "Exportar…",
+    "exported": {
+      "one": "Se exportó {count} host",
+      "other": "Se exportaron {count} hosts"
+    },
+    "exportedDetail": "El archivo no incluye claves, rutas de claves ni contraseñas.",
+    "exportFailed": "Falló la exportación",
+    "importTitle": "Importar hosts",
+    "importHint": "Desde una exportación de Watermelon o un archivo CSV. Los comandos de inicio, las variables de entorno y el reenvío del agente se desactivan al importar.",
+    "importButton": "Importar…",
+    "importFilter": "Hosts (JSON o CSV)",
+    "imported": {
+      "one": "Se importó {count} host",
+      "other": "Se importaron {count} hosts"
+    },
+    "importNothing": "No hay hosts nuevos en ese archivo",
+    "importFailed": "Falló la importación",
+    "importOther": "Importar desde ~/.ssh/config y otras apps",
+    "importOtherHint": "Revisa y elige qué traer",
+    "openHosts": "Abrir Hosts",
+    "backup": "Copia de seguridad cifrada",
+    "backupSave": "Guardar una copia de seguridad",
+    "backupSaveHint": "Todo, secretos incluidos, en un archivo protegido con una contraseña que escribes en la ventana segura",
+    "backupSaveButton": "Guardar copia…",
+    "backupSaveTitle": "Guardar copia de seguridad cifrada",
+    "backupFilter": "Copia de seguridad de Watermelon",
+    "backupSaved": "Copia de seguridad guardada",
+    "backupNotSaved": "No se guardó la copia de seguridad",
+    "backupRestore": "Restaurar una copia de seguridad",
+    "backupRestoreHint": "Agrega lo que falta; no se sobrescribe nada en este dispositivo",
+    "backupRestoreButton": "Restaurar…",
+    "backupRestoreTitle": "Restaurar desde una copia de seguridad",
+    "backupRestored": "Copia de seguridad restaurada",
+    "backupRestoredDetail": "Se agregaron {hosts}, {keys} y {hostKeys}.",
+    "backupNotRestored": "No se restauró la copia de seguridad",
+    "keys": {
+      "one": "{count} clave",
+      "other": "{count} claves"
+    },
+    "hostKeys": {
+      "one": "{count} clave de host",
+      "other": "{count} claves de host"
+    },
+    "storage": "Almacenamiento",
+    "dataFolder": "Carpeta de datos",
+    "copyPath": "Copiar ruta",
+    "copyPathLabel": "Copiar la ruta de la carpeta de datos",
+    "pathCopied": "Ruta copiada",
+    "copyFailed": "No se pudo copiar",
+    "openFailed": "No se pudo abrir la carpeta",
+    "stored": "Qué se guarda ahí",
+    "storedHint": "Una bóveda cifrada (hosts, claves, contraseñas, historial) y un archivo de configuración sin cifrar. Sin tu contraseña maestra, la bóveda solo muestra cuántos elementos contiene."
+  },
+  "security": {
+    "vault": "Bóveda",
+    "seconds": {
+      "one": "{count} segundo",
+      "other": "{count} segundos"
+    },
+    "minutes": {
+      "one": "{count} minuto",
+      "other": "{count} minutos"
+    },
+    "hours": {
+      "one": "{count} hora",
+      "other": "{count} horas"
+    },
+    "lockIdle": "Bloquear tras inactividad",
+    "lockIdleHint": "Las sesiones abiertas siguen abiertas; las claves se borran de la memoria",
+    "lockSleep": "Bloquear cuando la computadora se suspende",
+    "lockSleepHint": "Antes de que se suspenda o hiberne",
+    "lockScreen": "Bloquear cuando se bloquea la pantalla",
+    "lockScreenHint": "Cuando bloqueas tu sesión de escritorio",
+    "masterPassword": "Contraseña maestra",
+    "masterPasswordHint": "Argon2id + XChaCha20-Poly1305 · no se puede recuperar si la pierdes",
+    "answerInWindow": "Responde en la ventana de Watermelon",
+    "showWindow": "Mostrar ventana",
+    "change": "Cambiar…",
+    "replace": "Reemplazar…",
+    "create": "Crear…",
+    "passwordFailed": "No se pudo cambiar la contraseña maestra",
+    "passwordChanged": "Contraseña maestra cambiada",
+    "passwordChangedDetail": "Usa la nueva contraseña la próxima vez que desbloquees.",
+    "recoveryKey": "Clave de recuperación",
+    "recoveryKeyMade": "Creada el {date} · abre la bóveda si olvidas la contraseña",
+    "recoveryKeyNone": "Ninguna · si olvidas la contraseña, tendrás que empezar de nuevo",
+    "recoveryRemove": "Quitar la clave de recuperación",
+    "recoveryLegacy": "Tu clave de recuperación se creó con una versión anterior. Crea una nueva para terminar de proteger tu bóveda.",
+    "recoveryMakeNew": "Crear una clave nueva…",
+    "recoveryFailed": "No se pudo crear una clave de recuperación",
+    "recoverySaved": "Clave de recuperación guardada",
+    "recoveryReplaced": "Nueva clave de recuperación guardada",
+    "recoveryReplacedDetail": "La anterior ya no funciona.",
+    "recoveryNotKept": "No hay clave de recuperación nueva",
+    "recoveryNotKeptReplacing": "Su ventana se cerró antes de que confirmaras que la guardaste, así que nada cambió: tu clave actual sigue funcionando.",
+    "recoveryNotKeptNew": "Su ventana se cerró antes de que confirmaras que la guardaste, así que no se conservó.",
+    "recoveryRemoveFailed": "No se pudo quitar la clave de recuperación",
+    "recoveryRemoved": "Clave de recuperación quitada",
+    "recoveryRemovedDetail": "Ahora solo tu contraseña maestra abre esta bóveda.",
+    "clearClipboard": "Borrar contraseñas copiadas",
+    "clearClipboardHint": "Las quita del portapapeles después de un rato",
+    "clearClipboardLabel": "Borrar contraseñas copiadas después de",
+    "connections": "Conexiones",
+    "hostKeyPolicy": "Política de claves del host",
+    "hostKeyPolicyHint": "Bloquear cuando cambia una clave guardada",
+    "hostKeyStrict": "Estricta · siempre",
+    "pqKex": "Intercambio de claves poscuántico primero",
+    "pqKexHint": "mlkem768x25519 cuando el servidor lo admite",
+    "legacy": "Algoritmos heredados",
+    "legacyHint": "ssh-rsa (SHA-1) y cifrados CBC para todos los hosts. Mejor: actívalo por host.",
+    "legacyWarn": "Se permiten algoritmos débiles en todas las conexiones, lo que hace posibles los ataques de degradación.",
+    "agentForwarding": "Reenvío del agente para hosts nuevos",
+    "agentForwardingHint": "Desactivado es más seguro; mejor actívalo por host",
+    "terminal": "Terminal",
+    "pasteWarn": "Avisar antes de pegar varias líneas",
+    "pasteWarnHint": "Siempre activo en hosts de producción y cuando el shell ejecutaría cada línea de inmediato",
+    "pasteAlways": "Siempre",
+    "pasteProduction": "Solo hosts de producción",
+    "clipboardWrite": "Los programas pueden escribir en el portapapeles",
+    "clipboardWriteAsk": "Preguntar por host",
+    "clipboardWriteAllow": "Permitir",
+    "clipboardRead": "Los programas pueden leer el portapapeles",
+    "clipboardReadHint": "Siempre bloqueado para proteger tus datos",
+    "clipboardReadLabel": "Los programas pueden leer el portapapeles (siempre desactivado)",
+    "links": "Abrir enlaces de programas",
+    "linksHint": "Primero muestra la dirección real; solo http y https",
+    "linksAsk": "Preguntar",
+    "linksAllow": "Abrir directamente",
+    "privacy": "Privacidad",
+    "telemetry": "Telemetría",
+    "telemetryHint": "Nunca se recopila nada",
+    "crashReports": "Informes de fallos",
+    "crashReportsHint": "Se guardan en esta computadora. Ves el informe censurado antes de que se envíe algo.",
+    "crashAsk": "Preguntar cada vez",
+    "crashNever": "No enviar nunca",
+    "updates": "Buscar actualizaciones",
+    "updatesHint": "Solo envía la versión de la app y la plataforma"
+  },
+  "keyboard": {
+    "search": "Buscar atajos",
+    "changed": {
+      "one": "{count} cambiado",
+      "other": "{count} cambiados"
+    },
+    "resetAll": "Restablecer todo",
+    "inUse": "<code>{combo}</code> ya lo usa <b>{action}</b>.",
+    "swap": "Intercambiar atajos",
+    "sameAs": "Mismo atajo que {actions}",
+    "default": "Predeterminado: {combo}",
+    "recordingLabel": "Grabando un atajo; pulsa las teclas o Escape para cancelar",
+    "pressKeys": "Pulsa las teclas…",
+    "escCancels": "Esc cancela",
+    "clickToChange": "Haz clic para cambiarlo",
+    "changeLabel": "Cambiar el atajo de {action}, ahora {combo}",
+    "resetDefault": "Restablecer el predeterminado",
+    "resetLabel": "Restablecer {action}",
+    "needModifier": "Incluye Ctrl o Alt (Shift solo escribiría una mayúscula). F1–F12 funcionan por sí solas.",
+    "noMatch": "Ningún atajo coincide con “{query}”.",
+    "otherKeys": "Otras teclas",
+    "otherKeysHint": "· siempre activas, no se pueden reasignar",
+    "fixed": {
+      "goToTab": "Ir a esa pestaña",
+      "goToLastTab": "Ir a la última pestaña",
+      "middleClickTab": "Clic central en una pestaña",
+      "closeIt": "Cerrarla",
+      "wheelTabs": "Rueda del mouse sobre las pestañas",
+      "scrollTabs": "Desplazarlas cuando no caben",
+      "move": "Moverse",
+      "openOrConnect": "Abrir o conectar",
+      "connectWithFiles": "Conectar con los archivos al lado",
+      "rightOrTab": "→ o Tab",
+      "moreActions": "Más acciones para el host, el snippet o el espacio de trabajo",
+      "closeOrBack": "Cerrar o volver",
+      "searchHosts": "Buscar en la lista de hosts",
+      "doubleClick": "Doble clic",
+      "ctrlOrMiddleClick": "Ctrl+clic o clic central",
+      "anotherSession": "Otra sesión al mismo host",
+      "deleteHosts": "Eliminar los hosts seleccionados (se puede deshacer)",
+      "openFile": "Abrir el archivo o la carpeta",
+      "backspaceOrAltUp": "Backspace o Alt+↑",
+      "upFolder": "Subir una carpeta",
+      "backForward": "Atrás y adelante (también los botones laterales del mouse)",
+      "deleteAsks": "Eliminar (pregunta antes)",
+      "typeName": "Escribir un nombre",
+      "jumpToFile": "Ir al archivo que empieza así",
+      "newLineAgent": "Nueva línea en el prompt de un agente de IA (Claude Code, Codex…)",
+      "reconnectEnded": "Reconectar cuando la sesión terminó",
+      "dropFile": "Soltar un archivo",
+      "uploadHere": "Subirlo aquí y escribir su ruta",
+      "saveToServer": "Guardar en el servidor",
+      "findReplace": "Buscar y reemplazar"
+    }
+  }
+}

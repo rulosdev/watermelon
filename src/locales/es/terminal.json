@@ -1,0 +1,228 @@
+{
+  "thisComputer": "este equipo",
+  "theServer": "el servidor",
+  "startingShell": "Iniciando la shell…",
+  "connectingTo": "Conectando con {host}…",
+  "answerPrompt": "· responde en la ventana de solicitud",
+  "reconnecting": "Reconectando…",
+  "openFailed": "No se pudo abrir la sesión",
+  "editHost": "Editar host",
+  "tryAgain": "Reintentar",
+  "ended": {
+    "title": "Sesión finalizada",
+    "pressRestart": "Pulsa <kbd>Enter</kbd> para reiniciar",
+    "pressReconnect": "Pulsa <kbd>Enter</kbd> para reconectar",
+    "restart": "Reiniciar",
+    "closePane": "Cerrar panel",
+    "closeTab": "Cerrar pestaña"
+  },
+  "search": {
+    "placeholder": "Buscar",
+    "label": "Buscar en la terminal",
+    "matchCase": "Distinguir mayúsculas",
+    "regex": "Expresión regular",
+    "previous": "Anterior",
+    "next": "Siguiente"
+  },
+  "menu": {
+    "clear": "Limpiar",
+    "find": "Buscar…",
+    "searchHistory": "Buscar en el historial…",
+    "split": "Dividir",
+    "closeSplit": "Cerrar división",
+    "filesBeside": "Archivos al lado",
+    "hideFiles": "Ocultar archivos",
+    "openSftp": "Abrir SFTP aquí",
+    "saveOutput": "Guardar salida…",
+    "startLogging": "Iniciar registro…",
+    "stopLogging": "Detener registro"
+  },
+  "paste": {
+    "title": {
+      "one": "¿Pegar {count} línea?",
+      "other": "¿Pegar {count} líneas?"
+    },
+    "titleProduction": {
+      "one": "¿Pegar {count} línea en un host de producción?",
+      "other": "¿Pegar {count} líneas en un host de producción?"
+    },
+    "body": "Cada línea puede ejecutarse como un comando. Revisa lo que vas a pegar:",
+    "bodyRaw": "Esta shell ejecuta cada ⏎ en cuanto llega. Revisa lo que vas a pegar:",
+    "more": {
+      "one": "… y {count} carácter más.",
+      "other": "… y {count} caracteres más."
+    },
+    "failed": "No se pudo pegar",
+    "clipboardFailed": "No se pudo leer el portapapeles",
+    "pathRefused": "Ruta no escrita",
+    "pathRefusedBody": "Un nombre contiene un salto de línea u otro carácter de control.",
+    "imageAttached": "Imagen adjuntada",
+    "imageFailed": "No se pudo adjuntar la imagen"
+  },
+  "drop": {
+    "upload": "Suelta para subir a {dir} y escribir las rutas",
+    "uploadHome": "Suelta para subir a la carpeta personal y escribir las rutas",
+    "type": "Suelta para escribir las rutas",
+    "homeFailed": "No se encontró la carpeta personal",
+    "uploading": "Subiendo {name}",
+    "uploadingMany": {
+      "one": "Subiendo {count} elemento",
+      "other": "Subiendo {count} elementos"
+    },
+    "uploadBody": "Hacia {host}: {dir}.",
+    "uploadBodyTyped": {
+      "one": "Hacia {host}: {dir}. La ruta se escribió en la línea de comandos.",
+      "other": "Hacia {host}: {dir}. Las rutas se escribieron en la línea de comandos."
+    },
+    "transfers": "Transferencias",
+    "uploadFailed": "No se pudo iniciar la subida"
+  },
+  "link": {
+    "blocked": "Enlace bloqueado",
+    "invalid": "No es una dirección web válida.",
+    "onlyHttp": "Solo se pueden abrir enlaces http y https.",
+    "openFailed": "No se pudo abrir el enlace",
+    "title": "¿Abrir este enlace?",
+    "pointsTo": "El programa de la terminal apunta a una página en",
+    "userinfo": "El texto antes de una @ en un enlace no indica su destino. Este enlace abre {host}.",
+    "openInBrowser": "Abrir en el navegador"
+  },
+  "osc52": {
+    "title": "¿Copiar a tu portapapeles?",
+    "body": {
+      "one": "Un programa en {host} quiere poner {count} carácter en tu portapapeles.",
+      "other": "Un programa en {host} quiere poner {count} caracteres en tu portapapeles."
+    },
+    "dontCopy": "No copiar",
+    "refused": "Solicitudes al portapapeles rechazadas",
+    "refusedBody": "Los programas en {host} no podrán escribir en tu portapapeles durante el resto de esta sesión."
+  },
+  "history": {
+    "serversOnly": "El historial se guarda para servidores",
+    "serversOnlyBody": "Los comandos que ejecutas en una terminal de servidor aparecen aquí.",
+    "label": "Historial de comandos",
+    "placeholder": "Busca comandos que ejecutaste en este servidor",
+    "searchLabel": "Buscar en el historial de comandos",
+    "countOf": "{shown} de {total}",
+    "empty": "Aún no hay comandos. Los que ejecutes aquí se recuerdan (salvo los que empiezan con un espacio).",
+    "noMatch": "Ningún comando coincide con “{query}”.",
+    "forget": "Olvidar este comando",
+    "forgetTitle": "Olvidar este comando (Shift+Delete)",
+    "removeFailed": "No se pudo quitar el comando",
+    "thisServer": "este servidor",
+    "clearTitle": "¿Borrar el historial de comandos?",
+    "clearBody": "Se olvidan todos los comandos recordados para {host}. El historial de la shell del propio servidor no se toca.",
+    "clear": "Borrar historial",
+    "clearFailed": "No se pudo borrar el historial",
+    "keys": {
+      "move": "mover",
+      "insert": "insertar",
+      "forget": "olvidar",
+      "close": "cerrar"
+    }
+  },
+  "busy": {
+    "command": "Un comando",
+    "fullscreen": "Un programa a pantalla completa"
+  },
+  "done": {
+    "title": "Comando terminado en {host}",
+    "exitCode": "código de salida {code}",
+    "failedBody": "Código de salida {code} · tardó {took}",
+    "body": "Tardó {took}"
+  },
+  "log": {
+    "saveTitle": "Guardar la salida de la terminal",
+    "filterText": "Texto",
+    "filterLog": "Registro",
+    "saved": "Salida guardada",
+    "saveFailed": "No se pudo guardar la salida",
+    "folderFailed": "No se pudo abrir la carpeta",
+    "startTitle": "Registrar esta terminal en un archivo",
+    "started": "Registrando esta terminal",
+    "startedBody": "La salida nueva va a {path}, sin colores.",
+    "startFailed": "No se pudo iniciar el registro",
+    "stopped": "Registro detenido",
+    "stopFailed": "No se pudo detener el registro",
+    "rec": "Registrando en {path}. Haz clic para detenerlo."
+  },
+  "broadcast": {
+    "restored": {
+      "one": "{count} panel, restaurado de tu última sesión.",
+      "other": "{count} paneles, restaurados de tu última sesión."
+    },
+    "connectAll": "Conectar todos",
+    "on": {
+      "one": "Difundiendo a {count} panel. Cada tecla que pulses va a él.",
+      "other": "Difundiendo a {count} paneles. Cada tecla que pulses va a todos."
+    },
+    "onProduction": {
+      "one": "Difundiendo a {count} panel · {prod} de producción. Cada tecla que pulses va a él.",
+      "other": "Difundiendo a {count} paneles · {prod} de producción. Cada tecla que pulses va a todos."
+    },
+    "off": "La difusión está desactivada: cada panel recibe su propia entrada.",
+    "addPane": "Panel",
+    "addPaneMenu": "Agregar un panel",
+    "localTerminal": "Terminal local",
+    "stop": "Detener difusión",
+    "start": "Difundir",
+    "included": "Incluido en la difusión",
+    "excluded": "Fuera de la difusión",
+    "removePane": "Quitar panel",
+    "ended": "finalizado"
+  },
+  "settings": {
+    "text": "Texto",
+    "fontFamily": "Familia de fuente",
+    "fontFamilyHint": "Alternativas separadas por comas; los íconos de Nerd Font funcionan si están instalados",
+    "fontSize": "Tamaño de fuente",
+    "fontSizeHint": "Ctrl + y Ctrl − lo cambian en la terminal",
+    "lineHeight": "Altura de línea",
+    "ligatures": "Ligaduras",
+    "ligaturesHint": "Une caracteres como -> y != en las fuentes que lo admiten",
+    "colors": "Colores",
+    "colorsHint": "· un host puede usar los suyos (Host → Terminal)",
+    "themeLabel": "Tema de la terminal",
+    "themeAutoTitle": "Sigue a la app: oscuro o claro, con tu color de acento",
+    "themeAuto": "· auto",
+    "behavior": "Comportamiento",
+    "cursor": "Cursor",
+    "cursorStyle": "Estilo del cursor",
+    "cursorStyles": {
+      "block": "Bloque",
+      "bar": "Barra",
+      "underline": "Subrayado"
+    },
+    "cursorBlink": "Cursor parpadeante",
+    "scrollback": "Historial de desplazamiento",
+    "scrollbackHint": "Líneas que se conservan por terminal",
+    "scrollbackLabel": "Líneas del historial de desplazamiento",
+    "copyOnSelect": "Copiar al seleccionar",
+    "copyOnSelectHint": "El texto seleccionado va al portapapeles al instante",
+    "bell": "Campana",
+    "bellVisual": "Destellar la pestaña",
+    "bellSound": "Reproducir un sonido",
+    "bellOff": "Desactivada",
+    "renderer": "Renderizador",
+    "rendererHint": "Usa DOM si el texto se ve corrupto; WebGL es inestable con algunos controladores de Linux",
+    "rendererAuto": "Automático",
+    "rendererWebgl": "WebGL (más rápido)",
+    "rendererDom": "DOM (más compatible)",
+    "rules": {
+      "title": "Reglas de resaltado",
+      "hint": "· expresiones regulares coloreadas en la salida",
+      "add": "Agregar regla",
+      "pattern": "Patrón",
+      "color": "Color",
+      "colorLabel": "Color de resaltado",
+      "enabled": "Regla activada",
+      "remove": "Quitar regla",
+      "empty": "No hay reglas. Agrega una para colorear palabras como ERROR o WARN en todas las terminales.",
+      "emptyPattern": "El patrón está vacío.",
+      "invalidPattern": "No es una expresión regular válida."
+    }
+  },
+  "themes": {
+    "highContrast": "Alto contraste"
+  }
+}

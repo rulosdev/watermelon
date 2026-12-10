@@ -3,7 +3,8 @@
 // production hosts and turns newlines into Enter presses.
 
 import { api } from './api';
-import { store, type Tab } from './state.svelte';
+import { t } from './i18n.svelte';
+import { store, tabTitle, type Tab } from './state.svelte';
 import { placeholders, renderCommand } from '../sections/parts/HostsUtil';
 import { UNSAFE } from '../sections/parts/SftpFiles';
 
@@ -30,7 +31,7 @@ export function normalizeCommand(text: string): string {
  *  value in `vars` are asked one by one. Returns false when cancelled or it failed. */
 export async function runInTerminal(tab: Tab, command: string, opts: { vars?: Record<string, string>; title?: string } = {}): Promise<boolean> {
   if (!isLiveTerminal(tab)) {
-    store.toast('info', 'That terminal is closed', 'Open a terminal tab, then run the command again.');
+    store.toast('info', t('app.run.closed'), t('app.run.closedBody'));
     return false;
   }
   let text = command;
@@ -41,11 +42,11 @@ export async function runInTerminal(tab: Tab, command: string, opts: { vars?: Re
     for (let i = 0; i < missing.length; i++) {
       const n = missing[i];
       const v = await store.ask({
-        title: `Value for {{${n}}}`,
-        message: `${opts.title ? `${opts.title}\n` : ''}${missing.length > 1 ? `${i + 1} of ${missing.length}. ` : ''}Typed into ${tab.title}.`,
+        title: t('app.run.valueFor', { name: `{{${n}}}` }),
+        message: `${opts.title ? `${opts.title}\n` : ''}${missing.length > 1 ? `${t('app.run.step', { n: i + 1, total: missing.length })} ` : ''}${t('app.run.typedInto', { tab: tabTitle(tab) })}`,
         input: '',
         placeholder: n,
-        confirm: i === missing.length - 1 ? 'Run' : 'Next',
+        confirm: i === missing.length - 1 ? t('common.actions.run') : t('common.actions.next'),
       });
       if (v === null) return false;
       vars[n] = v;
@@ -53,7 +54,7 @@ export async function runInTerminal(tab: Tab, command: string, opts: { vars?: Re
     try {
       text = renderCommand(command, vars);
     } catch (e) {
-      store.error('Command not run', e);
+      store.error(t('app.run.notRun'), e);
       return false;
     }
   }
@@ -62,9 +63,10 @@ export async function runInTerminal(tab: Tab, command: string, opts: { vars?: Re
   const host = store.hostById(tab.hostId);
   if (host && store.envOf(host) === 'production') {
     const ok = await store.ask({
-      title: 'Run on production?',
-      message: `This types the command into ${tab.title}, on ${host.label} (production):\n\n${text}`,
-      confirm: 'Send it',
+      title: t('app.run.prodTitle'),
+      // the command is shown exactly as it will be typed: never through t(), which reads tags
+      message: `${t('app.run.prodMessage', { tab: tabTitle(tab), host: host.label })}\n\n${text}`,
+      confirm: t('app.run.sendIt'),
       danger: true,
     });
     if (ok === null) return false;
@@ -72,7 +74,7 @@ export async function runInTerminal(tab: Tab, command: string, opts: { vars?: Re
   // the tab may have closed while a dialog was open
   const live = store.tabs.find((t) => t.id === tab.id);
   if (!isLiveTerminal(live)) {
-    store.toast('info', 'That terminal is closed', 'Nothing was sent.');
+    store.toast('info', t('app.run.closed'), t('app.run.nothingSent'));
     return false;
   }
   try {
@@ -80,7 +82,7 @@ export async function runInTerminal(tab: Tab, command: string, opts: { vars?: Re
     store.activate(live.id);
     return true;
   } catch (e) {
-    store.error('Could not send to the terminal', e);
+    store.error(t('app.run.sendFailed'), e);
     return false;
   }
 }

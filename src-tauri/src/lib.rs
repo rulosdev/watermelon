@@ -68,6 +68,16 @@ fn prompt_motion(motion: &str) -> &'static str {
     }
 }
 
+/// "en" | "es" | "system", from Settings → General: the prompt window shows its own text
+/// in that language ("system": the OS language, as the main window does).
+fn prompt_lang(language: &str) -> &'static str {
+    match language {
+        "en" => "en",
+        "es" => "es",
+        _ => "system",
+    }
+}
+
 /// The prompt window's first size. The window then fits its height to what it shows.
 fn prompt_size(view: &PromptView) -> (f64, f64) {
     match view {
@@ -165,12 +175,13 @@ fn open_prompt_window(app: &AppHandle, core: &Core, prompt_id: &str, view: &Prom
     let st = core.settings();
     let (width, height) = prompt_size(view);
     let hash = format!(
-        "id={}&accent={}&fg={}&theme={}&motion={}",
+        "id={}&accent={}&fg={}&theme={}&motion={}&lang={}",
         prompt_id,
         st.accent.replace('#', "%23"),
         accent_fg(&st.accent).replace('#', "%23"),
         prompt_theme(&st.appearance),
-        prompt_motion(&st.motion)
+        prompt_motion(&st.motion),
+        prompt_lang(&st.language)
     );
     let app2 = app.clone();
     let id = prompt_id.to_string();
@@ -234,7 +245,12 @@ fn show_prompt_window(app: &AppHandle, prompt_id: &str) {
 fn prompt_window_failed(app: &AppHandle, prompt_id: &str, error: &str) {
     if let Some(state) = app.try_state::<commands::App>() {
         state.core.prompts.end(prompt_id, Ending::WindowFailed(error.to_string()));
-        state.core.emit(Event::Notify { title: "Could not open the Watermelon prompt window".into(), body: error.to_string(), kind: "error".into() });
+        state.core.emit(Event::Notify {
+            title: "Could not open the Watermelon prompt window".into(),
+            body: error.to_string(),
+            kind: "error".into(),
+            tr: wm_core::texts::Texts::new().with("title", "core.promptWindow.failed.title", &[]),
+        });
     }
 }
 
@@ -479,16 +495,16 @@ fn spawn_background(core: Arc<Core>, app: AppHandle) {
             }
             let c = core.clone();
             let problem = match tokio::task::spawn_blocking(move || wm_core::ops::sync_now(&c)).await {
-                Ok(Ok(report)) => report.warning.map(|w| ("Sync skipped some devices", w, "warning")),
+                Ok(Ok(report)) => report.warning.map(|w| ("Sync skipped some devices", "core.sync.skipped.title", w, "warning")),
                 Ok(Err(e)) if e.to_string() == wm_core::ops::SYNC_BUSY => continue,
-                Ok(Err(e)) => Some(("Sync failed", e.to_string(), "error")),
+                Ok(Err(e)) => Some(("Sync failed", "core.sync.failed.title", e.to_string(), "error")),
                 Err(_) => continue,
             };
-            let text = problem.as_ref().map(|p| p.1.clone());
-            if let Some((title, body, kind)) = problem
+            let text = problem.as_ref().map(|p| p.2.clone());
+            if let Some((title, key, body, kind)) = problem
                 && last_problem.as_deref() != Some(body.as_str())
             {
-                core.emit(Event::Notify { title: title.into(), body, kind: kind.into() });
+                core.emit(Event::Notify { title: title.into(), body, kind: kind.into(), tr: wm_core::texts::Texts::new().with("title", key, &[]) });
             }
             last_problem = text;
         }

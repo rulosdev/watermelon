@@ -2,10 +2,11 @@
 // menu, copy helpers, bulk saves, delete with a full undo, and drag & drop payloads.
 
 import { api, copyText } from '../../lib/api';
+import { t } from '../../lib/i18n.svelte';
 import { pretty } from '../../lib/keys';
 import { store, type MenuItem } from '../../lib/state.svelte';
 import type * as T from '../../lib/types';
-import { deepCopy, folderPath, plural, sshCommand, userAtHost, effectivePort } from './HostsUtil';
+import { deepCopy, folderPath, sshCommand, userAtHost, effectivePort } from './HostsUtil';
 
 /** Drag payloads between the Hosts table and the sidebar tree. */
 export const DRAG_HOSTS = 'application/x-wm-hosts';
@@ -24,7 +25,7 @@ export function startHostDrag(e: DragEvent, ids: string[]): void {
   e.dataTransfer.effectAllowed = 'move';
   e.dataTransfer.setData(DRAG_HOSTS, JSON.stringify(ids));
   const first = store.hostById(ids[0]);
-  e.dataTransfer.setData('text/plain', ids.length === 1 && first ? userAtHost(store.library, first) : `${ids.length} hosts`);
+  e.dataTransfer.setData('text/plain', ids.length === 1 && first ? userAtHost(store.library, first) : t('common.count.hosts', { count: ids.length }));
 }
 
 export function droppedHosts(e: DragEvent): string[] {
@@ -44,9 +45,9 @@ export async function copySshCommand(h: T.Host): Promise<void> {
     // throws when a user or address isn't safe on a command line
     const cmd = sshCommand(store.library, h);
     await copyText(cmd);
-    store.toast('success', 'SSH command copied', cmd);
+    store.toast('success', t('hosts.copy.sshCopied'), cmd);
   } catch (e) {
-    store.error('Could not copy', e);
+    store.error(t('hosts.copy.failed'), e);
   }
 }
 
@@ -55,9 +56,9 @@ export async function copyAddress(h: T.Host): Promise<void> {
   const port = effectivePort(store.library, h);
   try {
     await copyText(text);
-    store.toast('success', 'Address copied', `${text}${port !== 22 ? ` · port ${port}` : ''}`);
+    store.toast('success', t('hosts.copy.addressCopied'), port !== 22 ? t('hosts.copy.addressWithPort', { address: text, port: String(port) }) : text);
   } catch (e) {
-    store.error('Could not copy', e);
+    store.error(t('hosts.copy.failed'), e);
   }
 }
 
@@ -65,7 +66,7 @@ export async function copyAddress(h: T.Host): Promise<void> {
 
 /** Applies `change` to copies of the hosts and saves them in one vault write.
  *  Returns how many were saved (0 when it failed). */
-export async function saveHosts(hosts: T.Host[], change: (h: T.Host) => void, failTitle = 'Hosts not saved'): Promise<number> {
+export async function saveHosts(hosts: T.Host[], change: (h: T.Host) => void, failTitle?: string): Promise<number> {
   if (!hosts.length) return 0;
   const copies = hosts.map((h) => {
     const c = deepCopy(h);
@@ -76,7 +77,7 @@ export async function saveHosts(hosts: T.Host[], change: (h: T.Host) => void, fa
     const saved = await api.hostsSaveMany(copies);
     return saved.length;
   } catch (e) {
-    store.error(failTitle, e);
+    store.error(failTitle ?? t('hosts.bulk.notSaved'), e);
     return 0;
   }
 }
@@ -86,7 +87,7 @@ async function restoreHosts(snaps: T.Host[]): Promise<void> {
   try {
     await api.hostsSaveMany(snaps);
   } catch (e) {
-    store.error('Not undone', e);
+    store.error(t('hosts.bulk.notUndone'), e);
   }
 }
 
@@ -94,23 +95,31 @@ async function restoreHosts(snaps: T.Host[]): Promise<void> {
 export async function changeHosts(hosts: T.Host[], change: (h: T.Host) => void, done: (n: number) => string, failTitle?: string): Promise<number> {
   const snaps = hosts.map((h) => deepCopy(h));
   const n = await saveHosts(hosts, change, failTitle);
-  if (n) store.toast('success', done(n), undefined, { label: 'Undo', run: () => restoreHosts(snaps) });
+  if (n) store.toast('success', done(n), undefined, { label: t('common.actions.undo'), run: () => restoreHosts(snaps) });
   return n;
 }
 
 export function setFavorite(hosts: T.Host[], fav: boolean): Promise<number> {
-  return changeHosts(hosts, (h) => (h.favorite = fav), (n) => (n === 1 ? `${hosts[0].label} ${fav ? 'added to' : 'removed from'} favorites` : `${n} hosts ${fav ? 'added to' : 'removed from'} favorites`));
+  return changeHosts(hosts, (h) => (h.favorite = fav), (n) => t(fav ? 'hosts.bulk.favAdded' : 'hosts.bulk.favRemoved', { count: n, name: hosts[0].label }));
 }
 
 export function setArchived(hosts: T.Host[], archived: boolean): Promise<number> {
-  return changeHosts(hosts, (h) => (h.archived = archived), (n) => (n === 1 ? `${hosts[0].label} ${archived ? 'archived' : 'restored from the archive'}` : `${n} hosts ${archived ? 'archived' : 'restored from the archive'}`));
+  return changeHosts(hosts, (h) => (h.archived = archived), (n) => t(archived ? 'hosts.bulk.archived' : 'hosts.bulk.unarchived', { count: n, name: hosts[0].label }));
 }
 
 export function moveHosts(hosts: T.Host[], folderId: string | null, folderName?: string): Promise<number> {
   const moving = hosts.filter((h) => (h.folderId ?? null) !== folderId);
   if (!moving.length) return Promise.resolve(0);
-  const name = folderId ? (folderName ?? folderPath(store.library, folderId)) || 'the new folder' : 'no folder';
-  return changeHosts(moving, (h) => (h.folderId = folderId), (n) => `Moved ${n === 1 ? moving[0].label : plural(n, 'host')} to ${name}`, 'Hosts not moved');
+  const name = folderId ? (folderName ?? folderPath(store.library, folderId)) || null : null;
+  return changeHosts(
+    moving,
+    (h) => (h.folderId = folderId),
+    (n) =>
+      folderId
+        ? t('hosts.bulk.moved', { count: n, name: moving[0].label, folder: name ?? t('hosts.bulk.theNewFolder') })
+        : t('hosts.bulk.movedNoFolder', { count: n, name: moving[0].label }),
+    t('hosts.bulk.notMoved'),
+  );
 }
 
 // ------------------------------------------------------------ delete
@@ -122,20 +131,20 @@ export async function deleteHosts(ids: string[]): Promise<boolean> {
   if (!hosts.length) return false;
   try {
     const token = await api.hostsDeleteMany(hosts.map((h) => h.id));
-    store.toast('success', hosts.length === 1 ? `Deleted ${hosts[0].label}` : `Deleted ${hosts.length} hosts`, 'Tunnels, saved passwords and history went with them.', {
-      label: 'Undo',
+    store.toast('success', t('hosts.delete.done', { count: hosts.length, name: hosts[0].label }), t('hosts.delete.doneBody'), {
+      label: t('common.actions.undo'),
       run: async () => {
         try {
           const n = await api.hostsRestore(token);
-          store.toast('success', n === 1 ? 'Host restored' : `${n} hosts restored`);
+          store.toast('success', t('hosts.delete.restored', { count: n }));
         } catch (e) {
-          store.error('Not restored', e);
+          store.error(t('hosts.delete.notRestored'), e);
         }
       },
     });
     return true;
   } catch (e) {
-    store.error(hosts.length === 1 ? `${hosts[0].label} not deleted` : 'Hosts not deleted', e);
+    store.error(t('hosts.delete.notDeleted', { count: hosts.length, name: hosts[0].label }), e);
     return false;
   }
 }
@@ -146,13 +155,17 @@ export async function confirmDeleteHosts(ids: string[]): Promise<boolean> {
   if (!hosts.length) return false;
   const prod = hosts.filter((h) => store.envOf(h) === 'production');
   const one = hosts.length === 1;
-  const names = hosts.slice(0, 6).map((h) => h.label).join(', ') + (hosts.length > 6 ? ` and ${hosts.length - 6} more` : '');
+  const list = hosts.slice(0, 6).map((h) => h.label).join(', ');
+  const names = hosts.length > 6 ? t('hosts.delete.namesMore', { names: list, count: hosts.length - 6 }) : t('hosts.delete.names', { names: list });
+  const paras = [t('hosts.delete.askBody')];
+  if (!one) paras.unshift(names);
+  if (prod.length) paras.push(one ? t('hosts.delete.prodOne') : t('hosts.delete.prodMany', { count: prod.length }));
   const ok = await store.ask({
-    title: one ? `Delete ${hosts[0].label}?` : `Delete ${hosts.length} hosts?`,
-    message: `${one ? '' : `${names}.\n\n`}Their saved tunnels, saved password and command history are removed too. You can undo right after.${prod.length ? `\n\n${one ? 'This is a production host.' : `${prod.length} of them are production hosts.`}` : ''}`,
-    confirm: one ? 'Delete host' : `Delete ${hosts.length} hosts`,
+    title: t('hosts.delete.title', { count: hosts.length, name: hosts[0].label }),
+    message: paras.join('\n\n'),
+    confirm: t('hosts.delete.confirm', { count: hosts.length }),
     danger: true,
-    typeToConfirm: prod.length ? (one ? hosts[0].label : `delete ${hosts.length} hosts`) : undefined,
+    typeToConfirm: prod.length ? (one ? hosts[0].label : t('hosts.delete.typeMany', { count: hosts.length })) : undefined,
   });
   if (ok === null) return false;
   return deleteHosts(hosts.map((h) => h.id));
@@ -164,9 +177,9 @@ export async function duplicateHost(h: T.Host): Promise<void> {
   try {
     const copy = await api.hostDuplicate(h.id);
     if (!store.hostEditor) store.hostEditor = { host: copy, isNew: false };
-    else store.toast('success', `Duplicated as ${copy.label}`);
+    else store.toast('success', t('hosts.menu.duplicated', { name: copy.label }));
   } catch (e) {
-    store.error('Could not duplicate the host', e);
+    store.error(t('hosts.menu.duplicateFailed'), e);
   }
 }
 
@@ -178,7 +191,7 @@ export async function disconnect(h: T.Host): Promise<void> {
   try {
     await api.connectionClose(h.id);
   } catch (e) {
-    store.error(`Could not disconnect ${h.label}`, e);
+    store.error(t('hosts.menu.disconnectFailed', { name: h.label }), e);
   }
 }
 
@@ -189,26 +202,26 @@ export function hostMenu(h: T.Host, opts: { onDelete?: (ids: string[]) => void; 
   const items: MenuItem[] = [];
   if (opts.header !== false) items.push({ header: h.label });
   items.push(
-    { label: 'Connect', icon: 'term', kbd: 'Enter', run: () => store.connect(h.id) },
-    { label: 'New session', icon: 'plus', kbd: pretty('Ctrl+Click'), run: () => store.connect(h.id, { fresh: true }) },
-    { label: 'Connect with files beside', icon: 'split', kbd: pretty('Shift+Enter'), run: () => store.connect(h.id, { companion: true }) },
-    { label: 'Open SFTP', icon: 'folder', run: () => store.openSftp(h.id) },
-    { label: 'Server stats', icon: 'chart', run: () => store.openSection('stats', { statsHost: h.id }) },
-    { label: 'New tunnel through this host…', icon: 'tunnel', run: () => newTunnelThrough(h) },
+    { label: t('common.actions.connect'), icon: 'term', kbd: 'Enter', run: () => store.connect(h.id) },
+    { label: t('hosts.menu.newSession'), icon: 'plus', kbd: pretty('Ctrl+Click'), run: () => store.connect(h.id, { fresh: true }) },
+    { label: t('hosts.menu.connectWithFiles'), icon: 'split', kbd: pretty('Shift+Enter'), run: () => store.connect(h.id, { companion: true }) },
+    { label: t('hosts.menu.openSftp'), icon: 'folder', run: () => store.openSftp(h.id) },
+    { label: t('hosts.menu.serverStats'), icon: 'chart', run: () => store.openSection('stats', { statsHost: h.id }) },
+    { label: t('hosts.menu.newTunnel'), icon: 'tunnel', run: () => newTunnelThrough(h) },
     { separator: true },
-    { label: 'Edit…', icon: 'edit', disabled: !!store.hostEditor, run: () => store.editHost(h.id) },
-    { label: 'Duplicate', icon: 'copy', run: () => duplicateHost(h) },
-    { label: 'Copy SSH command', icon: 'term', run: () => copySshCommand(h) },
-    { label: 'Copy address', icon: 'link', run: () => copyAddress(h) },
-    { label: h.favorite ? 'Remove from favorites' : 'Add to favorites', icon: 'star', run: () => setFavorite([h], !h.favorite) },
+    { label: t('hosts.menu.edit'), icon: 'edit', disabled: !!store.hostEditor, run: () => store.editHost(h.id) },
+    { label: t('common.actions.duplicate'), icon: 'copy', run: () => duplicateHost(h) },
+    { label: t('hosts.menu.copySsh'), icon: 'term', run: () => copySshCommand(h) },
+    { label: t('hosts.menu.copyAddress'), icon: 'link', run: () => copyAddress(h) },
+    { label: h.favorite ? t('hosts.menu.removeFavorite') : t('hosts.menu.addFavorite'), icon: 'star', run: () => setFavorite([h], !h.favorite) },
     h.archived
-      ? { label: 'Restore from archive', icon: 'archive', run: () => setArchived([h], false) }
-      : { label: 'Archive', icon: 'archive', run: () => setArchived([h], true) },
+      ? { label: t('hosts.menu.unarchive'), icon: 'archive', run: () => setArchived([h], false) }
+      : { label: t('hosts.menu.archive'), icon: 'archive', run: () => setArchived([h], true) },
   );
-  if (connected) items.push({ separator: true }, { label: 'Disconnect', icon: 'logout', run: () => disconnect(h) });
+  if (connected) items.push({ separator: true }, { label: t('common.actions.disconnect'), icon: 'logout', run: () => disconnect(h) });
   items.push(
     { separator: true },
-    { label: 'Delete…', icon: 'trash', danger: true, kbd: 'Del', run: () => (opts.onDelete ? opts.onDelete([h.id]) : confirmDeleteHosts([h.id])) },
+    { label: t('hosts.menu.delete'), icon: 'trash', danger: true, kbd: 'Del', run: () => (opts.onDelete ? opts.onDelete([h.id]) : confirmDeleteHosts([h.id])) },
   );
   return items;
 }

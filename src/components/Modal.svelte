@@ -4,6 +4,7 @@
   import { isTopModal, popModal, pushModal } from '../lib/modalStack';
   import { fadeOut, popOut } from '../lib/motion';
   import { trapFocus } from '../lib/focus';
+  import { t } from '../lib/i18n.svelte';
 
   let {
     title,
@@ -64,7 +65,7 @@
       <span class="grow ellipsis">{title}</span>
       {#if header}{@render header()}{/if}
       {#if onclose}
-        <button class="iconbtn" onclick={onclose} aria-label="Close"><Icon name="x" /></button>
+        <button class="iconbtn" onclick={onclose} aria-label={t('common.actions.close')}><Icon name="x" /></button>
       {/if}
     </div>
     <div class="db">

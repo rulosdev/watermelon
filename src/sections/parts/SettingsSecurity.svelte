@@ -2,6 +2,7 @@
   // Vault, connection, terminal and privacy settings. Risky options are off by default.
   import Icon from '../../components/Icon.svelte';
   import { api, errorKind } from '../../lib/api';
+  import { fmtDay, t } from '../../lib/i18n.svelte';
   import { store } from '../../lib/state.svelte';
   import { SecureFlow } from '../../lib/secureFlow.svelte';
   import type * as T from '../../lib/types';
@@ -12,23 +13,20 @@
     store.patchSettings((s) => (s.security[k] = v));
   }
 
-  const LOCK = [
-    [1, '1 minute'],
-    [5, '5 minutes'],
-    [10, '10 minutes'],
-    [15, '15 minutes'],
-    [30, '30 minutes'],
-    [60, '1 hour'],
-    [240, '4 hours'],
-    [0, 'Never'],
-  ] as const;
-  const CLEAR = [
-    [10, '10 seconds'],
-    [30, '30 seconds'],
-    [60, '1 minute'],
-    [120, '2 minutes'],
-    [0, 'Never'],
-  ] as const;
+  const LOCK = [1, 5, 10, 15, 30, 60, 240, 0] as const;
+  const CLEAR = [10, 30, 60, 120, 0] as const;
+
+  /** "5 minutes", "1 hour", "Never" for the lock delay (in minutes). */
+  function lockLabel(m: number): string {
+    if (!m) return t('common.state.never');
+    return m % 60 === 0 ? t('settings.security.hours', { count: m / 60 }) : t('settings.security.minutes', { count: m });
+  }
+
+  /** "30 seconds", "2 minutes", "Never" for the clipboard delay (in seconds). */
+  function clearLabel(s: number): string {
+    if (!s) return t('common.state.never');
+    return s % 60 === 0 ? t('settings.security.minutes', { count: s / 60 }) : t('settings.security.seconds', { count: s });
+  }
 
   // ------------------------------------------------------------ master password & recovery key
   // Typed and shown in the secure prompt window (it asks for the current password first):
@@ -52,155 +50,155 @@
   }
 
   const changePw = () =>
-    inWindow('password', 'Could not change the master password', async () => {
+    inWindow('password', t('settings.security.passwordFailed'), async () => {
       await api.vaultChangePassword();
-      store.toast('success', 'Master password changed', 'Use the new password next time you unlock.');
+      store.toast('success', t('settings.security.passwordChanged'), t('settings.security.passwordChangedDetail'));
     });
 
   // A new key takes effect only once the user confirms saving it: closing its window
   // before that changes nothing.
   const makeRecoveryKey = () =>
-    inWindow('recovery', 'Could not make a recovery key', async () => {
+    inWindow('recovery', t('settings.security.recoveryFailed'), async () => {
       const replacing = !!rkAt;
       const saved = await api.vaultRecoveryCreate();
       await store.refreshApp();
-      if (saved) store.toast('success', replacing ? 'New recovery key saved' : 'Recovery key saved', replacing ? 'The old one no longer works.' : undefined);
-      else store.toast('info', 'No new recovery key', replacing ? 'Its window closed before you confirmed saving it, so nothing changed: your current key still works.' : 'Its window closed before you confirmed saving it, so it was not kept.');
+      if (saved) store.toast('success', replacing ? t('settings.security.recoveryReplaced') : t('settings.security.recoverySaved'), replacing ? t('settings.security.recoveryReplacedDetail') : undefined);
+      else store.toast('info', t('settings.security.recoveryNotKept'), replacing ? t('settings.security.recoveryNotKeptReplacing') : t('settings.security.recoveryNotKeptNew'));
     });
 
   const removeRecoveryKey = () =>
-    inWindow('recovery', 'Could not remove the recovery key', async () => {
+    inWindow('recovery', t('settings.security.recoveryRemoveFailed'), async () => {
       await api.vaultRecoveryRemove();
       await store.refreshApp();
-      store.toast('success', 'Recovery key removed', 'Only your master password opens this vault now.');
+      store.toast('success', t('settings.security.recoveryRemoved'), t('settings.security.recoveryRemovedDetail'));
     });
 </script>
 
 <div class="cols">
   <div class="col">
     <div class="card">
-      <div class="hd">Vault</div>
+      <div class="hd">{t('settings.security.vault')}</div>
       <div class="opt">
-        <div class="t"><b>Lock after idle</b><small>Open sessions stay open; keys are wiped from memory</small></div>
-        <select class="input" value={sec.autoLockMinutes} onchange={(e) => setSec('autoLockMinutes', Number(e.currentTarget.value))} aria-label="Lock after idle">
-          {#each LOCK as [v, l] (v)}<option value={v}>{l}</option>{/each}
-          {#if !LOCK.some(([v]) => v === sec.autoLockMinutes)}<option value={sec.autoLockMinutes}>{sec.autoLockMinutes} minutes</option>{/if}
+        <div class="t"><b>{t('settings.security.lockIdle')}</b><small>{t('settings.security.lockIdleHint')}</small></div>
+        <select class="input" value={sec.autoLockMinutes} onchange={(e) => setSec('autoLockMinutes', Number(e.currentTarget.value))} aria-label={t('settings.security.lockIdle')}>
+          {#each LOCK as v (v)}<option value={v}>{lockLabel(v)}</option>{/each}
+          {#if !LOCK.some((v) => v === sec.autoLockMinutes)}<option value={sec.autoLockMinutes}>{t('settings.security.minutes', { count: sec.autoLockMinutes })}</option>{/if}
         </select>
       </div>
       <div class="opt">
-        <div class="t"><b>Lock when the computer sleeps</b><small>Before it suspends or hibernates</small></div>
-        <button class="toggle" class:on={sec.lockOnSleep} role="switch" aria-checked={sec.lockOnSleep} aria-label="Lock when the computer sleeps" onclick={() => setSec('lockOnSleep', !sec.lockOnSleep)}></button>
+        <div class="t"><b>{t('settings.security.lockSleep')}</b><small>{t('settings.security.lockSleepHint')}</small></div>
+        <button class="toggle" class:on={sec.lockOnSleep} role="switch" aria-checked={sec.lockOnSleep} aria-label={t('settings.security.lockSleep')} onclick={() => setSec('lockOnSleep', !sec.lockOnSleep)}></button>
       </div>
       <div class="opt">
-        <div class="t"><b>Lock when the screen locks</b><small>When you lock your desktop session</small></div>
-        <button class="toggle" class:on={sec.lockOnScreenLock} role="switch" aria-checked={sec.lockOnScreenLock} aria-label="Lock when the screen locks" onclick={() => setSec('lockOnScreenLock', !sec.lockOnScreenLock)}></button>
+        <div class="t"><b>{t('settings.security.lockScreen')}</b><small>{t('settings.security.lockScreenHint')}</small></div>
+        <button class="toggle" class:on={sec.lockOnScreenLock} role="switch" aria-checked={sec.lockOnScreenLock} aria-label={t('settings.security.lockScreen')} onclick={() => setSec('lockOnScreenLock', !sec.lockOnScreenLock)}></button>
       </div>
       <div class="opt">
-        <div class="t"><b>Master password</b><small>{pending === 'password' ? 'Answer in the Watermelon window' : "Argon2id + XChaCha20-Poly1305 · can't be recovered if lost"}</small></div>
+        <div class="t"><b>{t('settings.security.masterPassword')}</b><small>{pending === 'password' ? t('settings.security.answerInWindow') : t('settings.security.masterPasswordHint')}</small></div>
         {#if pending === 'password'}
-          <button class="btn sm" onclick={showWindow}><span class="pulse"></span>Show window</button>
+          <button class="btn sm" onclick={showWindow}><span class="pulse"></span>{t('settings.security.showWindow')}</button>
         {:else}
-          <button class="btn sm" onclick={changePw} disabled={!!pending}>Change…</button>
+          <button class="btn sm" onclick={changePw} disabled={!!pending}>{t('settings.security.change')}</button>
         {/if}
       </div>
       <div class="opt">
         <div class="t">
-          <b>Recovery key</b>
-          <small>{pending === 'recovery' ? 'Answer in the Watermelon window' : rkAt ? `Made on ${new Date(rkAt).toLocaleDateString()} · opens the vault if you forget the password` : 'None · a forgotten password means starting over'}</small>
+          <b>{t('settings.security.recoveryKey')}</b>
+          <small>{pending === 'recovery' ? t('settings.security.answerInWindow') : rkAt ? t('settings.security.recoveryKeyMade', { date: fmtDay(rkAt) }) : t('settings.security.recoveryKeyNone')}</small>
         </div>
         {#if pending === 'recovery'}
-          <button class="btn sm" onclick={showWindow}><span class="pulse"></span>Show window</button>
+          <button class="btn sm" onclick={showWindow}><span class="pulse"></span>{t('settings.security.showWindow')}</button>
         {:else if rkAt}
-          <button class="btn sm" onclick={makeRecoveryKey} disabled={!!pending}>Replace…</button>
-          <button class="btn sm ghost" onclick={removeRecoveryKey} disabled={!!pending} aria-label="Remove the recovery key" title="Remove the recovery key"><Icon name="trash" size={13} /></button>
+          <button class="btn sm" onclick={makeRecoveryKey} disabled={!!pending}>{t('settings.security.replace')}</button>
+          <button class="btn sm ghost" onclick={removeRecoveryKey} disabled={!!pending} aria-label={t('settings.security.recoveryRemove')} title={t('settings.security.recoveryRemove')}><Icon name="trash" size={13} /></button>
         {:else}
-          <button class="btn sm pri" onclick={makeRecoveryKey} disabled={!!pending}><Icon name="key" size={13} />Create…</button>
+          <button class="btn sm pri" onclick={makeRecoveryKey} disabled={!!pending}><Icon name="key" size={13} />{t('settings.security.create')}</button>
         {/if}
       </div>
       {#if rkAt && store.app?.recoveryLegacy && pending !== 'recovery'}
-        <div class="warnrow"><div class="banner"><Icon name="key" class="acc" /><span>Your recovery key was made by an older version. Make a new one to finish securing your vault.</span><button class="btn sm" onclick={makeRecoveryKey} disabled={!!pending}>Make a new key…</button></div></div>
+        <div class="warnrow"><div class="banner"><Icon name="key" class="acc" /><span>{t('settings.security.recoveryLegacy')}</span><button class="btn sm" onclick={makeRecoveryKey} disabled={!!pending}>{t('settings.security.recoveryMakeNew')}</button></div></div>
       {/if}
       <div class="opt">
-        <div class="t"><b>Clear copied passwords</b><small>Removes them from the clipboard after a while</small></div>
-        <select class="input" value={sec.clearClipboardSeconds} onchange={(e) => setSec('clearClipboardSeconds', Number(e.currentTarget.value))} aria-label="Clear copied passwords after">
-          {#each CLEAR as [v, l] (v)}<option value={v}>{l}</option>{/each}
-          {#if !CLEAR.some(([v]) => v === sec.clearClipboardSeconds)}<option value={sec.clearClipboardSeconds}>{sec.clearClipboardSeconds} seconds</option>{/if}
+        <div class="t"><b>{t('settings.security.clearClipboard')}</b><small>{t('settings.security.clearClipboardHint')}</small></div>
+        <select class="input" value={sec.clearClipboardSeconds} onchange={(e) => setSec('clearClipboardSeconds', Number(e.currentTarget.value))} aria-label={t('settings.security.clearClipboardLabel')}>
+          {#each CLEAR as v (v)}<option value={v}>{clearLabel(v)}</option>{/each}
+          {#if !CLEAR.some((v) => v === sec.clearClipboardSeconds)}<option value={sec.clearClipboardSeconds}>{t('settings.security.seconds', { count: sec.clearClipboardSeconds })}</option>{/if}
         </select>
       </div>
     </div>
 
     <div class="card">
-      <div class="hd">Connections</div>
+      <div class="hd">{t('settings.security.connections')}</div>
       <div class="opt">
-        <div class="t"><b>Host key policy</b><small>Block when a saved key changes</small></div>
-        <span class="chip">Strict · always</span>
+        <div class="t"><b>{t('settings.security.hostKeyPolicy')}</b><small>{t('settings.security.hostKeyPolicyHint')}</small></div>
+        <span class="chip">{t('settings.security.hostKeyStrict')}</span>
       </div>
       <div class="opt">
-        <div class="t"><b>Post-quantum key exchange first</b><small>mlkem768x25519 when the server supports it</small></div>
-        <button class="toggle" class:on={sec.pqKexFirst} role="switch" aria-checked={sec.pqKexFirst} aria-label="Post-quantum key exchange first" onclick={() => setSec('pqKexFirst', !sec.pqKexFirst)}></button>
+        <div class="t"><b>{t('settings.security.pqKex')}</b><small>{t('settings.security.pqKexHint')}</small></div>
+        <button class="toggle" class:on={sec.pqKexFirst} role="switch" aria-checked={sec.pqKexFirst} aria-label={t('settings.security.pqKex')} onclick={() => setSec('pqKexFirst', !sec.pqKexFirst)}></button>
       </div>
       <div class="opt">
-        <div class="t"><b>Legacy algorithms</b><small>ssh-rsa (SHA-1) and CBC ciphers for every host. Better: turn it on per host.</small></div>
-        <button class="toggle" class:on={sec.legacyAlgorithms} role="switch" aria-checked={sec.legacyAlgorithms} aria-label="Legacy algorithms" onclick={() => setSec('legacyAlgorithms', !sec.legacyAlgorithms)}></button>
+        <div class="t"><b>{t('settings.security.legacy')}</b><small>{t('settings.security.legacyHint')}</small></div>
+        <button class="toggle" class:on={sec.legacyAlgorithms} role="switch" aria-checked={sec.legacyAlgorithms} aria-label={t('settings.security.legacy')} onclick={() => setSec('legacyAlgorithms', !sec.legacyAlgorithms)}></button>
       </div>
       {#if sec.legacyAlgorithms}
-        <div class="warnrow"><div class="banner warn"><Icon name="alert" /><span>Weak algorithms are allowed on every connection, which makes downgrade attacks possible.</span></div></div>
+        <div class="warnrow"><div class="banner warn"><Icon name="alert" /><span>{t('settings.security.legacyWarn')}</span></div></div>
       {/if}
       <div class="opt">
-        <div class="t"><b>Agent forwarding for new hosts</b><small>Off is safer; turn it on per host instead</small></div>
-        <button class="toggle" class:on={sec.agentForwardingDefault} role="switch" aria-checked={sec.agentForwardingDefault} aria-label="Agent forwarding for new hosts" onclick={() => setSec('agentForwardingDefault', !sec.agentForwardingDefault)}></button>
+        <div class="t"><b>{t('settings.security.agentForwarding')}</b><small>{t('settings.security.agentForwardingHint')}</small></div>
+        <button class="toggle" class:on={sec.agentForwardingDefault} role="switch" aria-checked={sec.agentForwardingDefault} aria-label={t('settings.security.agentForwarding')} onclick={() => setSec('agentForwardingDefault', !sec.agentForwardingDefault)}></button>
       </div>
     </div>
   </div>
 
   <div class="col">
     <div class="card">
-      <div class="hd">Terminal</div>
+      <div class="hd">{t('settings.security.terminal')}</div>
       <div class="opt">
-        <div class="t"><b>Warn before multi-line paste</b><small>Always on for production hosts, and when the shell would run each line at once</small></div>
-        <select class="input" value={sec.pasteWarning} onchange={(e) => setSec('pasteWarning', e.currentTarget.value as T.SecuritySettings['pasteWarning'])} aria-label="Warn before multi-line paste">
-          <option value="always">Always</option>
-          <option value="production">Production hosts only</option>
-          <option value="never">Never</option>
+        <div class="t"><b>{t('settings.security.pasteWarn')}</b><small>{t('settings.security.pasteWarnHint')}</small></div>
+        <select class="input" value={sec.pasteWarning} onchange={(e) => setSec('pasteWarning', e.currentTarget.value as T.SecuritySettings['pasteWarning'])} aria-label={t('settings.security.pasteWarn')}>
+          <option value="always">{t('settings.security.pasteAlways')}</option>
+          <option value="production">{t('settings.security.pasteProduction')}</option>
+          <option value="never">{t('common.state.never')}</option>
         </select>
       </div>
       <div class="opt">
-        <div class="t"><b>Programs may write to the clipboard</b><small>OSC 52</small></div>
-        <select class="input" value={sec.osc52Write} onchange={(e) => setSec('osc52Write', e.currentTarget.value as T.SecuritySettings['osc52Write'])} aria-label="Programs may write to the clipboard">
-          <option value="ask">Ask each host</option>
-          <option value="allow">Allow</option>
-          <option value="deny">Never</option>
+        <div class="t"><b>{t('settings.security.clipboardWrite')}</b><small>OSC 52</small></div>
+        <select class="input" value={sec.osc52Write} onchange={(e) => setSec('osc52Write', e.currentTarget.value as T.SecuritySettings['osc52Write'])} aria-label={t('settings.security.clipboardWrite')}>
+          <option value="ask">{t('settings.security.clipboardWriteAsk')}</option>
+          <option value="allow">{t('settings.security.clipboardWriteAllow')}</option>
+          <option value="deny">{t('common.state.never')}</option>
         </select>
       </div>
       <div class="opt">
-        <div class="t"><b>Programs may read the clipboard</b><small>Always blocked to protect your data</small></div>
-        <button class="toggle" disabled role="switch" aria-checked="false" aria-label="Programs may read the clipboard (always off)"></button>
+        <div class="t"><b>{t('settings.security.clipboardRead')}</b><small>{t('settings.security.clipboardReadHint')}</small></div>
+        <button class="toggle" disabled role="switch" aria-checked="false" aria-label={t('settings.security.clipboardReadLabel')}></button>
       </div>
       <div class="opt">
-        <div class="t"><b>Open links from programs</b><small>Shows the real address first; only http and https</small></div>
-        <select class="input" value={sec.linkOpen} onchange={(e) => setSec('linkOpen', e.currentTarget.value as T.SecuritySettings['linkOpen'])} aria-label="Open links from programs">
-          <option value="ask">Ask</option>
-          <option value="allow">Open directly</option>
+        <div class="t"><b>{t('settings.security.links')}</b><small>{t('settings.security.linksHint')}</small></div>
+        <select class="input" value={sec.linkOpen} onchange={(e) => setSec('linkOpen', e.currentTarget.value as T.SecuritySettings['linkOpen'])} aria-label={t('settings.security.links')}>
+          <option value="ask">{t('settings.security.linksAsk')}</option>
+          <option value="allow">{t('settings.security.linksAllow')}</option>
         </select>
       </div>
     </div>
 
     <div class="card">
-      <div class="hd">Privacy</div>
+      <div class="hd">{t('settings.security.privacy')}</div>
       <div class="opt">
-        <div class="t"><b>Telemetry</b><small>Nothing is collected, ever</small></div>
-        <span class="chip ok">Off</span>
+        <div class="t"><b>{t('settings.security.telemetry')}</b><small>{t('settings.security.telemetryHint')}</small></div>
+        <span class="chip ok">{t('common.state.off')}</span>
       </div>
       <div class="opt">
-        <div class="t"><b>Crash reports</b><small>Kept on this computer. You see the redacted report before anything is sent.</small></div>
-        <select class="input" value={sec.crashReports} onchange={(e) => setSec('crashReports', e.currentTarget.value as T.SecuritySettings['crashReports'])} aria-label="Crash reports">
-          <option value="ask">Ask every time</option>
-          <option value="never">Never send</option>
+        <div class="t"><b>{t('settings.security.crashReports')}</b><small>{t('settings.security.crashReportsHint')}</small></div>
+        <select class="input" value={sec.crashReports} onchange={(e) => setSec('crashReports', e.currentTarget.value as T.SecuritySettings['crashReports'])} aria-label={t('settings.security.crashReports')}>
+          <option value="ask">{t('settings.security.crashAsk')}</option>
+          <option value="never">{t('settings.security.crashNever')}</option>
         </select>
       </div>
       <div class="opt">
-        <div class="t"><b>Check for updates</b><small>Sends only the app version and platform</small></div>
-        <button class="toggle" class:on={sec.checkUpdates} role="switch" aria-checked={sec.checkUpdates} aria-label="Check for updates" onclick={() => setSec('checkUpdates', !sec.checkUpdates)}></button>
+        <div class="t"><b>{t('settings.security.updates')}</b><small>{t('settings.security.updatesHint')}</small></div>
+        <button class="toggle" class:on={sec.checkUpdates} role="switch" aria-checked={sec.checkUpdates} aria-label={t('settings.security.updates')} onclick={() => setSec('checkUpdates', !sec.checkUpdates)}></button>
       </div>
     </div>
   </div>

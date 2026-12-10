@@ -1,0 +1,80 @@
+{
+  "profile": "Profile",
+  "capsLock": "Caps Lock is on",
+  "gone": "This prompt is no longer open.",
+  "strength": {
+    "idle": "At least 8 characters. A few random words are easy to remember and hard to guess.",
+    "tooShort": "Too short",
+    "tooShortHint": "Use at least 8 characters.",
+    "weak": "Weak",
+    "weakHint": "Easy to guess. Add more words or characters.",
+    "fair": "Fair",
+    "fairHint": "A few more characters make a big difference.",
+    "good": "Good",
+    "strong": "Strong"
+  },
+  "vault": {
+    "masterPassword": "Master password",
+    "repeat": "Repeat it",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "repeatNew": "Repeat the new password",
+    "recoveryKey": "Recovery key",
+    "newMasterPassword": "New master password",
+    "unlock": "Unlock",
+    "unlocking": "Unlocking…",
+    "confirm": "Confirm",
+    "checking": "Checking…",
+    "create": "Create vault",
+    "creating": "Creating…",
+    "change": "Change password",
+    "changing": "Changing…",
+    "recover": "Open vault",
+    "recovering": "Opening…",
+    "mismatch": "The passwords don't match.",
+    "forgot": "Forgot your password?"
+  },
+  "auth": {
+    "serverMessage": "Message from the server",
+    "askedByServer": "Asked by the server",
+    "remember": "Remember in the vault",
+    "setPassphrase": "Set passphrase"
+  },
+  "secret": {
+    "hint": "Paste it into your password manager, or write it on paper.",
+    "copiedHint": "Copied as a password: clipboard managers skip it, and it is cleared after a while.",
+    "copyFailed": "Could not copy: {error}",
+    "qrAlt": "QR code of the {title}"
+  },
+  "hostKey": {
+    "picture": "Key picture",
+    "server": "Server",
+    "keyType": "Key type",
+    "fingerprint": "Fingerprint",
+    "saved": "Saved",
+    "new": "New",
+    "received": "Received",
+    "first": {
+      "title": "First connection",
+      "message": "Watermelon has never connected to this server. Compare its fingerprint with the one from the server's admin before you trust it.",
+      "trust": "Trust and connect"
+    },
+    "newType": {
+      "title": "New key type for a known server",
+      "message": "{target} is known with other keys, and now offers a {algorithm} key that isn't saved. That's normal after a server upgrade, but it's also what someone intercepting the connection could try.",
+      "compared": "I compared the new fingerprint with one from the server's admin",
+      "trust": "Trust this key too"
+    },
+    "changed": {
+      "title": "Host key changed",
+      "sub": "{target} · connection blocked",
+      "message": "{target} sent a different key from the one saved {when}. The server may have been reinstalled, or someone may be intercepting the connection.",
+      "messageNoDate": "{target} sent a different key from the one saved. The server may have been reinstalled, or someone may be intercepting the connection.",
+      "askAdmin": "Ask the server's admin for the new fingerprint before replacing the saved key.",
+      "typeHost": "Type <b>{host}</b> to replace the saved key",
+      "reveal": "Replace saved key…",
+      "replace": "Replace and connect",
+      "keep": "Keep blocked"
+    }
+  }
+}

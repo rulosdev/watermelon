@@ -73,7 +73,14 @@ impl SignRequest {
 
     /// What the signature is for, in words, from the signed data. The user name and the
     /// namespace come from the server: they are cleaned and cut short.
+    #[cfg(test)]
     pub fn purpose(&self) -> String {
+        self.purpose_kind().2
+    }
+
+    /// The purpose as a kind ("login", "fileSignature", "signature"), the server's word in
+    /// it (the user name or the namespace, cleaned), and the English text.
+    pub fn purpose_kind(&self) -> (&'static str, String, String) {
         let mut r = &self.data[..];
         // A login: string session id, byte 50, string user, string service, string "publickey"…
         if let Some(_session) = read_string(&mut r)
@@ -81,16 +88,20 @@ impl SignRequest {
         {
             let mut rest = &r[1..];
             if let Some(user) = read_string(&mut rest) {
-                return format!("a login as “{}”", clean_label(&String::from_utf8_lossy(user)));
+                let user = clean_label(&String::from_utf8_lossy(user));
+                let text = format!("a login as “{user}”");
+                return ("login", user, text);
             }
         }
         // An SSH signature (ssh-keygen -Y sign, git commit signing): "SSHSIG", string namespace…
         if let Some(mut rest) = self.data.strip_prefix(b"SSHSIG")
             && let Some(ns) = read_string(&mut rest)
         {
-            return format!("a file signature (namespace “{}”)", clean_label(&String::from_utf8_lossy(ns)));
+            let ns = clean_label(&String::from_utf8_lossy(ns));
+            let text = format!("a file signature (namespace “{ns}”)");
+            return ("fileSignature", ns, text);
         }
-        "a signature".to_string()
+        ("signature", String::new(), "a signature".to_string())
     }
 }
 

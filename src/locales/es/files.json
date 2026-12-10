@@ -1,0 +1,334 @@
+{
+  "place": {
+    "theServer": "el servidor",
+    "server": "servidor",
+    "thisComputer": "este equipo"
+  },
+  "pane": {
+    "remote": "Archivos remotos",
+    "local": "Archivos locales",
+    "list": "Archivos"
+  },
+  "localTab": "Local",
+  "bar": {
+    "switch": "Cambiar",
+    "back": "Atrás (Alt+Left)",
+    "forward": "Adelante (Alt+Right)",
+    "up": "Subir un nivel (Backspace o Alt+Up)",
+    "path": "Ruta de la carpeta",
+    "pathHint": "Haz clic o presiona Ctrl+L para escribir una ruta",
+    "filter": "Filtrar",
+    "showHidden": "Mostrar archivos ocultos",
+    "hideHidden": "Ocultar archivos ocultos",
+    "uploadHere": "Subir archivos aquí",
+    "refresh": "Actualizar (F5)",
+    "more": "Más"
+  },
+  "bookmarks": {
+    "title": "Marcadores",
+    "none": "Aún no hay marcadores",
+    "add": "Agregar esta carpeta a marcadores",
+    "remove": "Quitar esta carpeta",
+    "removeFromBookmarks": "Quitar esta carpeta de marcadores",
+    "removeBookmark": "Quitar marcador",
+    "added": "Carpeta agregada a marcadores",
+    "removed": "Marcador quitado"
+  },
+  "filter": {
+    "placeholder": "Filtrar por nombre (admite * y ?)",
+    "label": "Filtrar archivos",
+    "matches": {
+      "one": "{count} coincidencia",
+      "other": "{count} coincidencias"
+    },
+    "clear": "Quitar filtro"
+  },
+  "columns": {
+    "name": "Nombre",
+    "size": "Tamaño",
+    "mtime": "Modificado",
+    "perm": "Permisos"
+  },
+  "sortBy": {
+    "name": "Ordenar por nombre",
+    "size": "Ordenar por tamaño",
+    "mtime": "Ordenar por fecha de modificación",
+    "perm": "Ordenar por permisos"
+  },
+  "state": {
+    "openFailedPath": "No se pudo abrir {path}",
+    "openFailed": "No se pudo abrir la carpeta",
+    "homeFolder": "Carpeta personal",
+    "opening": "Abriendo {name}…",
+    "noMatch": "Ningún archivo coincide con el filtro",
+    "onlyHidden": "Solo hay archivos ocultos ({count})",
+    "empty": "Esta carpeta está vacía",
+    "upload": "Subir…"
+  },
+  "suspicious": {
+    "row": "Este nombre contiene caracteres inusuales o invisibles (se muestran escapados). Podría intentar parecerse a otro archivo.",
+    "props": "Este nombre contiene caracteres inusuales o invisibles. Se muestran escapados para que el nombre no pueda hacerse pasar por otro archivo."
+  },
+  "status": {
+    "hidden": {
+      "one": "{count} oculto",
+      "other": "{count} ocultos"
+    },
+    "dropUpload": "Suelta para subir aquí",
+    "dropDownload": "Suelta para descargar aquí"
+  },
+  "menu": {
+    "openInEditor": "Abrir en el editor",
+    "openLocalApp": "Abrir con una app local",
+    "downloadTo": "Descargar en…",
+    "copyToOther": "Copiar a la otra carpeta",
+    "uploadTo": "Subir a {name}",
+    "copyTo": "Copiar a {name}",
+    "copyPath": "Copiar ruta",
+    "copyPaths": "Copiar rutas",
+    "rename": "Renombrar…",
+    "symlink": "Crear enlace simbólico…",
+    "permissions": "Permisos…",
+    "checksum": "Checksum (SHA-256)",
+    "compress": "Comprimir…",
+    "extract": "Extraer aquí",
+    "diskUsage": "Uso de disco",
+    "newFolder": "Nueva carpeta…",
+    "newFile": "Nuevo archivo…",
+    "delete": "Eliminar…",
+    "trash": "Mover a la papelera…",
+    "properties": "Propiedades",
+    "uploadHere": "Subir archivos aquí…",
+    "copyFolderPath": "Copiar ruta de la carpeta",
+    "diskUsageHere": "Uso de disco de esta carpeta",
+    "terminalHere": "Abrir una terminal aquí",
+    "openFullTab": "Abrir en una pestaña SFTP completa"
+  },
+  "newFolder": "Nueva carpeta",
+  "newFile": "Nuevo archivo",
+  "inside": "Dentro de {path}",
+  "rename": {
+    "title": "Renombrar",
+    "current": "Nombre actual: {name}"
+  },
+  "symlink": {
+    "title": "Crear enlace simbólico",
+    "message": "Un enlace a {target}, en la misma carpeta"
+  },
+  "openBinary": {
+    "downloadTitle": "¿Descargar {name}?",
+    "copyTitle": "¿Copiar {name} a {peer}?",
+    "downloadBody": "Este archivo de {size} no es texto que el editor pueda abrir. Se descargará en {path}.",
+    "copyBody": "Este archivo de {size} no es texto que el editor pueda abrir. Se copiará en {path}."
+  },
+  "pick": {
+    "downloadTo": "Descargar en",
+    "uploadTo": "Subir a {path}"
+  },
+  "transfer": {
+    "uploadingName": "Subiendo {name}",
+    "uploadingCount": {
+      "one": "Subiendo {count} elemento",
+      "other": "Subiendo {count} elementos"
+    },
+    "downloadingName": "Descargando {name}",
+    "downloadingCount": {
+      "one": "Descargando {count} elemento",
+      "other": "Descargando {count} elementos"
+    },
+    "copyingName": "Copiando {name}",
+    "copyingCount": {
+      "one": "Copiando {count} elemento",
+      "other": "Copiando {count} elementos"
+    },
+    "to": "En {host}: {path}",
+    "open": "Transferencias"
+  },
+  "copied": {
+    "files": {
+      "one": "Se copió {count} archivo",
+      "other": "Se copiaron {count} archivos"
+    },
+    "to": "En {path}",
+    "paths": {
+      "one": "Ruta copiada",
+      "other": "{count} rutas copiadas"
+    }
+  },
+  "move": {
+    "doneName": "Se movió {name}",
+    "doneCount": {
+      "one": "Se movió {count} elemento",
+      "other": "Se movieron {count} elementos"
+    },
+    "into": "A {path}"
+  },
+  "delete": {
+    "titleName": "¿Eliminar “{name}”?",
+    "titleCount": {
+      "one": "¿Eliminar {count} elemento?",
+      "other": "¿Eliminar {count} elementos?"
+    },
+    "body": {
+      "one": "{names} se eliminará de {host} definitivamente, incluido todo lo que haya dentro de las carpetas. No se puede deshacer.",
+      "other": "{names} se eliminarán de {host} definitivamente, incluido todo lo que haya dentro de las carpetas. No se puede deshacer."
+    },
+    "prodNote": "Es un servidor de producción.",
+    "confirm": "Eliminar definitivamente",
+    "doneName": "Se eliminó “{name}”",
+    "doneCount": {
+      "one": "Se eliminó {count} elemento",
+      "other": "Se eliminaron {count} elementos"
+    },
+    "doneBody": {
+      "one": "Se eliminó definitivamente de {host}",
+      "other": "Se eliminaron definitivamente de {host}"
+    },
+    "more": {
+      "one": "{names} y {count} más",
+      "other": "{names} y {count} más"
+    }
+  },
+  "trash": {
+    "titleName": "¿Mover “{name}” a la papelera?",
+    "titleCount": {
+      "one": "¿Mover {count} elemento a la papelera?",
+      "other": "¿Mover {count} elementos a la papelera?"
+    },
+    "body": {
+      "one": "{names} se moverá a la papelera.",
+      "other": "{names} se moverán a la papelera."
+    },
+    "confirm": "Mover a la papelera",
+    "doneName": "Se movió “{name}” a la papelera",
+    "doneCount": {
+      "one": "Se movió {count} elemento a la papelera",
+      "other": "Se movieron {count} elementos a la papelera"
+    },
+    "none": "No hay papelera",
+    "noneBody": "Este sistema no tiene una papelera a la que mover {names}. ¿Eliminar definitivamente? No se puede deshacer.",
+    "permDoneName": "Se eliminó “{name}” definitivamente",
+    "permDoneCount": {
+      "one": "Se eliminó {count} elemento definitivamente",
+      "other": "Se eliminaron {count} elementos definitivamente"
+    }
+  },
+  "chmod": {
+    "title": "Permisos",
+    "octal": "Octal",
+    "result": "Resultado",
+    "owner": "Propietario",
+    "group": "Grupo",
+    "others": "Otros",
+    "read": "Lectura",
+    "write": "Escritura",
+    "execute": "Ejecución",
+    "bit": "{who}: {bit}",
+    "recursive": "Aplicar a todo lo que contiene",
+    "recursiveHint": "Los archivos y carpetas de adentro reciben el mismo modo, así que los archivos podrían volverse ejecutables.",
+    "recursiveLabel": "Recursivo",
+    "apply": "Aplicar {mode}",
+    "done": "Permisos cambiados a {mode}",
+    "doneRecursive": "También se aplicó a todo lo que contiene"
+  },
+  "compress": {
+    "title": "Comprimir",
+    "confirm": "Comprimir",
+    "hint": "Termina el nombre en .zip para crear un zip; si no, se crea un .tar.gz.",
+    "defaultName": "archivo",
+    "progressName": "Comprimiendo {name}…",
+    "progressCount": {
+      "one": "Comprimiendo {count} elemento…",
+      "other": "Comprimiendo {count} elementos…"
+    },
+    "done": "Archivo comprimido listo"
+  },
+  "extract": {
+    "progress": "Extrayendo {name}…",
+    "progressBody": "En {path}. Se conservan los archivos que ya existen.",
+    "done": "Se extrajo {name}",
+    "doneBody": "Se conservaron los archivos que ya existían."
+  },
+  "openLocal": {
+    "refusedTitle": "No se abrió: {name}",
+    "refusedBody": "{reason} ¿Quieres descargarlo?",
+    "download": "Descargar…",
+    "done": "Se abrió {name}",
+    "doneBody": "Los cambios se suben cuando guardas el archivo en la otra app."
+  },
+  "terminal": {
+    "unsafe": "No se escribió la carpeta",
+    "unsafeBody": "Su nombre tiene un salto de línea u otro carácter oculto.",
+    "closed": "Esa terminal está cerrada",
+    "closedBody": "No se escribió nada.",
+    "typed": "Carpeta escrita en la terminal",
+    "typedBody": "Presiona Enter allí para ir a ella."
+  },
+  "checksum": {
+    "title": "Checksum SHA-256",
+    "computing": "Calculando en el servidor…",
+    "compare": "Comparar con",
+    "comparePlaceholder": "Pega el checksum esperado",
+    "matches": "Coincide",
+    "noMatch": "No coincide",
+    "copied": "Checksum copiado"
+  },
+  "du": {
+    "title": "Uso de disco",
+    "measuring": "Midiendo en el servidor…",
+    "bytes": {
+      "one": "{count} byte en disco",
+      "other": "{count} bytes en disco"
+    }
+  },
+  "props": {
+    "title": "Propiedades",
+    "name": "Nombre",
+    "path": "Ruta",
+    "location": "Ubicación",
+    "type": "Tipo",
+    "target": "Apunta a",
+    "size": "Tamaño",
+    "sizeValue": {
+      "one": "{size} ({count} byte)",
+      "other": "{size} ({count} bytes)"
+    },
+    "modified": "Modificado",
+    "permissions": "Permisos",
+    "owner": "Propietario",
+    "ownerGroup": "{owner} · grupo {group}",
+    "server": "Servidor",
+    "thisComputer": "Este equipo"
+  },
+  "kind": {
+    "folder": "Carpeta",
+    "folderLink": "Enlace a una carpeta",
+    "symlink": "Enlace simbólico",
+    "special": "Archivo especial",
+    "ext": "Archivo {ext}",
+    "file": "Archivo"
+  },
+  "name": {
+    "empty": "Escribe un nombre",
+    "reserved": "Ese nombre está reservado",
+    "slash": "Un nombre no puede contener una barra",
+    "invalid": "El nombre contiene un carácter no válido",
+    "tooLong": "El nombre es demasiado largo"
+  },
+  "errors": {
+    "home": "No se pudo abrir la carpeta personal",
+    "copy": "No se pudo copiar",
+    "transfer": "No se pudo iniciar la transferencia",
+    "createFolder": "No se pudo crear la carpeta",
+    "createFile": "No se pudo crear el archivo",
+    "rename": "No se pudo renombrar",
+    "symlink": "No se pudo crear el enlace",
+    "move": "No se pudo mover {name}",
+    "undoMove": "No se pudo deshacer el movimiento",
+    "delete": "No se pudo eliminar",
+    "chmod": "No se pudieron cambiar los permisos",
+    "compress": "No se pudo comprimir",
+    "extract": "No se pudo extraer",
+    "openFile": "No se pudo abrir el archivo"
+  }
+}

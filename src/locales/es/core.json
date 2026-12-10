@@ -1,0 +1,260 @@
+{
+  "vault": {
+    "unlock": {
+      "title": "Desbloquear Watermelon",
+      "message": "Escribe tu contraseña maestra para abrir la bóveda."
+    },
+    "create": {
+      "title": "Crea tu contraseña maestra",
+      "message": "Cifra tu bóveda en esta computadora. Nadie puede restablecerla por ti, así que elige una que vayas a recordar."
+    },
+    "change": {
+      "title": "Cambiar la contraseña maestra",
+      "message": "A partir de ahora la bóveda se abre con la nueva contraseña. Si la olvidas, solo una clave de recuperación te permitirá volver a entrar."
+    },
+    "recover": {
+      "title": "Usa tu clave de recuperación",
+      "message": "Escribe la clave de recuperación que guardaste y luego elige una nueva contraseña maestra."
+    },
+    "confirm": {
+      "title": "Confirma con tu contraseña maestra"
+    },
+    "error": {
+      "wrongPassword": "Contraseña maestra incorrecta. Inténtalo de nuevo.",
+      "enterPassword": "Escribe tu contraseña maestra.",
+      "tooShort": "La contraseña maestra necesita al menos {min} caracteres.",
+      "mismatch": "Las dos contraseñas no coinciden.",
+      "sameAsCurrent": "La nueva contraseña es igual a la actual.",
+      "enterCurrent": "Escribe tu contraseña maestra actual.",
+      "currentWrong": "La contraseña actual es incorrecta.",
+      "enterRecoveryKey": "Escribe tu clave de recuperación.",
+      "recoveryKeyWrong": "Esa clave de recuperación no abre esta bóveda."
+    },
+    "reason": {
+      "newRecoveryKey": "Crear una nueva clave de recuperación. La actual dejará de funcionar.",
+      "firstRecoveryKey": "Crear una clave de recuperación para esta bóveda.",
+      "removeRecoveryKey": "Quitar la clave de recuperación. Después, solo la contraseña maestra abrirá esta bóveda.",
+      "syncPairing": "Mostrar un código para agregar un dispositivo a la sincronización.",
+      "exportKey": "Guardar la clave privada “{name}” en un archivo."
+    },
+    "recoveryKey": {
+      "title": "Tu clave de recuperación",
+      "message": "Si olvidas la contraseña maestra, esta clave abre la bóveda y te permite elegir una nueva. Solo se muestra ahora, y cualquiera que la tenga puede abrir la bóveda: guárdala en un gestor de contraseñas o en papel, lejos de esta computadora. Empieza a funcionar cuando presionas Listo.",
+      "ack": "Guardé mi clave de recuperación en un lugar seguro"
+    },
+    "notUpgraded": {
+      "title": "La bóveda aún no se actualizó"
+    }
+  },
+  "field": {
+    "password": "Contraseña",
+    "passphrase": "Frase de contraseña",
+    "repeatPassphrase": "Repite la frase de contraseña",
+    "backupPassword": "Contraseña de la copia de seguridad",
+    "repeatPassword": "Repite la contraseña"
+  },
+  "key": {
+    "newPassphrase": {
+      "title": "Frase de contraseña para “{name}”",
+      "emptyOk": "Deja ambos campos vacíos para guardar la clave sin frase de contraseña."
+    },
+    "changePassphrase": {
+      "title": "Nueva frase de contraseña para “{name}”"
+    },
+    "importPassphrase": {
+      "title": "Frase de contraseña de {name}",
+      "instructions": "La clave se guarda en la bóveda con la misma frase de contraseña."
+    },
+    "error": {
+      "passphraseMismatch": "Las frases de contraseña no coinciden",
+      "enterPassphrase": "Escribe una frase de contraseña",
+      "wrongPassphrase": "Frase de contraseña incorrecta"
+    }
+  },
+  "keyPassphrase": {
+    "title": "Desbloquear la clave “{name}”",
+    "instructions": "La clave queda desbloqueada en memoria durante una hora, o hasta que Watermelon se bloquee."
+  },
+  "ki": {
+    "title": "{host} ({target}) pregunta"
+  },
+  "password": {
+    "title": "Contraseña de {user}@{host}",
+    "newKeyNote": "Hay una contraseña guardada para este host, pero la clave de este servidor se acaba de aceptar, así que no se envía sola. Escríbela para continuar.",
+    "elsewhereNote": "La contraseña guardada era para {was}, no para {here}. Escríbela de nuevo para usarla aquí.",
+    "elsewhereMoreNote": "La contraseña guardada era para {was} y otros, no para {here}. Escríbela de nuevo para usarla aquí.",
+    "savedRejected": "El servidor rechazó la contraseña guardada",
+    "wrong": "Contraseña incorrecta, inténtalo de nuevo"
+  },
+  "sudo": {
+    "title": "sudo en {host}",
+    "instructions": "Tu contraseña de sudo se envía al servidor una sola vez y nunca se guarda.",
+    "wrong": "Contraseña incorrecta"
+  },
+  "offerKey": {
+    "title": "¿Ofrecer esta clave?",
+    "message": "Esta configuración aún no está guardada, así que Watermelon pregunta primero: ¿iniciar sesión en {target} con la clave “{name}”? El servidor sabrá que tienes esta clave.",
+    "action": "Usar la clave"
+  },
+  "agentUse": {
+    "title": "¿Permitir el uso del agente?",
+    "message": {
+      "login": "{host} ({target}) le pide a tu agente SSH que firme un inicio de sesión como “{word}” con la clave {fingerprint}.\n\nPermítelo solo si acabas de iniciar eso en el servidor: mientras pueda usar tu agente, el servidor puede iniciar sesión en otros lugares como tú.",
+      "loginNamed": "{host} ({target}) le pide a tu agente SSH que firme un inicio de sesión como “{word}” con la clave “{name}” ({fingerprint}).\n\nPermítelo solo si acabas de iniciar eso en el servidor: mientras pueda usar tu agente, el servidor puede iniciar sesión en otros lugares como tú.",
+      "fileSignature": "{host} ({target}) le pide a tu agente SSH que firme un archivo (espacio de nombres “{word}”) con la clave {fingerprint}.\n\nPermítelo solo si acabas de iniciar eso en el servidor: mientras pueda usar tu agente, el servidor puede iniciar sesión en otros lugares como tú.",
+      "fileSignatureNamed": "{host} ({target}) le pide a tu agente SSH que firme un archivo (espacio de nombres “{word}”) con la clave “{name}” ({fingerprint}).\n\nPermítelo solo si acabas de iniciar eso en el servidor: mientras pueda usar tu agente, el servidor puede iniciar sesión en otros lugares como tú.",
+      "signature": "{host} ({target}) le pide a tu agente SSH que haga una firma con la clave {fingerprint}.\n\nPermítelo solo si acabas de iniciar eso en el servidor: mientras pueda usar tu agente, el servidor puede iniciar sesión en otros lugares como tú.",
+      "signatureNamed": "{host} ({target}) le pide a tu agente SSH que haga una firma con la clave “{name}” ({fingerprint}).\n\nPermítelo solo si acabas de iniciar eso en el servidor: mientras pueda usar tu agente, el servidor puede iniciar sesión en otros lugares como tú."
+    },
+    "deny": "Denegar",
+    "window": "Permitir 10 minutos en esta conexión",
+    "once": "Permitir una vez"
+  },
+  "run": {
+    "prod": {
+      "title": "¿Ejecutar en producción?",
+      "message": {
+        "one": "Esto se ejecuta en {count} host de producción: {hosts}.\n\n{command}",
+        "other": "Esto se ejecuta en {count} hosts de producción: {hosts}.\n\n{command}"
+      },
+      "action": "Ejecutar"
+    }
+  },
+  "conflict": {
+    "title": {
+      "one": "Este elemento ya existe",
+      "other": "Ya existen {count} elementos"
+    },
+    "messageOne": "{name} ya existe. ¿Qué quieres hacer?",
+    "messageMany": "Entre ellos, {name}. Elige qué pasa con todos.",
+    "cancel": "Cancelar transferencia",
+    "skip": "Omitir existentes",
+    "rename": "Conservar ambos",
+    "newer": "Reemplazar si es más reciente",
+    "overwrite": "Reemplazar todo"
+  },
+  "backup": {
+    "protect": {
+      "title": "Proteger la copia de seguridad",
+      "instructions": "La copia de seguridad contiene tus contraseñas y claves. Necesitas esta contraseña para restaurarla."
+    },
+    "open": {
+      "title": "Abrir la copia de seguridad"
+    },
+    "error": {
+      "mismatch": "Las contraseñas no coinciden",
+      "tooShort": "Usa al menos 8 caracteres",
+      "wrongPassword": "Contraseña incorrecta, inténtalo de nuevo"
+    },
+    "yours": {
+      "title": "¿Esta copia de seguridad es tuya?",
+      "leave": "Dejarlos fuera",
+      "keep": "Conservarlos"
+    }
+  },
+  "sync": {
+    "deviceJoined": {
+      "title": "Un dispositivo se unió a tu sincronización",
+      "body": "Se agregó “{name}” ({fingerprint}). Si no lo conoces, revócalo en Sincronización y dispositivos.",
+      "bodyBy": "“{by}” agregó “{name}” ({fingerprint}). Si no lo conoces, revócalo en Sincronización y dispositivos.",
+      "bodyVia": "Se agregó “{name}” ({fingerprint}) (este dispositivo lo supo por “{via}”). Si no lo conoces, revócalo en Sincronización y dispositivos.",
+      "bodyByVia": "“{by}” agregó “{name}” ({fingerprint}) (este dispositivo lo supo por “{via}”). Si no lo conoces, revócalo en Sincronización y dispositivos."
+    },
+    "pair": {
+      "title": "Agregar un dispositivo a la sincronización",
+      "message": "En el nuevo dispositivo, abre Sincronización y dispositivos, elige Unirse a una sincronización existente, selecciona la misma carpeta sincronizada y escribe este código. Deja esta ventana abierta: cuando el nuevo dispositivo pida unirse, lo confirmas aquí."
+    },
+    "addDevice": {
+      "title": "¿Agregar “{name}” a la sincronización?",
+      "message": "Agrégalo solo si el nuevo dispositivo muestra este mismo código: {code}. Podrá leer todo lo que este dispositivo sincroniza, incluidas las contraseñas guardadas y las claves privadas que elegiste.",
+      "add": "Agregar dispositivo",
+      "cancel": "No agregar"
+    },
+    "join": {
+      "title": "Unirse a una sincronización existente",
+      "message": "En un dispositivo que ya sincroniza, abre Sincronización y dispositivos y elige Agregar un dispositivo. Escribe el código que muestra.",
+      "retry": "{error}. Revisa el código y escríbelo de nuevo.",
+      "label": "Código de emparejamiento"
+    },
+    "waiting": {
+      "title": "Esperando al otro dispositivo",
+      "message": "Comprueba que el dispositivo que mostró el código muestre este mismo código y luego elige Agregar dispositivo allí. Esta ventana se cierra sola al terminar; si la cierras, se cancela la unión."
+    },
+    "leftLocally": {
+      "title": "Saliste de la sincronización solo en este dispositivo",
+      "body": "No se pudo acceder a la carpeta de sincronización, así que tus otros dispositivos todavía cuentan con este. Revócalo desde uno de ellos."
+    },
+    "revoked": {
+      "title": {
+        "one": "Dispositivo revocado",
+        "other": "Dispositivos revocados"
+      },
+      "body": {
+        "one": "{who} ya no puede leer nada de lo sincronizado, y nada de lo que escriba se combinará. Cuando todos los dispositivos muestren la nueva clave en Sincronización y dispositivos, cambia las contraseñas y rota las claves que tenía.",
+        "other": "{who} ya no pueden leer nada de lo sincronizado, y nada de lo que escriban se combinará. Cuando todos los dispositivos muestren la nueva clave en Sincronización y dispositivos, cambia las contraseñas y rota las claves que tenían."
+      },
+      "bodyPending": {
+        "one": "{who} ya no puede leer nada de lo sincronizado, y nada de lo que escriba se combinará. Cuando todos los dispositivos muestren la nueva clave en Sincronización y dispositivos, cambia las contraseñas y rota las claves que tenía. El cambio se enviará con la próxima sincronización ({error}).",
+        "other": "{who} ya no pueden leer nada de lo sincronizado, y nada de lo que escriban se combinará. Cuando todos los dispositivos muestren la nueva clave en Sincronización y dispositivos, cambia las contraseñas y rota las claves que tenían. El cambio se enviará con la próxima sincronización ({error})."
+      }
+    },
+    "failed": {
+      "title": "Falló la sincronización"
+    },
+    "skipped": {
+      "title": "La sincronización omitió algunos dispositivos"
+    }
+  },
+  "openLocal": {
+    "kept": {
+      "title": {
+        "one": "Se conservó {count} edición sin guardar",
+        "other": "Se conservaron {count} ediciones sin guardar"
+      },
+      "body": "Los cambios hechos en otra app nunca llegaron al servidor. Están en {dir}"
+    },
+    "tooLarge": {
+      "title": "No se subió: el archivo es demasiado grande"
+    },
+    "saved": {
+      "title": "Guardado en el servidor"
+    },
+    "failed": {
+      "title": "Falló la subida",
+      "body": "{name}: {error}. Tus cambios se conservan y Watermelon vuelve a intentarlo cada 30 segundos."
+    },
+    "notUploaded": {
+      "conflict": "No se subió: la copia del servidor cambió",
+      "timeUp": "No se subió: Watermelon dejó de vigilarlo después de 4 horas",
+      "body": "Tu versión de {name} se guardó como {path}"
+    },
+    "notKept": {
+      "title": "No se subió ni se guardó una copia aparte",
+      "body": "{name}: {error}. Tu versión sigue en {path}"
+    },
+    "stopped": {
+      "title": "Ya no se suben los cambios",
+      "body": "{name} estuvo abierto durante 4 horas. Ábrelo de nuevo para seguir editándolo."
+    }
+  },
+  "transfer": {
+    "skipped": {
+      "title": {
+        "one": "Se omitió {count} elemento en “{name}”",
+        "other": "Se omitieron {count} elementos en “{name}”"
+      },
+      "body": "Sin copiar: {list}"
+    }
+  },
+  "termLog": {
+    "stopped": {
+      "title": "Se detuvo el registro de la terminal",
+      "body": "No se pudo escribir el registro: {error}"
+    }
+  },
+  "promptWindow": {
+    "failed": {
+      "title": "No se pudo abrir la ventana de Watermelon para responder"
+    }
+  }
+}

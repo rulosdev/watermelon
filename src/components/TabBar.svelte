@@ -1,7 +1,8 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { api } from '../lib/api';
-  import { store, SECTIONS, type Tab } from '../lib/state.svelte';
+  import { store, SECTIONS, tabTitle, type Tab } from '../lib/state.svelte';
+  import { t } from '../lib/i18n.svelte';
   import type * as T from '../lib/types';
   import { tick } from 'svelte';
   import { fadeOut, flip } from '../lib/motion';
@@ -54,9 +55,10 @@
   }
 
   $effect(() => {
-    // re-measure when the active tab, the tab set or a title (width) changes
+    // re-measure when the active tab, the tab set or a title (width) changes (a language
+    // change renames section tabs)
     void store.activeTabId;
-    void store.tabs.map((t) => t.id + t.title).join();
+    void store.tabs.map((x) => x.id + tabTitle(x)).join();
     tick().then(measure);
   });
 
@@ -101,20 +103,20 @@
     store.requestClose([t.id]);
   }
 
-  function menu(e: MouseEvent, t: Tab) {
+  function menu(e: MouseEvent, tab: Tab) {
     store.openMenu(e, [
-      ...(t.kind === 'terminal' ? [
-        { label: t.companion ? 'Hide files' : 'Show files beside', icon: 'split', run: () => (t.companion = !t.companion) },
-        { label: 'New session', icon: 'copy', run: () => store.connect(t.hostId!, { fresh: true }) },
-        { label: t.split ? 'Close the split' : 'Split', icon: 'split', kbd: pretty(binding(store.settings, 'splitTerminal')), run: () => (t.split = !t.split) },
-        { label: 'Open SFTP', icon: 'folder', run: () => store.openSftp(t.hostId!) },
+      ...(tab.kind === 'terminal' ? [
+        { label: tab.companion ? t('app.tabs.hideFiles') : t('app.tabs.showFiles'), icon: 'split', run: () => (tab.companion = !tab.companion) },
+        { label: t('app.newSession'), icon: 'copy', run: () => store.connect(tab.hostId!, { fresh: true }) },
+        { label: tab.split ? t('app.tabs.closeSplit') : t('app.tabs.split'), icon: 'split', kbd: pretty(binding(store.settings, 'splitTerminal')), run: () => (tab.split = !tab.split) },
+        { label: t('app.openSftp'), icon: 'folder', run: () => store.openSftp(tab.hostId!) },
       ] : []),
-      ...(t.kind === 'local' ? [{ label: 'New local terminal', icon: 'term', run: () => store.openLocal({ cwd: t.path }) }] : []),
+      ...(tab.kind === 'local' ? [{ label: t('app.newLocal'), icon: 'term', run: () => store.openLocal({ cwd: tab.path }) }] : []),
       { separator: true },
-      { label: 'Close', icon: 'x', kbd: pretty(binding(store.settings, 'closeTab')), run: () => close(t) },
-      { label: 'Close others', run: () => store.requestClose(store.tabs.filter((x) => x.id !== t.id).map((x) => x.id)) },
-      { label: 'Close all', run: () => store.requestClose(store.tabs.map((x) => x.id)) },
-      { label: 'Reopen closed tab', icon: 'refresh', kbd: pretty(binding(store.settings, 'reopenTab')), run: () => store.reopenTab() },
+      { label: t('common.actions.close'), icon: 'x', kbd: pretty(binding(store.settings, 'closeTab')), run: () => close(tab) },
+      { label: t('app.tabs.closeOthers'), run: () => store.requestClose(store.tabs.filter((x) => x.id !== tab.id).map((x) => x.id)) },
+      { label: t('app.tabs.closeAll'), run: () => store.requestClose(store.tabs.map((x) => x.id)) },
+      { label: t('app.reopenTab'), icon: 'refresh', kbd: pretty(binding(store.settings, 'reopenTab')), run: () => store.reopenTab() },
     ]);
   }
 
@@ -126,30 +128,30 @@
     const [shells, workspaces] = await Promise.all([api.shellsList().catch(() => [] as string[]), api.workspacesList().catch(() => [] as T.Workspace[])]);
     const sorted = [...workspaces].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
     store.openMenu(at, [
-      { header: 'New tab' },
-      { label: 'Local terminal', icon: 'term', kbd: pretty(binding(store.settings, 'newLocal')), run: () => store.openLocal() },
-      ...shells.slice(0, 6).map((s) => ({ label: `Local · ${s.split('/').pop()}`, icon: 'term', run: () => store.openLocal({ shell: s, title: s.split('/').pop() }) })),
+      { header: t('app.tabs.newTab') },
+      { label: t('app.localTerminal'), icon: 'term', kbd: pretty(binding(store.settings, 'newLocal')), run: () => store.openLocal() },
+      ...shells.slice(0, 6).map((s) => ({ label: t('app.tabs.localShell', { shell: s.split('/').pop() }), icon: 'term', run: () => store.openLocal({ shell: s, title: s.split('/').pop() }) })),
       { separator: true },
-      { label: 'Connect to a host…', icon: 'search', kbd: pretty(binding(store.settings, 'palette')), run: () => (store.paletteOpen = true) },
-      { label: 'New host…', icon: 'plus', run: () => store.newHost() },
+      { label: t('app.tabs.connectHost'), icon: 'search', kbd: pretty(binding(store.settings, 'palette')), run: () => (store.paletteOpen = true) },
+      { label: t('app.tabs.newHost'), icon: 'plus', run: () => store.newHost() },
       { separator: true },
-      { header: 'Workspaces' },
+      { header: t('app.tabs.workspaces') },
       ...sorted.map((w) => ({ label: w.name, icon: 'grid', run: () => store.openWorkspace(w) })),
-      { label: 'Save open tabs as a workspace…', icon: 'download', disabled: !store.tabs.length, run: () => store.saveWorkspaceAs() },
+      { label: t('app.saveWorkspace'), icon: 'download', disabled: !store.tabs.length, run: () => store.saveWorkspaceAs() },
     ]);
   }
 
   /** Every open tab, for when they don't all fit. */
   function listMenu(e: MouseEvent) {
     store.openMenuBelow(e, [
-      { header: `${store.tabs.length} open tabs` },
-      ...store.tabs.map((t) => ({
-        label: (t.id === store.activeTabId ? '• ' : '') + t.title,
-        icon: icon(t),
-        run: () => store.activate(t.id),
+      { header: t('app.tabs.openTabs', { count: store.tabs.length }) },
+      ...store.tabs.map((tab) => ({
+        label: (tab.id === store.activeTabId ? '• ' : '') + tabTitle(tab),
+        icon: icon(tab),
+        run: () => store.activate(tab.id),
       })),
       { separator: true },
-      { label: 'Close all tabs', icon: 'x', run: () => store.requestClose(store.tabs.map((x) => x.id)) },
+      { label: t('app.tabs.closeAllTabs'), icon: 'x', run: () => store.requestClose(store.tabs.map((x) => x.id)) },
     ]);
   }
 
@@ -170,54 +172,54 @@
 <div class="strip" class:fl={over.left} class:fr={over.right}>
 <div class="tabs" role="tablist" bind:this={bar} onscroll={edges}>
   <span class="ind" class:shown={ind.shown} class:moving={ind.moving} style="transform: translateX({ind.x}px); width: {ind.w}px"></span>
-  {#each store.tabs as t (t.id)}
-    {@const h = store.hostById(t.hostId)}
+  {#each store.tabs as tab (tab.id)}
+    {@const h = store.hostById(tab.hostId)}
     {@const prod = store.envOf(h) === 'production'}
     {@const st = h ? store.conn[h.id]?.state : undefined}
     <div
       class="tab"
-      data-id={t.id}
-      class:on={t.id === store.activeTabId}
-      class:exited={t.exited}
+      data-id={tab.id}
+      class:on={tab.id === store.activeTabId}
+      class:exited={tab.exited}
       role="tab"
       tabindex="0"
-      aria-selected={t.id === store.activeTabId}
+      aria-selected={tab.id === store.activeTabId}
       draggable="true"
-      ondragstart={() => (dragId = t.id)}
+      ondragstart={() => (dragId = tab.id)}
       ondragend={() => (dragId = null)}
       ondragover={(e) => {
         if (dragId) e.preventDefault();
       }}
-      ondrop={() => drop(t.id)}
-      onclick={() => store.activate(t.id)}
-      onkeydown={(e) => e.key === 'Enter' && store.activate(t.id)}
-      onauxclick={(e) => { if (e.button === 1) close(t); }}
-      oncontextmenu={(e) => menu(e, t)}
-      title={h ? `${h.user ? h.user + '@' : ''}${h.address}` : t.title}
+      ondrop={() => drop(tab.id)}
+      onclick={() => store.activate(tab.id)}
+      onkeydown={(e) => e.key === 'Enter' && store.activate(tab.id)}
+      onauxclick={(e) => { if (e.button === 1) close(tab); }}
+      oncontextmenu={(e) => menu(e, tab)}
+      title={h ? `${h.user ? h.user + '@' : ''}${h.address}` : tabTitle(tab)}
       animate:flip
       out:fadeOut
     >
-      {#if prod}<span class="envbar"></span>{:else}<Icon name={icon(t)} size={14} />{/if}
-      <span class="ellipsis">{t.title}</span>
-      {#if st === 'connecting' || st === 'authenticating' || (t.sessionId && store.termState[t.sessionId] === 'reconnecting')}<span class="spinner small"></span>{/if}
-      {#if t.kind === 'local' && store.agents.find((a) => a.sessionId === t.sessionId)}
-        {@const a = store.agents.find((x) => x.sessionId === t.sessionId)!}
-        <span class="agent {a.state}" title="{a.displayName}: {a.state}"><Icon name="spark" size={11} /></span>
+      {#if prod}<span class="envbar"></span>{:else}<Icon name={icon(tab)} size={14} />{/if}
+      <span class="ellipsis">{tabTitle(tab)}</span>
+      {#if st === 'connecting' || st === 'authenticating' || (tab.sessionId && store.termState[tab.sessionId] === 'reconnecting')}<span class="spinner small"></span>{/if}
+      {#if tab.kind === 'local' && store.agents.find((a) => a.sessionId === tab.sessionId)}
+        {@const a = store.agents.find((x) => x.sessionId === tab.sessionId)!}
+        <span class="agent {a.state}" title={t('app.tabs.agentState', { agent: a.displayName, state: t(`app.tabs.agentStates.${a.state}`) })}><Icon name="spark" size={11} /></span>
       {/if}
-      {#if t.exited}
-        <span class="ended" title="Session ended"></span>
-      {:else if t.rang && t.id !== store.activeTabId}
-        <span class="rang" title="The bell rang"><Icon name="bell" size={11} /></span>
-      {:else if t.unread && t.id !== store.activeTabId}
-        <span class="unread" title="New output"></span>
+      {#if tab.exited}
+        <span class="ended" title={t('app.tabs.ended')}></span>
+      {:else if tab.rang && tab.id !== store.activeTabId}
+        <span class="rang" title={t('app.tabs.bell')}><Icon name="bell" size={11} /></span>
+      {:else if tab.unread && tab.id !== store.activeTabId}
+        <span class="unread" title={t('app.tabs.unread')}></span>
       {/if}
-      <button class="x" onclick={(e) => { e.stopPropagation(); close(t); }} aria-label="Close tab"><Icon name="x" size={11} /></button>
+      <button class="x" onclick={(e) => { e.stopPropagation(); close(tab); }} aria-label={t('app.tabs.closeTab')}><Icon name="x" size={11} /></button>
     </div>
   {/each}
-  <button class="plus" onclick={plusMenu} aria-label="New tab" title="New tab"><Icon name="plus" size={15} /></button>
+  <button class="plus" onclick={plusMenu} aria-label={t('app.tabs.newTab')} title={t('app.tabs.newTab')}><Icon name="plus" size={15} /></button>
 </div>
 {#if over.right || over.left}
-  <button class="plus list" onclick={listMenu} aria-label="All tabs" title="All {store.tabs.length} tabs"><span class="count">{store.tabs.length}</span><Icon name="chevd" size={13} /></button>
+  <button class="plus list" onclick={listMenu} aria-label={t('app.tabs.allTabs')} title={t('app.tabs.allTabsTitle', { count: store.tabs.length })}><span class="count">{store.tabs.length}</span><Icon name="chevd" size={13} /></button>
 {/if}
 </div>
 

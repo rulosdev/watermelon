@@ -8,6 +8,7 @@
   import SftpChmod from '../sections/parts/SftpChmod.svelte';
   import { api, copyText, errorKind, errorMessage, isTauri, pickFile, pickFiles } from '../lib/api';
   import { profileKey, store, fmtBytes, fmtDate, type MenuItem, type Tab } from '../lib/state.svelte';
+  import { t, fmtDateTime } from '../lib/i18n.svelte';
   import type { FileEntry, TransferRequest } from '../lib/types';
   import { bookmarksOf, toggleBookmark } from '../lib/bookmarks.svelte';
   import { isLiveTerminal } from '../lib/run';
@@ -172,7 +173,7 @@
   });
 
   const canSend = $derived(!!peer);
-  const peerName = $derived(peer ? (peer.hostId ? (store.hostById(peer.hostId)?.label ?? 'the server') : 'this computer') : '');
+  const peerName = $derived(peer ? (peer.hostId ? (store.hostById(peer.hostId)?.label ?? t('files.place.theServer')) : t('files.place.thisComputer')) : '');
   const bookmarks = $derived(bookmarksOf(hostId));
   const bookmarked = $derived(!!cwd && bookmarks.includes(cwd));
 
@@ -184,7 +185,7 @@
   }
 
   const storageKey = (h: string | null) => profileKey(`lastDir.${h ?? 'local'}`);
-  const hostName = (h: string | null) => (h ? (store.hostById(h)?.label ?? 'server') : 'this computer');
+  const hostName = (h: string | null) => (h ? (store.hostById(h)?.label ?? t('files.place.server')) : t('files.place.thisComputer'));
   const full = (name: string) => joinPath(cwd, name);
 
   function selectedEntries(): FileEntry[] {
@@ -306,7 +307,7 @@
       const home = hostId ? await api.sftpHome(hostId) : await api.localHome();
       await load(home);
     } catch (e) {
-      store.error('Could not open the home folder', e);
+      store.error(t('files.errors.home'), e);
     }
   }
 
@@ -358,9 +359,9 @@
     const dst = peer;
     const toLocal = dst.hostId === null;
     const ok = await store.confirm(
-      toLocal ? `Download ${entryName(e)}?` : `Copy ${entryName(e)} to ${peerName}?`,
-      `This ${fmtBytes(e.size)} file isn't text the editor can open. It will be ${toLocal ? 'downloaded' : 'copied'} to ${shownName(dst.path)}.`,
-      toLocal ? 'Download' : 'Copy',
+      toLocal ? t('files.openBinary.downloadTitle', { name: entryName(e) }) : t('files.openBinary.copyTitle', { name: entryName(e), peer: peerName }),
+      t(toLocal ? 'files.openBinary.downloadBody' : 'files.openBinary.copyBody', { size: fmtBytes(e.size), path: shownName(dst.path) }),
+      toLocal ? t('common.actions.download') : t('common.actions.copy'),
     );
     if (ok) startTransfer(h, [p], { hostId: dst.hostId, path: dst.path });
   }
@@ -689,21 +690,21 @@
     if (!req) {
       try {
         const n = await api.localCopy(paths, dst.path);
-        store.toast('success', `Copied ${n} file${n === 1 ? '' : 's'}`, `To ${dst.path}`);
+        store.toast('success', t('files.copied.files', { count: n }), t('files.copied.to', { path: dst.path }));
         dirChanged(null, dst.path, paneId);
         if (sameDir(dst.path, cwd)) await load(cwd, { push: false });
       } catch (e) {
-        store.error('Could not copy', e);
+        store.error(t('files.errors.copy'), e);
       }
       return;
     }
     try {
       await api.transferStart(req);
-      const verb = req.direction === 'upload' ? 'Uploading' : req.direction === 'download' ? 'Downloading' : 'Copying';
-      const what = paths.length === 1 ? shownName(baseName(paths[0])) : `${paths.length} items`;
-      store.toast('info', `${verb} ${what}`, `To ${hostName(dst.hostId)}: ${dst.path}`, { label: 'Transfers', run: () => store.openSection('transfers') });
+      const verb = req.direction === 'upload' ? 'uploading' : req.direction === 'download' ? 'downloading' : 'copying';
+      const what = paths.length === 1 ? t(`files.transfer.${verb}Name`, { name: shownName(baseName(paths[0])) }) : t(`files.transfer.${verb}Count`, { count: paths.length });
+      store.toast('info', what, t('files.transfer.to', { host: hostName(dst.hostId), path: dst.path }), { label: t('files.transfer.open'), run: () => store.openSection('transfers') });
     } catch (e) {
-      store.error('The transfer could not start', e);
+      store.error(t('files.errors.transfer'), e);
     }
   }
 
@@ -715,14 +716,14 @@
   async function downloadTo(paths: string[]) {
     const h = hostId;
     if (h === null || !paths.length) return;
-    const dir = await pickFile({ directory: true, title: 'Download to' });
+    const dir = await pickFile({ directory: true, title: t('files.pick.downloadTo') });
     if (dir) startTransfer(h, paths, { hostId: null, path: dir });
   }
 
   async function uploadHere() {
     const h = hostId;
     if (h === null || !cwd) return;
-    const files = await pickFiles({ title: `Upload to ${cwd}` });
+    const files = await pickFiles({ title: t('files.pick.uploadTo', { path: cwd }) });
     if (files.length) startTransfer(null, files, { hostId: h, path: cwd });
   }
 
@@ -740,14 +741,14 @@
     if (!p) return;
     const on = await toggleBookmark(hostId, p);
     // the full pane shows it on the star; the compact one only has the menu
-    if (compact) store.toast('success', on ? 'Folder bookmarked' : 'Bookmark removed', shownName(p));
+    if (compact) store.toast('success', on ? t('files.bookmarks.added') : t('files.bookmarks.removed'), shownName(p));
   }
 
   function bookmarkItems(): MenuItem[] {
-    const items: MenuItem[] = [{ header: 'Bookmarks' }];
-    if (!bookmarks.length) items.push({ label: 'No bookmarks yet', disabled: true });
+    const items: MenuItem[] = [{ header: t('files.bookmarks.title') }];
+    if (!bookmarks.length) items.push({ label: t('files.bookmarks.none'), disabled: true });
     for (const b of bookmarks) items.push({ label: shownName(b), icon: sameDir(b, cwd) ? 'check' : 'star', run: () => { if (!sameDir(b, cwd)) load(b); } });
-    items.push({ separator: true }, { label: bookmarked ? 'Remove this folder' : 'Bookmark this folder', icon: 'star', disabled: !cwd, run: toggleBm });
+    items.push({ separator: true }, { label: bookmarked ? t('files.bookmarks.remove') : t('files.bookmarks.add'), icon: 'star', disabled: !cwd, run: toggleBm });
     return items;
   }
 
@@ -758,9 +759,9 @@
   async function copyPaths(paths: string[]) {
     try {
       await copyText(paths.join('\n'));
-      store.toast('success', paths.length > 1 ? `Copied ${paths.length} paths` : 'Path copied');
+      store.toast('success', t('files.copied.paths', { count: paths.length }));
     } catch (e) {
-      store.error('Could not copy', e);
+      store.error(t('files.errors.copy'), e);
     }
   }
 
@@ -779,7 +780,7 @@
   }
 
   async function askNewFolder() {
-    const name = await askName('New folder', '', 'Create', `Inside ${cwd}`);
+    const name = await askName(t('files.newFolder'), '', t('common.actions.create'), t('files.inside', { path: cwd }));
     if (!name) return;
     const p = full(name);
     try {
@@ -788,13 +789,13 @@
       await load(cwd, { push: false, select: name });
       changed(cwd);
     } catch (e) {
-      store.error('Could not create the folder', e);
+      store.error(t('files.errors.createFolder'), e);
     }
   }
 
   async function askNewFile() {
     const h = hostId;
-    const name = await askName('New file', '', 'Create', `Inside ${cwd}`);
+    const name = await askName(t('files.newFile'), '', t('common.actions.create'), t('files.inside', { path: cwd }));
     if (!name) return;
     try {
       if (h === null) await api.localCreateFile(full(name));
@@ -802,12 +803,12 @@
       await load(cwd, { push: false, select: name });
       changed(cwd);
     } catch (e) {
-      store.error('Could not create the file', e);
+      store.error(t('files.errors.createFile'), e);
     }
   }
 
   async function askRename(e: FileEntry) {
-    const name = await askName('Rename', e.name, 'Rename', hasUnsafeChars(e.name) ? `Current name: ${shownName(e.name)}` : undefined);
+    const name = await askName(t('files.rename.title'), e.name, t('common.actions.rename'), hasUnsafeChars(e.name) ? t('files.rename.current', { name: shownName(e.name) }) : undefined);
     if (!name || name === e.name) return;
     const from = full(e.name);
     const to = full(name);
@@ -817,7 +818,7 @@
       await load(cwd, { push: false, select: name });
       changed(cwd);
     } catch (err) {
-      store.error('Could not rename', err);
+      store.error(t('files.errors.rename'), err);
     }
   }
 
@@ -826,14 +827,14 @@
     if (!h) return;
     const dir = cwd;
     const target = full(e.name);
-    const name = await askName('Create symlink', `${e.name}-link`, 'Create', `A link to ${shownName(target)}, in the same folder`);
+    const name = await askName(t('files.symlink.title'), `${e.name}-link`, t('common.actions.create'), t('files.symlink.message', { target: shownName(target) }));
     if (!name || h !== hostId) return;
     try {
       await api.sftpSymlink(h, target, joinPath(dir, name));
       if (sameDir(dir, cwd)) await load(cwd, { push: false, select: name });
       changed(dir);
     } catch (err) {
-      store.error('Could not create the link', err);
+      store.error(t('files.errors.symlink'), err);
     }
   }
 
@@ -848,7 +849,7 @@
         else await api.localRename(p, to);
         moved.push([p, to]);
       } catch (e) {
-        store.error(`Could not move ${shownName(baseName(p))}`, e);
+        store.error(t('files.errors.move', { name: shownName(baseName(p)) }), e);
         break;
       }
     }
@@ -856,15 +857,15 @@
     await load(cwd, { push: false });
     changed(cwd);
     changed(dir);
-    store.toast('success', moved.length === 1 ? `Moved ${shownName(baseName(moved[0][0]))}` : `Moved ${moved.length} items`, `Into ${dir}`, {
-      label: 'Undo',
+    store.toast('success', moved.length === 1 ? t('files.move.doneName', { name: shownName(baseName(moved[0][0])) }) : t('files.move.doneCount', { count: moved.length }), t('files.move.into', { path: dir }), {
+      label: t('common.actions.undo'),
       run: async () => {
         for (const [from, to] of moved) {
           try {
             if (h) await api.sftpRename(h, to, from);
             else await api.localRename(to, from);
           } catch (e) {
-            store.error('Could not undo the move', e);
+            store.error(t('files.errors.undoMove'), e);
             break;
           }
         }
@@ -876,37 +877,41 @@
   async function askDelete(paths: string[]) {
     if (!paths.length) return;
     const h = hostId;
-    const what = paths.length === 1 ? `“${shownName(baseName(paths[0]))}”` : `${paths.length} items`;
-    const names = paths.slice(0, 4).map((p) => shownName(baseName(p))).join(', ') + (paths.length > 4 ? ` and ${paths.length - 4} more` : '');
+    const count = paths.length;
+    // one name is shown in quotes, several as a count
+    const one = count === 1 ? shownName(baseName(paths[0])) : null;
+    const what = (nameKey: string, countKey: string) => (one !== null ? t(nameKey, { name: one }) : t(countKey, { count }));
+    const first = paths.slice(0, 4).map((p) => shownName(baseName(p))).join(', ');
+    const names = count > 4 ? t('files.delete.more', { names: first, count: count - 4 }) : first;
     if (h) {
-      const prodNote = env === 'production' ? ' This is a production server.' : '';
+      const body = t('files.delete.body', { names, host: hostName(h), count });
       const ok = await store.confirm(
-        `Delete ${what}?`,
-        `${names} will be deleted from ${hostName(h)} permanently, including everything inside folders. This cannot be undone.${prodNote}`,
-        'Delete permanently',
+        what('files.delete.titleName', 'files.delete.titleCount'),
+        env === 'production' ? `${body} ${t('files.delete.prodNote')}` : body,
+        t('files.delete.confirm'),
         true,
       );
       if (!ok) return;
       try {
         await api.sftpDelete(h, paths);
-        store.toast('success', `Deleted ${what}`, `Permanently removed from ${hostName(h)}`);
+        store.toast('success', what('files.delete.doneName', 'files.delete.doneCount'), t('files.delete.doneBody', { host: hostName(h), count }));
       } catch (e) {
-        store.error('Could not delete', e);
+        store.error(t('files.errors.delete'), e);
       }
     } else {
-      const ok = await store.confirm(`Move ${what} to the trash?`, `${names} will be moved to the trash.`, 'Move to trash', true);
+      const ok = await store.confirm(what('files.trash.titleName', 'files.trash.titleCount'), t('files.trash.body', { names, count }), t('files.trash.confirm'), true);
       if (!ok) return;
       try {
         await api.localTrash(paths);
-        store.toast('success', `Moved ${what} to the trash`);
+        store.toast('success', what('files.trash.doneName', 'files.trash.doneCount'));
       } catch {
-        const perm = await store.confirm('No trash available', `This system has no trash to move ${names} into. Delete permanently? This can't be undone.`, 'Delete permanently', true);
+        const perm = await store.confirm(t('files.trash.none'), t('files.trash.noneBody', { names }), t('files.delete.confirm'), true);
         if (!perm) return;
         try {
           await api.localTrash(paths, true);
-          store.toast('warning', `Deleted ${what} permanently`);
+          store.toast('warning', what('files.trash.permDoneName', 'files.trash.permDoneCount'));
         } catch (e) {
-          store.error('Could not delete', e);
+          store.error(t('files.errors.delete'), e);
         }
       }
     }
@@ -924,10 +929,10 @@
     if (!h || !chmod) return;
     try {
       await api.sftpChmod(h, chmod.paths, mode, recursive);
-      store.toast('success', `Permissions set to ${octal(mode)}`, recursive ? 'Applied to everything inside too' : undefined);
+      store.toast('success', t('files.chmod.done', { mode: octal(mode) }), recursive ? t('files.chmod.doneRecursive') : undefined);
       await load(cwd, { push: false });
     } catch (e) {
-      store.error('Could not change permissions', e);
+      store.error(t('files.errors.chmod'), e);
       throw e;
     }
   }
@@ -960,16 +965,16 @@
   async function askCompress(paths: string[]) {
     const h = hostId;
     if (!h || !paths.length) return;
-    const suggested = paths.length === 1 ? `${baseName(paths[0])}.tar.gz` : `${baseName(cwd) || 'archive'}.tar.gz`;
-    const name = await askName('Compress', suggested, 'Compress', 'End the name with .zip for a zip archive, otherwise a .tar.gz is made.');
+    const suggested = paths.length === 1 ? `${baseName(paths[0])}.tar.gz` : `${baseName(cwd) || t('files.compress.defaultName')}.tar.gz`;
+    const name = await askName(t('files.compress.title'), suggested, t('files.compress.confirm'), t('files.compress.hint'));
     if (!name) return;
     try {
-      store.toast('info', `Compressing ${paths.length === 1 ? shownName(baseName(paths[0])) : `${paths.length} items`}…`);
+      store.toast('info', paths.length === 1 ? t('files.compress.progressName', { name: shownName(baseName(paths[0])) }) : t('files.compress.progressCount', { count: paths.length }));
       const out = await api.sftpCompress(h, paths, name);
       await load(cwd, { push: false, select: baseName(out) });
-      store.toast('success', 'Archive ready', out);
+      store.toast('success', t('files.compress.done'), out);
     } catch (e) {
-      store.error('Could not compress', e);
+      store.error(t('files.errors.compress'), e);
     }
   }
 
@@ -977,12 +982,12 @@
     const h = hostId;
     if (!h) return;
     try {
-      store.toast('info', `Extracting ${shownName(baseName(p))}…`, `Into ${shownName(parentPath(p))}. Files that already exist are kept.`);
+      store.toast('info', t('files.extract.progress', { name: shownName(baseName(p)) }), t('files.extract.progressBody', { path: shownName(parentPath(p)) }));
       await api.sftpExtract(h, p);
       await load(cwd, { push: false });
-      store.toast('success', `Extracted ${shownName(baseName(p))}`, 'Files that already existed were kept.');
+      store.toast('success', t('files.extract.done', { name: shownName(baseName(p)) }), t('files.extract.doneBody'));
     } catch (e) {
-      store.error('Could not extract', e);
+      store.error(t('files.errors.extract'), e);
     }
   }
 
@@ -993,13 +998,13 @@
       const r = await api.sftpOpenLocal(h, p);
       if (r.refused) {
         // the full name, so a disguised extension (report.pdf.exe) shows
-        const ok = await store.confirm(`Not opened: ${shownName(baseName(p))}`, `${r.refused} Download it instead?`, 'Download…');
+        const ok = await store.confirm(t('files.openLocal.refusedTitle', { name: shownName(baseName(p)) }), t('files.openLocal.refusedBody', { reason: r.refused }), t('files.openLocal.download'));
         if (ok) downloadTo([p]);
         return;
       }
-      store.toast('success', `Opened ${shownName(baseName(p))}`, 'Changes are uploaded when you save the file in the other app.');
+      store.toast('success', t('files.openLocal.done', { name: shownName(baseName(p)) }), t('files.openLocal.doneBody'));
     } catch (e) {
-      store.error('Could not open the file', e);
+      store.error(t('files.errors.openFile'), e);
     }
   }
 
@@ -1018,7 +1023,7 @@
     if (!h || !dir) return;
     // after a line break the rest of the name would run as a command
     if (hasUnsafeChars(dir)) {
-      store.toast('warning', 'Folder not typed', 'Its name has a line break or another hidden character in it.');
+      store.toast('warning', t('files.terminal.unsafe'), t('files.terminal.unsafeBody'));
       return;
     }
     const text = `cd -- ${shellQuote(dir)}`;
@@ -1031,13 +1036,13 @@
     const until = Date.now() + 120_000;
     // a session that is still opening gets a moment to print its prompt once it is up
     const typeIn = (opening: boolean) => {
-      const t = store.tabs.find((x) => x.id === id);
-      if (!t || t.exited || Date.now() > until) return;
-      const put = isLiveTerminal(t) ? store.termInsert[t.sessionId!] : undefined;
+      const cur = store.tabs.find((x) => x.id === id);
+      if (!cur || cur.exited || Date.now() > until) return;
+      const put = isLiveTerminal(cur) ? store.termInsert[cur.sessionId!] : undefined;
       if (!put) setTimeout(() => typeIn(true), 250);
       else if (opening) setTimeout(() => typeIn(false), 800);
-      else if (!put(text, !live)) store.toast('info', 'That terminal is closed', 'Nothing was typed.');
-      else if (live) store.toast('success', 'Folder typed in the terminal', 'Press Enter there to go to it.');
+      else if (!put(text, !live)) store.toast('info', t('files.terminal.closed'), t('files.terminal.closedBody'));
+      else if (live) store.toast('success', t('files.terminal.typed'), t('files.terminal.typedBody'));
     };
     typeIn(false);
   }
@@ -1046,10 +1051,10 @@
 
   function sendLabel(): string {
     if (!peer) return '';
-    if (hostId === null && peer.hostId === null) return 'Copy to the other folder';
-    if (hostId === null) return `Upload to ${peerName}`;
-    if (peer.hostId === null) return 'Download';
-    return `Copy to ${peerName}`;
+    if (hostId === null && peer.hostId === null) return t('files.menu.copyToOther');
+    if (hostId === null) return t('files.menu.uploadTo', { name: peerName });
+    if (peer.hostId === null) return t('common.actions.download');
+    return t('files.menu.copyTo', { name: peerName });
   }
 
   function rowMenu(ev: MouseEvent, i: number) {
@@ -1061,34 +1066,34 @@
     const one = sel.length === 1 ? sel[0] : null;
     const h = hostId;
     const items: MenuItem[] = [];
-    if (sel.length > 1) items.push({ header: `${sel.length} items` });
+    if (sel.length > 1) items.push({ header: t('common.count.items', { count: sel.length }) });
     if (one) {
       const p = paths[0];
-      if (isDirLike(one)) items.push({ label: 'Open', icon: 'folderOpen', kbd: 'Enter', run: () => open(one) });
+      if (isDirLike(one)) items.push({ label: t('common.actions.open'), icon: 'folderOpen', kbd: 'Enter', run: () => open(one) });
       else if (h) {
-        items.push({ label: 'Open in editor', icon: 'code', kbd: 'Ctrl E', disabled: one.size > 50 * 1024 * 1024, run: () => store.openEditor(h, p) });
-        items.push({ label: 'Open with local app', icon: 'external', run: () => openLocalApp(p) });
+        items.push({ label: t('files.menu.openInEditor'), icon: 'code', kbd: 'Ctrl E', disabled: one.size > 50 * 1024 * 1024, run: () => store.openEditor(h, p) });
+        items.push({ label: t('files.menu.openLocalApp'), icon: 'external', run: () => openLocalApp(p) });
       }
     }
     if (peer) items.push({ label: sendLabel(), icon: h ? (peer.hostId ? 'swap' : 'download') : 'upload', kbd: 'Ctrl D', disabled: !canSend, run: () => sendToPeer(paths) });
-    else if (h) items.push({ label: 'Download to…', icon: 'download', kbd: 'Ctrl D', run: () => downloadTo(paths) });
-    items.push({ label: paths.length > 1 ? 'Copy paths' : 'Copy path', icon: 'copy', run: () => copyPaths(paths) });
+    else if (h) items.push({ label: t('files.menu.downloadTo'), icon: 'download', kbd: 'Ctrl D', run: () => downloadTo(paths) });
+    items.push({ label: paths.length > 1 ? t('files.menu.copyPaths') : t('files.menu.copyPath'), icon: 'copy', run: () => copyPaths(paths) });
     items.push({ separator: true });
-    if (one) items.push({ label: 'Rename…', icon: 'edit', kbd: 'F2', run: () => askRename(one) });
+    if (one) items.push({ label: t('files.menu.rename'), icon: 'edit', kbd: 'F2', run: () => askRename(one) });
     if (h) {
-      if (one) items.push({ label: 'Create symlink…', icon: 'link', run: () => askSymlink(one) });
-      items.push({ label: 'Permissions…', icon: 'perm', run: () => askChmod(sel) });
-      if (one && one.kind === 'file') items.push({ label: 'Checksum (SHA-256)', icon: 'shield', run: () => checksum(paths[0]) });
-      items.push({ label: 'Compress…', icon: 'layers', run: () => askCompress(paths) });
-      if (one && one.kind === 'file' && isArchive(one.name)) items.push({ label: 'Extract here', icon: 'archive', run: () => extract(paths[0]) });
-      if (one) items.push({ label: 'Disk usage', icon: 'chart', run: () => diskUsage(paths[0]) });
+      if (one) items.push({ label: t('files.menu.symlink'), icon: 'link', run: () => askSymlink(one) });
+      items.push({ label: t('files.menu.permissions'), icon: 'perm', run: () => askChmod(sel) });
+      if (one && one.kind === 'file') items.push({ label: t('files.menu.checksum'), icon: 'shield', run: () => checksum(paths[0]) });
+      items.push({ label: t('files.menu.compress'), icon: 'layers', run: () => askCompress(paths) });
+      if (one && one.kind === 'file' && isArchive(one.name)) items.push({ label: t('files.menu.extract'), icon: 'archive', run: () => extract(paths[0]) });
+      if (one) items.push({ label: t('files.menu.diskUsage'), icon: 'chart', run: () => diskUsage(paths[0]) });
     }
     items.push({ separator: true });
-    items.push({ label: 'New folder…', icon: 'folder', run: askNewFolder });
-    items.push({ label: 'New file…', icon: 'file', run: askNewFile });
+    items.push({ label: t('files.menu.newFolder'), icon: 'folder', run: askNewFolder });
+    items.push({ label: t('files.menu.newFile'), icon: 'file', run: askNewFile });
     items.push({ separator: true });
-    items.push({ label: h ? 'Delete…' : 'Move to trash…', icon: 'trash', kbd: 'Del', danger: true, run: () => askDelete(paths) });
-    if (one) items.push({ label: 'Properties', icon: 'info', run: () => (info = { k: 'props', path: paths[0], entry: one }) });
+    items.push({ label: h ? t('files.menu.delete') : t('files.menu.trash'), icon: 'trash', kbd: 'Del', danger: true, run: () => askDelete(paths) });
+    if (one) items.push({ label: t('files.menu.properties'), icon: 'info', run: () => (info = { k: 'props', path: paths[0], entry: one }) });
     store.openMenu(ev, items);
   }
 
@@ -1096,16 +1101,16 @@
     if (!cwd) return;
     const h = hostId;
     const items: MenuItem[] = [
-      { label: 'New folder…', icon: 'folder', run: askNewFolder },
-      { label: 'New file…', icon: 'file', run: askNewFile },
-      ...(h ? [{ label: 'Upload files here…', icon: 'upload', run: uploadHere }] : []),
+      { label: t('files.menu.newFolder'), icon: 'folder', run: askNewFolder },
+      { label: t('files.menu.newFile'), icon: 'file', run: askNewFile },
+      ...(h ? [{ label: t('files.menu.uploadHere'), icon: 'upload', run: uploadHere }] : []),
       { separator: true },
-      { label: 'Refresh', icon: 'refresh', kbd: 'F5', run: () => refresh() },
-      { label: showHidden ? 'Hide hidden files' : 'Show hidden files', icon: 'eye', run: toggleHidden },
-      { label: 'Copy folder path', icon: 'copy', run: () => copyPaths([cwd]) },
-      ...(h ? [{ label: 'Disk usage of this folder', icon: 'chart', run: () => diskUsage(cwd) }] : []),
-      { label: 'Open a terminal here', icon: 'term', run: () => (h ? terminalHere(cwd) : store.openLocal({ cwd, title: baseName(cwd) || 'Local' })) },
-      ...(h && compact ? [{ label: 'Open in a full SFTP tab', icon: 'external', run: () => store.openSftp(h, cwd) }] : []),
+      { label: t('common.actions.refresh'), icon: 'refresh', kbd: 'F5', run: () => refresh() },
+      { label: showHidden ? t('files.bar.hideHidden') : t('files.bar.showHidden'), icon: 'eye', run: toggleHidden },
+      { label: t('files.menu.copyFolderPath'), icon: 'copy', run: () => copyPaths([cwd]) },
+      ...(h ? [{ label: t('files.menu.diskUsageHere'), icon: 'chart', run: () => diskUsage(cwd) }] : []),
+      { label: t('files.menu.terminalHere'), icon: 'term', run: () => (h ? terminalHere(cwd) : store.openLocal({ cwd, title: baseName(cwd) || t('files.localTab') })) },
+      ...(h && compact ? [{ label: t('files.menu.openFullTab'), icon: 'external', run: () => store.openSftp(h, cwd) }] : []),
       ...(compact ? [{ separator: true }, ...bookmarkItems()] : []),
     ];
     store.openMenu(ev, items);
@@ -1285,12 +1290,12 @@
   onmouseup={mouseNav}
   onauxclick={(e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); }}
   role="region"
-  aria-label={label || (remote ? 'Remote files' : 'Local files')}
+  aria-label={label || (remote ? t('files.pane.remote') : t('files.pane.local'))}
 >
   <div class="bar">
     {#if label}
       {#if onlabel}
-        <button class="lbl btnlbl" onclick={onlabel} title="Switch">
+        <button class="lbl btnlbl" onclick={onlabel} title={t('files.bar.switch')}>
           <Icon name={remote ? 'server' : 'home'} size={14} />
           <span class="ellipsis">{label}</span>
           {#if remote && env !== 'none'}<span class="badge {env}">{env === 'production' ? 'prod' : env}</span>{/if}
@@ -1305,9 +1310,9 @@
       {/if}
     {/if}
     <div class="nav">
-      <button class="iconbtn" title="Back (Alt+Left)" disabled={hIndex <= 0} onclick={back}><Icon name="chevl" size={14} /></button>
-      <button class="iconbtn" title="Forward (Alt+Right)" disabled={hIndex >= hist.length - 1} onclick={forward}><Icon name="chev" size={14} /></button>
-      <button class="iconbtn" title="Up one folder (Backspace or Alt+Up)" disabled={!hasUp} onclick={up}><Icon name="up" size={14} /></button>
+      <button class="iconbtn" title={t('files.bar.back')} disabled={hIndex <= 0} onclick={back}><Icon name="chevl" size={14} /></button>
+      <button class="iconbtn" title={t('files.bar.forward')} disabled={hIndex >= hist.length - 1} onclick={forward}><Icon name="chev" size={14} /></button>
+      <button class="iconbtn" title={t('files.bar.up')} disabled={!hasUp} onclick={up}><Icon name="up" size={14} /></button>
     </div>
     {#if editing}
       <input
@@ -1317,10 +1322,10 @@
         onblur={() => (editing = false)}
         use:focusSelect
         spellcheck="false"
-        aria-label="Folder path"
+        aria-label={t('files.bar.path')}
       />
     {:else}
-      <div class="crumbs" bind:this={crumbEl} onclick={startEdit} role="button" tabindex="-1" onkeydown={() => {}} title="Click or press Ctrl+L to type a path">
+      <div class="crumbs" bind:this={crumbEl} onclick={startEdit} role="button" tabindex="-1" onkeydown={() => {}} title={t('files.bar.pathHint')}>
         {#each crumbList as c, i (c.path)}
           {#if i > 0}<i>›</i>{/if}
           <button
@@ -1336,22 +1341,22 @@
     {/if}
     {#if !compact}
       <div class="bm">
-        <button class="iconbtn" class:on={bookmarked} title={bookmarked ? 'Remove this folder from bookmarks' : 'Bookmark this folder'} aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark this folder'} aria-pressed={bookmarked} disabled={!cwd} onclick={toggleBm}>
+        <button class="iconbtn" class:on={bookmarked} title={bookmarked ? t('files.bookmarks.removeFromBookmarks') : t('files.bookmarks.add')} aria-label={bookmarked ? t('files.bookmarks.removeBookmark') : t('files.bookmarks.add')} aria-pressed={bookmarked} disabled={!cwd} onclick={toggleBm}>
           <Icon name="star" size={14} class={bookmarked ? 'filled' : ''} />
         </button>
-        <button class="iconbtn bmlist" title="Bookmarks" aria-label="Bookmarks" aria-haspopup="menu" onclick={bookmarkMenu}><Icon name="chevd" size={12} /></button>
+        <button class="iconbtn bmlist" title={t('files.bookmarks.title')} aria-label={t('files.bookmarks.title')} aria-haspopup="menu" onclick={bookmarkMenu}><Icon name="chevd" size={12} /></button>
       </div>
     {/if}
     <div class="tools">
-      <button class="iconbtn" class:on={filterOpen || !!filter} title="Filter" onclick={() => (filterOpen = !filterOpen || !!filter)}><Icon name="filter" size={14} /></button>
-      <button class="iconbtn" class:on={showHidden} title={showHidden ? 'Hide hidden files' : 'Show hidden files'} onclick={toggleHidden}><Icon name="eye" size={14} /></button>
+      <button class="iconbtn" class:on={filterOpen || !!filter} title={t('files.bar.filter')} onclick={() => (filterOpen = !filterOpen || !!filter)}><Icon name="filter" size={14} /></button>
+      <button class="iconbtn" class:on={showHidden} title={showHidden ? t('files.bar.hideHidden') : t('files.bar.showHidden')} onclick={toggleHidden}><Icon name="eye" size={14} /></button>
       {#if remote && compact}
-        <button class="iconbtn" title="Upload files here" onclick={uploadHere} disabled={!cwd}><Icon name="upload" size={14} /></button>
+        <button class="iconbtn" title={t('files.bar.uploadHere')} onclick={uploadHere} disabled={!cwd}><Icon name="upload" size={14} /></button>
       {/if}
-      <button class="iconbtn" title="Refresh (F5)" onclick={() => refresh()} disabled={!cwd && !error}>
+      <button class="iconbtn" title={t('files.bar.refresh')} onclick={() => refresh()} disabled={!cwd && !error}>
         {#if loading && entries.length}<span class="spinner"></span>{:else}<Icon name="refresh" size={14} />{/if}
       </button>
-      <button class="iconbtn" title="More" onclick={(e) => paneMenu(e)}><Icon name="more" size={14} /></button>
+      <button class="iconbtn" title={t('files.bar.more')} onclick={(e) => paneMenu(e)}><Icon name="more" size={14} /></button>
     </div>
   </div>
 
@@ -1360,7 +1365,7 @@
       <Icon name="filter" size={13} />
       <input
         class="finput"
-        placeholder="Filter by name (* and ? work)"
+        placeholder={t('files.filter.placeholder')}
         bind:value={filter}
         onkeydown={(e) => {
           if (e.key === 'Escape') {
@@ -1374,10 +1379,10 @@
           }
         }}
         spellcheck="false"
-        aria-label="Filter files"
+        aria-label={t('files.filter.label')}
       />
-      {#if filter}<span class="mut">{list.length} match{list.length === 1 ? '' : 'es'}</span>{/if}
-      <button class="iconbtn" title="Clear filter" onclick={() => { filter = ''; filterOpen = false; }}><Icon name="x" size={13} /></button>
+      {#if filter}<span class="mut">{t('files.filter.matches', { count: list.length })}</span>{/if}
+      <button class="iconbtn" title={t('files.filter.clear')} onclick={() => { filter = ''; filterOpen = false; }}><Icon name="x" size={13} /></button>
     </div>
   {/if}
 
@@ -1395,22 +1400,22 @@
     }}
     tabindex="0"
     role="grid"
-    aria-label="Files"
+    aria-label={t('files.pane.list')}
     aria-rowcount={list.length}
     style="--rh:{RH}px"
   >
     {#if error && !entries.length}
       <div class="state">
         <Icon name="alert" size={22} class="errico" />
-        <b>Could not open {errorPath ? shownName(errorPath) : 'the folder'}</b>
+        <b>{errorPath ? t('files.state.openFailedPath', { path: shownName(errorPath) }) : t('files.state.openFailed')}</b>
         <p class="mut selectable">{error}</p>
         <div class="row">
-          <button class="btn pri sm" onclick={retry}><Icon name="refresh" size={13} />Retry</button>
-          {#if errorPath}<button class="btn sm" onclick={goHome}><Icon name="home" size={13} />Home folder</button>{/if}
+          <button class="btn pri sm" onclick={retry}><Icon name="refresh" size={13} />{t('common.actions.retry')}</button>
+          {#if errorPath}<button class="btn sm" onclick={goHome}><Icon name="home" size={13} />{t('files.state.homeFolder')}</button>{/if}
         </div>
       </div>
     {:else if loading && !entries.length}
-      <div class="state"><span class="spinner big"></span><span class="mut">{remote ? `Opening ${host?.label ?? 'the server'}…` : 'Loading…'}</span></div>
+      <div class="state"><span class="spinner big"></span><span class="mut">{remote ? t('files.state.opening', { name: host?.label ?? t('files.place.theServer') }) : t('common.state.loading')}</span></div>
     {:else}
       <table class="fl">
         <colgroup>
@@ -1423,8 +1428,8 @@
           <tr>
             {#each cols as k (k)}
               <th class:sorted={sortKey === k} aria-sort={sortKey === k ? (sortDir > 0 ? 'ascending' : 'descending') : 'none'}>
-                <button class="sorth" onclick={() => sortBy(k)} title="Sort by {k === 'name' ? 'name' : k === 'size' ? 'size' : k === 'mtime' ? 'date modified' : 'permissions'}">
-                  {k === 'name' ? 'Name' : k === 'size' ? 'Size' : k === 'mtime' ? 'Modified' : 'Permissions'}
+                <button class="sorth" onclick={() => sortBy(k)} title={t(`files.sortBy.${k}`)}>
+                  {t(`files.columns.${k}`)}
                   {#if sortKey === k}<span class="arrow">{sortDir > 0 ? '▲' : '▼'}</span>{/if}
                 </button>
               </th>
@@ -1460,7 +1465,7 @@
               ondragend={dragEnd}
             >
               <td>
-                <span class="nm" class:sus title={sus ? 'This name contains unusual or invisible characters (shown escaped). It may be trying to look like another file.' : undefined}>
+                <span class="nm" class:sus title={sus ? t('files.suspicious.row') : undefined}>
                   <Icon name={fileIcon(e)} size={15} />
                   <span class="n">{entryName(e)}</span>
                   {#if e.kind === 'symlink' && e.linkTarget}<span class="lt">→ {shownName(e.linkTarget)}</span>{/if}
@@ -1468,7 +1473,7 @@
                 </span>
               </td>
               <td>{dir ? '—' : fmtBytes(e.size)}</td>
-              <td title={e.mtime ? new Date(e.mtime * 1000).toLocaleString() : undefined}>{fmtDate(e.mtime)}</td>
+              <td title={e.mtime ? fmtDateTime(e.mtime * 1000) : undefined}>{fmtDate(e.mtime)}</td>
               {#if !compact}<td class="perm" title="{e.owner}:{e.group}">{e.permString}</td>{/if}
             </tr>
           {/each}
@@ -1477,28 +1482,28 @@
       </table>
       {#if !list.length}
         <div class="state small">
-          <span class="mut">{filter ? 'No files match the filter' : view.hidden ? `Only hidden files here (${view.hidden})` : 'This folder is empty'}</span>
-          {#if !filter && view.hidden}<button class="btn sm" onclick={toggleHidden}>Show hidden files</button>{/if}
+          <span class="mut">{filter ? t('files.state.noMatch') : view.hidden ? t('files.state.onlyHidden', { count: view.hidden }) : t('files.state.empty')}</span>
+          {#if !filter && view.hidden}<button class="btn sm" onclick={toggleHidden}>{t('files.bar.showHidden')}</button>{/if}
           {#if !filter && !view.hidden && cwd}
             <div class="row acts">
-              {#if remote}<button class="btn sm" onclick={uploadHere}><Icon name="upload" size={13} />Upload…</button>{/if}
-              <button class="btn sm" onclick={askNewFile}><Icon name="file" size={13} />New file</button>
-              <button class="btn sm" onclick={askNewFolder}><Icon name="folder" size={13} />New folder</button>
+              {#if remote}<button class="btn sm" onclick={uploadHere}><Icon name="upload" size={13} />{t('files.state.upload')}</button>{/if}
+              <button class="btn sm" onclick={askNewFile}><Icon name="file" size={13} />{t('files.newFile')}</button>
+              <button class="btn sm" onclick={askNewFolder}><Icon name="folder" size={13} />{t('files.newFolder')}</button>
             </div>
           {/if}
         </div>
       {/if}
       {#if error}
-        <div class="banner err inline"><Icon name="alert" size={14} /><span class="grow ellipsis" title={error}>{error}</span><button class="btn sm" onclick={retry}>Retry</button></div>
+        <div class="banner err inline"><Icon name="alert" size={14} /><span class="grow ellipsis" title={error}>{error}</span><button class="btn sm" onclick={retry}>{t('common.actions.retry')}</button></div>
       {/if}
     {/if}
   </div>
 
   <div class="foot">
-    <span>{list.length.toLocaleString()} item{list.length === 1 ? '' : 's'}{view.hidden && !showHidden ? ` · ${view.hidden} hidden` : ''}</span>
-    {#if selStats.n}<span class="acc">· {selStats.n} selected{selStats.bytes ? ` · ${fmtBytes(selStats.bytes)}` : ''}</span>{/if}
+    <span>{t('common.count.items', { count: list.length })}{view.hidden && !showHidden ? ` · ${t('files.status.hidden', { count: view.hidden })}` : ''}</span>
+    {#if selStats.n}<span class="acc">· {t('common.count.selected', { count: selStats.n })}{selStats.bytes ? ` · ${fmtBytes(selStats.bytes)}` : ''}</span>{/if}
     <span class="grow"></span>
-    {#if osOver || dropActive}<span class="acc">Drop to {remote ? 'upload' : 'download'} here</span>{/if}
+    {#if osOver || dropActive}<span class="acc">{remote ? t('files.status.dropUpload') : t('files.status.dropDownload')}</span>{/if}
   </div>
 </div>
 
@@ -1508,71 +1513,71 @@
 
 {#if info?.k === 'sum'}
   {@const s = info}
-  <Modal title="SHA-256 checksum" icon="shield" width={560} onclose={() => (info = null)}>
+  <Modal title={t('files.checksum.title')} icon="shield" width={560} onclose={() => (info = null)}>
     <p class="mut ellipsis">{shownName(s.path)}</p>
     {#if s.error}
       <div class="banner err"><Icon name="alert" size={14} />{s.error}</div>
     {:else if s.value === null}
-      <div class="row"><span class="spinner"></span><span class="mut">Computing on the server…</span></div>
+      <div class="row"><span class="spinner"></span><span class="mut">{t('files.checksum.computing')}</span></div>
     {:else}
       <code class="hash selectable">{s.value}</code>
       <div class="field">
-        <label for="wm-sum-cmp">Compare with</label>
-        <input id="wm-sum-cmp" class="input mono" placeholder="Paste the expected checksum" bind:value={sumCompare} spellcheck="false" />
+        <label for="wm-sum-cmp">{t('files.checksum.compare')}</label>
+        <input id="wm-sum-cmp" class="input mono" placeholder={t('files.checksum.comparePlaceholder')} bind:value={sumCompare} spellcheck="false" />
         {#if sumCompare.trim()}
           {#if sumCompare.trim().toLowerCase() === s.value.toLowerCase()}
-            <span class="chip ok"><Icon name="check" size={12} />Matches</span>
+            <span class="chip ok"><Icon name="check" size={12} />{t('files.checksum.matches')}</span>
           {:else}
-            <span class="chip"><Icon name="x" size={12} />Does not match</span>
+            <span class="chip"><Icon name="x" size={12} />{t('files.checksum.noMatch')}</span>
           {/if}
         {/if}
       </div>
     {/if}
     {#snippet footer()}
       <span class="grow"></span>
-      {#if s.value}<button class="btn" onclick={() => s.value && copyText(s.value).then(() => store.toast('success', 'Checksum copied'))}><Icon name="copy" size={14} />Copy</button>{/if}
-      <button class="btn pri" onclick={() => (info = null)}>Done</button>
+      {#if s.value}<button class="btn" onclick={() => s.value && copyText(s.value).then(() => store.toast('success', t('files.checksum.copied')))}><Icon name="copy" size={14} />{t('common.actions.copy')}</button>{/if}
+      <button class="btn pri" onclick={() => (info = null)}>{t('common.actions.done')}</button>
     {/snippet}
   </Modal>
 {:else if info?.k === 'du'}
   {@const d = info}
-  <Modal title="Disk usage" icon="chart" width={440} onclose={() => (info = null)}>
+  <Modal title={t('files.du.title')} icon="chart" width={440} onclose={() => (info = null)}>
     <p class="mut ellipsis">{shownName(d.path)}</p>
     {#if d.error}
       <div class="banner err"><Icon name="alert" size={14} />{d.error}</div>
     {:else if d.bytes === null}
-      <div class="row"><span class="spinner"></span><span class="mut">Measuring on the server…</span></div>
+      <div class="row"><span class="spinner"></span><span class="mut">{t('files.du.measuring')}</span></div>
     {:else}
-      <div class="du"><b>{fmtBytes(d.bytes)}</b><span class="mut">{d.bytes.toLocaleString()} bytes on disk</span></div>
+      <div class="du"><b>{fmtBytes(d.bytes)}</b><span class="mut">{t('files.du.bytes', { count: d.bytes })}</span></div>
     {/if}
     {#snippet footer()}
       <span class="grow"></span>
-      <button class="btn pri" onclick={() => (info = null)}>Done</button>
+      <button class="btn pri" onclick={() => (info = null)}>{t('common.actions.done')}</button>
     {/snippet}
   </Modal>
 {:else if info?.k === 'props'}
   {@const p = info}
   {@const e = p.entry}
-  <Modal title="Properties" icon="info" width={520} onclose={() => (info = null)}>
+  <Modal title={t('files.props.title')} icon="info" width={520} onclose={() => (info = null)}>
     <div class="kv selectable">
-      <span>Name</span><code class:sus={e.suspiciousName || hasUnsafeChars(e.name)}>{entryName(e)}</code>
-      <span>Path</span><code>{shownName(p.path)}</code>
-      <span>Location</span><span>{remote ? (host?.label ?? 'Server') : 'This computer'}</span>
-      <span>Type</span><span>{kindLabel(e)}</span>
-      {#if e.kind === 'symlink'}<span>Points to</span><code>{shownName(e.linkTarget ?? '—')}</code>{/if}
-      <span>Size</span><span>{isDirLike(e) ? '—' : `${fmtBytes(e.size)} (${e.size.toLocaleString()} bytes)`}</span>
-      <span>Modified</span><span>{e.mtime ? new Date(e.mtime * 1000).toLocaleString() : '—'}</span>
-      <span>Permissions</span><code>{e.permString} · {octal(e.permissions)}</code>
-      <span>Owner</span><span>{e.owner || '—'}{e.group ? ` · group ${e.group}` : ''}</span>
+      <span>{t('files.props.name')}</span><code class:sus={e.suspiciousName || hasUnsafeChars(e.name)}>{entryName(e)}</code>
+      <span>{t('files.props.path')}</span><code>{shownName(p.path)}</code>
+      <span>{t('files.props.location')}</span><span>{remote ? (host?.label ?? t('files.props.server')) : t('files.props.thisComputer')}</span>
+      <span>{t('files.props.type')}</span><span>{kindLabel(e)}</span>
+      {#if e.kind === 'symlink'}<span>{t('files.props.target')}</span><code>{shownName(e.linkTarget ?? '—')}</code>{/if}
+      <span>{t('files.props.size')}</span><span>{isDirLike(e) ? '—' : t('files.props.sizeValue', { size: fmtBytes(e.size), count: e.size })}</span>
+      <span>{t('files.props.modified')}</span><span>{e.mtime ? fmtDateTime(e.mtime * 1000) : '—'}</span>
+      <span>{t('files.props.permissions')}</span><code>{e.permString} · {octal(e.permissions)}</code>
+      <span>{t('files.props.owner')}</span><span>{e.group ? t('files.props.ownerGroup', { owner: e.owner || '—', group: e.group }) : e.owner || '—'}</span>
     </div>
     {#if e.suspiciousName || hasUnsafeChars(e.name)}
-      <div class="banner warn"><Icon name="alert" size={14} />This name contains unusual or invisible characters. They are shown escaped so the name cannot pretend to be another file.</div>
+      <div class="banner warn"><Icon name="alert" size={14} />{t('files.suspicious.props')}</div>
     {/if}
     {#snippet footer()}
-      <button class="btn" onclick={() => copyPaths([p.path])}><Icon name="copy" size={14} />Copy path</button>
-      {#if remote && isDirLike(e)}<button class="btn" onclick={() => diskUsage(p.path)}><Icon name="chart" size={14} />Disk usage</button>{/if}
+      <button class="btn" onclick={() => copyPaths([p.path])}><Icon name="copy" size={14} />{t('files.menu.copyPath')}</button>
+      {#if remote && isDirLike(e)}<button class="btn" onclick={() => diskUsage(p.path)}><Icon name="chart" size={14} />{t('files.menu.diskUsage')}</button>{/if}
       <span class="grow"></span>
-      <button class="btn pri" onclick={() => (info = null)}>Close</button>
+      <button class="btn pri" onclick={() => (info = null)}>{t('common.actions.close')}</button>
     {/snippet}
   </Modal>
 {/if}

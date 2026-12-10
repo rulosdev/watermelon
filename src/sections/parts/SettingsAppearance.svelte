@@ -2,6 +2,7 @@
   // Accent color (10 presets + custom) and light/dark/system, with a live preview.
   import Icon from '../../components/Icon.svelte';
   import Logo from '../../components/Logo.svelte';
+  import { t } from '../../lib/i18n.svelte';
   import { ACCENTS, contrastFg, store } from '../../lib/state.svelte';
   import type * as T from '../../lib/types';
 
@@ -46,22 +47,23 @@
     }
   }
 
+  // label is a getter, so it follows the UI language
   const MOTIONS: { id: T.Settings['motion']; label: string }[] = [
-    { id: 'system', label: 'Follow system' },
-    { id: 'full', label: 'Full' },
-    { id: 'reduced', label: 'Reduced' },
+    { id: 'system', get label() { return t('settings.appearance.followSystem'); } },
+    { id: 'full', get label() { return t('settings.appearance.motionFull'); } },
+    { id: 'reduced', get label() { return t('settings.appearance.motionReduced'); } },
   ];
 
   const MODES: { id: T.Settings['appearance']; label: string; icon: string }[] = [
-    { id: 'dark', label: 'Dark', icon: 'monitor' },
-    { id: 'light', label: 'Light', icon: 'monitor' },
-    { id: 'system', label: 'Follow system', icon: 'gear' },
+    { id: 'dark', get label() { return t('common.state.dark'); }, icon: 'monitor' },
+    { id: 'light', get label() { return t('common.state.light'); }, icon: 'monitor' },
+    { id: 'system', get label() { return t('settings.appearance.followSystem'); }, icon: 'gear' },
   ];
 </script>
 
 <div class="field">
-  <span class="label">Accent color{#if preset} · {preset.name}{:else} · custom{/if}</span>
-  <div class="sws" role="radiogroup" aria-label="Accent color">
+  <span class="label">{preset ? t('settings.appearance.accentNamed', { name: preset.name }) : t('settings.appearance.accentCustom')}</span>
+  <div class="sws" role="radiogroup" aria-label={t('settings.appearance.accent')}>
     {#each ACCENTS as a (a.hex)}
       <button
         class="sw"
@@ -77,18 +79,18 @@
   </div>
   {#if !compact}
     <div class="custom">
-      <label class="picker" title="Pick any color">
-        <input type="color" value={accent.length === 7 ? accent : '#c41e3a'} oninput={(e) => previewAccent(e.currentTarget.value)} aria-label="Custom accent color" />
+      <label class="picker" title={t('settings.appearance.pickAny')}>
+        <input type="color" value={accent.length === 7 ? accent : '#c41e3a'} oninput={(e) => previewAccent(e.currentTarget.value)} aria-label={t('settings.appearance.customLabel')} />
       </label>
-      <input class="input mono hex" bind:value={hexText} onchange={hexCommit} onkeydown={(e) => e.key === 'Enter' && hexCommit()} aria-label="Accent color as hex" aria-invalid={hexError} maxlength="7" />
-      {#if hexError}<span class="err">Use a hex color like #C41E3A</span>{:else}<span class="hint">Any color works; text on it switches between white and dark for contrast.</span>{/if}
+      <input class="input mono hex" bind:value={hexText} onchange={hexCommit} onkeydown={(e) => e.key === 'Enter' && hexCommit()} aria-label={t('settings.appearance.hexLabel')} aria-invalid={hexError} maxlength="7" />
+      {#if hexError}<span class="err">{t('settings.appearance.hexError')}</span>{:else}<span class="hint">{t('settings.appearance.hexHint')}</span>{/if}
     </div>
   {/if}
 </div>
 
 <div class="field">
-  <span class="label">Appearance</span>
-  <div class="seg" role="radiogroup" aria-label="Appearance">
+  <span class="label">{t('settings.appearance.theme')}</span>
+  <div class="seg" role="radiogroup" aria-label={t('settings.appearance.theme')}>
     {#each MODES as m (m.id)}
       <button class:on={appearance === m.id} role="radio" aria-checked={appearance === m.id} onclick={() => store.patchSettings((s) => (s.appearance = m.id))}>{m.label}</button>
     {/each}
@@ -97,26 +99,26 @@
 
 {#if !compact}
   <div class="field">
-    <span class="label">Motion</span>
-    <div class="seg" role="radiogroup" aria-label="Motion">
+    <span class="label">{t('settings.appearance.motion')}</span>
+    <div class="seg" role="radiogroup" aria-label={t('settings.appearance.motion')}>
       {#each MOTIONS as m (m.id)}
         <button class:on={motion === m.id} role="radio" aria-checked={motion === m.id} onclick={() => store.patchSettings((s) => (s.motion = m.id))}>{m.label}</button>
       {/each}
     </div>
-    <span class="hint">Reduced turns off slides and fades. Follow system uses your desktop's reduce-motion setting.</span>
+    <span class="hint">{t('settings.appearance.motionHint')}</span>
   </div>
 {/if}
 
 {#if !compact}
   <div class="field">
-    <span class="label">Preview</span>
+    <span class="label">{t('settings.appearance.preview')}</span>
     <div class="pv" aria-hidden="true">
-      <div class="pvbar"><Logo size={16} /><span>Watermelon</span><span class="grow"></span><span class="kbd">Ctrl K</span></div>
+      <div class="pvbar"><Logo size={16} /><span>{t('common.appName')}</span><span class="grow"></span><span class="kbd">Ctrl K</span></div>
       <div class="pvbody">
         <div class="pvtabs"><span class="t on">prod-api-01 <span class="badge production">prod</span></span><span class="t">staging-web</span></div>
         <div class="pvterm"><span class="pu">deploy@prod-api-01</span>:<span class="pb">~</span>$ systemctl is-active api<br />active<br /><span class="pu">deploy@prod-api-01</span>:<span class="pb">~</span>$ <span class="cur"></span></div>
         <div class="row pvrow">
-          <span class="btn pri sm">Connect</span><span class="btn sm">Open SFTP</span><span class="chip">in agent</span><span class="chip ok">running</span><span class="toggle on"></span>
+          <span class="btn pri sm">{t('common.actions.connect')}</span><span class="btn sm">{t('settings.appearance.previewOpenSftp')}</span><span class="chip">{t('settings.appearance.previewInAgent')}</span><span class="chip ok">{t('settings.appearance.previewRunning')}</span><span class="toggle on"></span>
         </div>
       </div>
     </div>

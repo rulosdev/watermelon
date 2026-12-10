@@ -1,0 +1,164 @@
+{
+  "title": "Snippets",
+  "sub": {
+    "one": "{count} snippet · ejecútalo en uno o varios hosts",
+    "other": "{count} snippets · ejecútalos en uno o varios hosts"
+  },
+  "importExport": "Importar / Exportar",
+  "new": "Nuevo snippet",
+  "search": "Buscar snippets",
+  "allTags": "Todos",
+  "newName": "Nuevo snippet",
+  "copyName": "{name} (copia)",
+  "copyNameN": "{name} (copia {n})",
+  "duplicated": "Duplicado como “{name}”",
+  "duplicateFailed": "No se duplicó el snippet",
+  "saved": "Se guardó “{name}”",
+  "fallbackName": "Snippet",
+  "copyFailed": "No se pudo copiar",
+  "discard": {
+    "title": "¿Descartar los cambios?",
+    "named": "No se guardaron tus cambios en “{name}”.",
+    "this": "No se guardaron tus cambios en este snippet.",
+    "confirm": "Descartar"
+  },
+  "export": {
+    "one": "Exportar “{name}”",
+    "all": "Exportar snippets",
+    "done": {
+      "one": "Se exportó {count} snippet",
+      "other": "Se exportaron {count} snippets"
+    },
+    "failed": "No se pudo exportar"
+  },
+  "import": {
+    "title": "Importar snippets",
+    "filter": "Snippets (JSON)",
+    "done": {
+      "one": "Se importó {count} snippet",
+      "other": "Se importaron {count} snippets"
+    },
+    "none": "No hay snippets nuevos en ese archivo",
+    "skipped": "Se omitieron los snippets con el mismo nombre y comando.",
+    "failed": "No se pudo importar"
+  },
+  "menu": {
+    "import": "Importar desde un archivo JSON…",
+    "exportAll": "Exportar todos los snippets…",
+    "exportOne": "Exportar “{name}”…",
+    "exportTag": "Exportar con la etiqueta “{tag}”…"
+  },
+  "validate": {
+    "name": "El snippet necesita un nombre.",
+    "command": "El comando está vacío.",
+    "placeholder": "A una variable le falta el }} de cierre."
+  },
+  "delete": {
+    "done": "Se eliminó “{name}”",
+    "restoreFailed": "No se restauró el snippet",
+    "failed": "No se eliminó el snippet",
+    "title": "¿Eliminar “{name}”?",
+    "confirm": "Eliminar snippet",
+    "body": "El snippet se elimina de este dispositivo. Puedes deshacerlo justo después.",
+    "bodySynced": "El snippet se elimina de este dispositivo y de los dispositivos sincronizados. Puedes deshacerlo justo después."
+  },
+  "list": {
+    "vars": {
+      "one": "{count} variable",
+      "other": "{count} variables"
+    },
+    "noMatch": "Ningún snippet coincide."
+  },
+  "empty": {
+    "title": "Aún no hay snippets",
+    "body": "Guarda los comandos que escribes a menudo. Usa {example} para los valores que se piden al ejecutarlos.",
+    "import": "Importar…"
+  },
+  "editor": {
+    "edit": "Editar snippet",
+    "unsaved": "sin guardar",
+    "duplicateHint": "Guardar una copia y editarla",
+    "name": "Nombre",
+    "tags": "Etiquetas",
+    "description": "Descripción",
+    "descriptionPlaceholder": "Qué hace y cuándo usarlo",
+    "command": "Comando",
+    "preview": "Vista previa del comando",
+    "hint": "Las variables como {example} se piden al ejecutar el snippet. Ctrl+Enter ejecuta, Ctrl+S guarda."
+  },
+  "run": {
+    "title": "Ejecutar",
+    "on": "Ejecutar en",
+    "modeTerminal": "Terminal activa",
+    "modeHosts": "Hosts seleccionados",
+    "modeFolder": "Carpeta",
+    "toTerminal": "Enviar a la terminal",
+    "onHosts": {
+      "one": "Ejecutar en {count} host",
+      "other": "Ejecutar en {count} hosts"
+    },
+    "includesProd": {
+      "one": "Incluye {count} host de producción: pide confirmación antes",
+      "other": "Incluye {count} hosts de producción: pide confirmación antes"
+    },
+    "finished": "“{name}” terminó",
+    "failed": "No se pudo ejecutar"
+  },
+  "target": {
+    "typesInto": "Escribe el comando en <b>{title}</b>",
+    "switches": "y cambia a esa pestaña",
+    "noTerminal": "Abre primero una pestaña de terminal o ejecuta en hosts en segundo plano.",
+    "remove": "Quitar {name}",
+    "noHosts": "Ningún host elegido.",
+    "chooseHosts": "Elegir hosts…",
+    "chooseFolder": "Elige una carpeta…",
+    "inFolder": {
+      "one": "{count} host en {path}, incluidas las subcarpetas",
+      "other": "{count} hosts en {path}, incluidas las subcarpetas"
+    }
+  },
+  "results": {
+    "running": "Ejecutando…",
+    "last": "Última ejecución",
+    "succeeded": {
+      "one": "{count} correcto",
+      "other": "{count} correctos"
+    },
+    "failed": {
+      "one": "{count} falló",
+      "other": "{count} fallaron"
+    },
+    "notReached": {
+      "one": "{count} no alcanzado",
+      "other": "{count} no alcanzados"
+    },
+    "notReachedOne": "no alcanzado",
+    "exit": "código {code}",
+    "clear": "Borrar resultados",
+    "runningOn": {
+      "one": "Ejecutando en {count} host…",
+      "other": "Ejecutando en {count} hosts…"
+    },
+    "copy": "Copiar salida",
+    "copyOf": "Copiar la salida de {name}",
+    "copied": "Salida de {name} copiada",
+    "noOutput": "sin salida"
+  },
+  "pick": {
+    "title": "Elige un snippet",
+    "body": "O crea uno: un comando con {example} que puedes ejecutar en una terminal o en muchos hosts a la vez.",
+    "placeholders": "variables"
+  },
+  "picker": {
+    "title": "Ejecutar en…",
+    "confirm": "Usar estos hosts"
+  },
+  "confirmRun": {
+    "title": "¿Ejecutar en producción?",
+    "confirm": "Ejecutar",
+    "body": {
+      "one": "Esto se ejecuta en {count} host de producción: <b>{names}</b>.",
+      "other": "Esto se ejecuta en {count} hosts de producción: <b>{names}</b>."
+    }
+  }
+}

@@ -15,6 +15,7 @@ use crate::error::{Error, Result, invalid};
 use crate::events::{AgentSession, Event};
 use crate::model::*;
 use crate::prompts::{AuthPrompt, PromptField};
+use crate::texts::{Said, Texts};
 use crate::sanitize::{join_remote, parent_remote, perm_string, shell_quote};
 use crate::{agents, import, keys, stats, sync, vault};
 
@@ -86,7 +87,14 @@ pub async fn run_on_hosts(core: &Arc<Core>, command: &str, vars: &BTreeMap<Strin
         host_ids.iter().filter_map(|id| resolve_in(d, id).ok()).filter(|r| r.environment == Environment::Production).map(|r| r.host.label).collect()
     })?;
     if !prod.is_empty() && !confirmed {
-        let ok = crate::prompts::confirm(core, "Run on production?", &format!("This runs on {} production host(s): {}.\n\n{cmd}", prod.len(), prod.join(", ")), "Run it").await;
+        let (count, hosts) = (prod.len().to_string(), prod.join(", "));
+        let ok = crate::prompts::confirm(
+            core,
+            Said::new("core.run.prod.title", &[], "Run on production?"),
+            Said::new("core.run.prod.message", &[("count", &count), ("hosts", &hosts), ("command", &cmd)], format!("This runs on {} production host(s): {}.\n\n{cmd}", prod.len(), hosts)),
+            Said::new("core.run.prod.action", &[], "Run it"),
+        )
+        .await;
         if !ok {
             return Err(Error::Cancelled);
         }
@@ -256,34 +264,39 @@ pub async fn search(core: &Arc<Core>, host_id: &str, dir: &str, pattern: &str) -
 
 // ------------------------------------------------------------------ keys
 
-async fn ask_new_passphrase(core: &Arc<Core>, title: &str, allow_empty: bool) -> Result<Option<Zeroizing<String>>> {
-    let mut error = None;
+async fn ask_new_passphrase(core: &Arc<Core>, title: Said, allow_empty: bool) -> Result<Option<Zeroizing<String>>> {
+    let mut error: Option<Said> = None;
     loop {
+        let mut tr = Texts::new().said("title", Some(&title)).with("field.0", "core.field.passphrase", &[]).with("field.1", "core.field.repeatPassphrase", &[]).said("error", error.as_ref());
+        if allow_empty {
+            tr = tr.with("instructions", "core.key.newPassphrase.emptyOk", &[]);
+        }
         let prompt = AuthPrompt {
             prompt_id: String::new(),
             kind: "newPassphrase".into(),
-            title: title.into(),
+            title: title.text.clone(),
             host: None,
             user: None,
             key_name: None,
             instructions: if allow_empty { "Leave both empty to store the key without a passphrase.".into() } else { String::new() },
             fields: vec![PromptField { label: "Passphrase".into(), echo: false }, PromptField { label: "Repeat passphrase".into(), echo: false }],
             can_remember: false,
-            error: error.clone(),
+            error: error.as_ref().map(|e| e.text.clone()),
             server_message: None,
+            tr,
         };
         let Some(ans) = core.prompts.ask_auth(core.sink.as_ref(), prompt).await else { return Err(Error::Cancelled) };
         let a = ans.answers.first().cloned().unwrap_or_default();
         let b = ans.answers.get(1).cloned().unwrap_or_default();
         if *a != *b {
-            error = Some("The passphrases don't match".into());
+            error = Some(Said::new("core.key.error.passphraseMismatch", &[], "The passphrases don't match"));
             continue;
         }
         if a.is_empty() {
             if allow_empty {
                 return Ok(None);
             }
-            error = Some("Enter a passphrase".into());
+            error = Some(Said::new("core.key.error.enterPassphrase", &[], "Enter a passphrase"));
             continue;
         }
         return Ok(Some(a));
@@ -294,7 +307,7 @@ pub async fn key_generate(core: &Arc<Core>, name: &str, algorithm: &str, comment
     let alg = algorithm.to_string();
     let cm = comment.to_string();
     let key = tokio::task::spawn_blocking(move || keys::generate(&alg, &cm)).await.map_err(|e| Error::Other(e.to_string()))??;
-    let pass = if protect { ask_new_passphrase(core, &format!("Passphrase for “{name}”"), false).await? } else { None };
+    let pass = if protect { ask_new_passphrase(core, Said::new("core.key.newPassphrase.title", &[("name", name)], format!("Passphrase for “{name}”")), false).await? } else { None };
     // Encrypting with a passphrase runs a slow KDF.
     let (c, name) = (core.clone(), name.to_string());
     tokio::task::spawn_blocking(move || c.key_add(&key, &name, pass.as_deref().map(|s| s.as_str()), None)).await.map_err(|e| Error::Other(e.to_string()))?
@@ -325,8 +338,13 @@ pub async fn key_import_file(core: &Arc<Core>, path: &str, name: Option<String>)
             instructions: "The key is stored in the vault with the same passphrase.".into(),
             fields: vec![PromptField { label: "Passphrase".into(), echo: false }],
             can_remember: false,
-            error: error.clone(),
+            error: error.as_ref().map(|e: &Said| e.text.clone()),
             server_message: None,
+            tr: Texts::new()
+                .with("title", "core.key.importPassphrase.title", &[("name", &fname)])
+                .with("instructions", "core.key.importPassphrase.instructions", &[])
+                .with("field.0", "core.field.passphrase", &[])
+                .said("error", error.as_ref()),
         };
         let Some(ans) = core.prompts.ask_auth(core.sink.as_ref(), prompt).await else { return Err(Error::Cancelled) };
         let pass = ans.answers.first().cloned().unwrap_or_default();
@@ -340,7 +358,7 @@ pub async fn key_import_file(core: &Arc<Core>, path: &str, name: Option<String>)
         .map_err(|e| Error::Other(e.to_string()))?;
         match res {
             Some(r) => return r,
-            None => error = Some("Wrong passphrase".into()),
+            None => error = Some(Said::new("core.key.error.wrongPassphrase", &[], "Wrong passphrase")),
         }
     }
     Err(Error::Auth("wrong passphrase".into()))
@@ -349,7 +367,7 @@ pub async fn key_import_file(core: &Arc<Core>, path: &str, name: Option<String>)
 pub async fn key_change_passphrase(core: &Arc<Core>, id: &str) -> Result<()> {
     let key = crate::ssh::load_key(core, id, true).await?;
     let (rec, _) = core.key_record(id)?;
-    let new = ask_new_passphrase(core, &format!("New passphrase for “{}”", rec.name), true).await?;
+    let new = ask_new_passphrase(core, Said::new("core.key.changePassphrase.title", &[("name", &rec.name)], format!("New passphrase for “{}”", rec.name)), true).await?;
     let has = new.is_some();
     let pem = tokio::task::spawn_blocking(move || keys::encode_openssh(&key, new.as_deref().map(|s| s.as_str()))).await.map_err(|e| Error::Other(e.to_string()))??;
     core.key_set_material(id, &pem, has)
@@ -1186,10 +1204,22 @@ fn sync_round(core: &Core) -> Result<sync::MergeReport> {
     for n in &report.new_devices {
         let by = n.added_by.as_deref().map(|b| format!(" by “{b}”")).unwrap_or_default();
         let via = n.via.as_deref().map(|v| format!(" (this device heard of it from “{v}”)")).unwrap_or_default();
+        let variant = match (&n.added_by, &n.via) {
+            (Some(_), Some(_)) => "bodyByVia",
+            (Some(_), None) => "bodyBy",
+            (None, Some(_)) => "bodyVia",
+            (None, None) => "body",
+        };
+        let (added_by, heard_via) = (n.added_by.clone().unwrap_or_default(), n.via.clone().unwrap_or_default());
         core.emit(Event::Notify {
             title: "A device joined your sync".into(),
             body: format!("“{}” ({}) was added{by}{via}. If you don't know it, revoke it in Sync & devices.", n.name, n.fingerprint),
             kind: "warning".into(),
+            tr: Texts::new().with("title", "core.sync.deviceJoined.title", &[]).with(
+                "body",
+                &format!("core.sync.deviceJoined.{variant}"),
+                &[("name", &n.name), ("fingerprint", &n.fingerprint), ("by", &added_by), ("via", &heard_via)],
+            ),
         });
     }
     sync::publish(&folder, &out)?;
@@ -1228,7 +1258,7 @@ pub async fn sync_pair(core: &Arc<Core>) -> Result<PairResult> {
         Err(e) if e.to_string() != SYNC_BUSY => return Err(e),
         _ => {}
     }
-    core.confirm_master_password("Show a code to add a device to sync.").await?;
+    core.confirm_master_password(Said::new("core.vault.reason.syncPairing", &[], "Show a code to add a device to sync.")).await?;
     let invite = Arc::new(core.read(|d| d.sync.as_ref().map(|st| st.invite()))?.ok_or_else(|| invalid("Sync isn't set up on this device"))?);
     let requests = |invite: Arc<sync::Invite>, folder: PathBuf| async move {
         tokio::task::spawn_blocking(move || invite.requests(&folder)).await.map_err(|e| Error::Other(e.to_string()))?
@@ -1241,6 +1271,7 @@ pub async fn sync_pair(core: &Arc<Core>) -> Result<PairResult> {
         secret: invite.code.clone(),
         qr_svg: Some(sync::qr_svg(&invite.code)),
         ack_label: None,
+        tr: Texts::new().with("title", "core.sync.pair.title", &[]).with("message", "core.sync.pair.message", &[]),
     };
     let waiting = async {
         loop {
@@ -1282,6 +1313,11 @@ pub async fn sync_pair(core: &Arc<Core>) -> Result<PairResult> {
                 ],
                 default_choice: "cancel".into(),
                 secure: true,
+                tr: Texts::new()
+                    .with("title", "core.sync.addDevice.title", &[("name", &name)])
+                    .with("message", "core.sync.addDevice.message", &[("code", &candidate.compare_code)])
+                    .with("choice.add", "core.sync.addDevice.add", &[])
+                    .with("choice.cancel", "core.sync.addDevice.cancel", &[]),
             },
         )
         .await;
@@ -1322,20 +1358,21 @@ pub async fn sync_join(core: &Arc<Core>, folder: &str) -> Result<sync::MergeRepo
     // Before the code is asked for: the membership must be kept once made.
     core.vault_check_current()?;
     let me = this_device(core);
-    let mut message = String::from("On a device that already syncs, open Sync & devices and choose Add a device. Type the code it shows.");
+    let mut message = Said::new("core.sync.join.message", &[], "On a device that already syncs, open Sync & devices and choose Add a device. Type the code it shows.");
     let joining = loop {
         let prompt = crate::prompts::TextPrompt {
             title: "Join an existing sync".into(),
-            message: message.clone(),
+            message: message.text.clone(),
             label: "Pairing code".into(),
             placeholder: "XXXXXX-XXXXXX-XXXXXX-XXXXXX-XXXXXX-XXXXXX-XXXXXX".into(),
             secret: false,
+            tr: Texts::new().with("title", "core.sync.join.title", &[]).said("message", Some(&message)).with("label", "core.sync.join.label", &[]),
         };
         let code = core.prompts.ask_text(core.sink.as_ref(), prompt).await.ok_or(Error::Cancelled)?;
         let (f, m) = (folder.clone(), me.clone());
         match tokio::task::spawn_blocking(move || sync::start_join(&f, &code, &m)).await.map_err(|e| Error::Other(e.to_string()))? {
             Ok(j) => break Arc::new(j),
-            Err(Error::Invalid(e)) => message = format!("{e}. Check the code and type it again."),
+            Err(Error::Invalid(e)) => message = Said::new("core.sync.join.retry", &[("error", &e)], format!("{e}. Check the code and type it again.")),
             Err(e) => return Err(e),
         }
     };
@@ -1347,6 +1384,7 @@ pub async fn sync_join(core: &Arc<Core>, folder: &str) -> Result<sync::MergeRepo
         secret: Zeroizing::new(joining.compare_code.clone()),
         qr_svg: None,
         ack_label: None,
+        tr: Texts::new().with("title", "core.sync.waiting.title", &[]).with("message", "core.sync.waiting.message", &[]),
     };
     let waiting = async {
         loop {
@@ -1427,6 +1465,7 @@ pub fn sync_leave(core: &Core) -> Result<()> {
             title: "Left the sync on this device only".into(),
             body: "The sync folder couldn't be reached, so your other devices still count this one. Revoke it on one of them.".into(),
             kind: "warning".into(),
+            tr: Texts::new().with("title", "core.sync.leftLocally.title", &[]).with("body", "core.sync.leftLocally.body", &[]),
         });
     }
     core.update_settings(|x| {
@@ -1470,7 +1509,16 @@ pub fn device_revoke(core: &Core, id: &str, include_added: bool) -> Result<()> {
     if let Err(e) = &published {
         body.push_str(&format!(" The change goes out with the next sync ({e})."));
     }
-    core.emit(Event::Notify { title: if gone.len() == 1 { "Device revoked" } else { "Devices revoked" }.into(), body, kind: if published.is_ok() { "success" } else { "warning" }.into() });
+    let count = gone.len().to_string();
+    let mut tr = Texts::new().with("title", "core.sync.revoked.title", &[("count", &count)]);
+    if !names.is_empty() {
+        let who = names.join(", ");
+        tr = match &published {
+            Ok(_) => tr.with("body", "core.sync.revoked.body", &[("count", &count), ("who", &who)]),
+            Err(e) => tr.with("body", "core.sync.revoked.bodyPending", &[("count", &count), ("who", &who), ("error", &e.to_string())]),
+        };
+    }
+    core.emit(Event::Notify { title: if gone.len() == 1 { "Device revoked" } else { "Devices revoked" }.into(), body, kind: if published.is_ok() { "success" } else { "warning" }.into(), tr });
     Ok(())
 }
 
@@ -1615,9 +1663,13 @@ pub fn export_hosts_file(core: &Core, path: &str) -> Result<usize> {
     Ok(lib.hosts.len())
 }
 
-async fn ask_backup_password(core: &Arc<Core>, confirm: bool, error: Option<String>) -> Result<Zeroizing<String>> {
+async fn ask_backup_password(core: &Arc<Core>, confirm: bool, error: Option<Said>) -> Result<Zeroizing<String>> {
     let mut error = error;
     loop {
+        let mut tr = Texts::new().with("title", if confirm { "core.backup.protect.title" } else { "core.backup.open.title" }, &[]).with("field.0", "core.field.backupPassword", &[]).said("error", error.as_ref());
+        if confirm {
+            tr = tr.with("field.1", "core.field.repeatPassword", &[]).with("instructions", "core.backup.protect.instructions", &[]);
+        }
         let mut fields = vec![PromptField { label: "Backup password".into(), echo: false }];
         if confirm {
             fields.push(PromptField { label: "Repeat password".into(), echo: false });
@@ -1632,17 +1684,18 @@ async fn ask_backup_password(core: &Arc<Core>, confirm: bool, error: Option<Stri
             instructions: if confirm { "The backup contains your passwords and keys. You need this password to restore it.".into() } else { String::new() },
             fields,
             can_remember: false,
-            error: error.clone(),
+            error: error.as_ref().map(|e| e.text.clone()),
             server_message: None,
+            tr,
         };
         let Some(ans) = core.prompts.ask_auth(core.sink.as_ref(), prompt).await else { return Err(Error::Cancelled) };
         let a = ans.answers.first().cloned().unwrap_or_default();
         if confirm && ans.answers.get(1).map(|b| **b != *a).unwrap_or(true) {
-            error = Some("The passwords don't match".into());
+            error = Some(Said::new("core.backup.error.mismatch", &[], "The passwords don't match"));
             continue;
         }
         if confirm && a.chars().count() < 8 {
-            error = Some("Use at least 8 characters".into());
+            error = Some(Said::new("core.backup.error.tooShort", &[], "Use at least 8 characters"));
             continue;
         }
         return Ok(a);
@@ -1667,7 +1720,7 @@ pub async fn backup_import(core: &Arc<Core>, path: &str) -> Result<ImportReport>
     let bytes = tokio::task::spawn_blocking(move || import::read_file_limited(&file, MAX_BACKUP_FILE)).await.map_err(|e| Error::Other(e.to_string()))??;
     // Shared by the password retries instead of copied for each.
     let bytes = Arc::new(bytes);
-    let mut error: Option<String> = None;
+    let mut error: Option<Said> = None;
     let mut restored = None;
     for _ in 0..3 {
         let pw = ask_backup_password(core, false, error.take()).await?;
@@ -1677,7 +1730,7 @@ pub async fn backup_import(core: &Arc<Core>, path: &str) -> Result<ImportReport>
                 restored = Some(data);
                 break;
             }
-            Err(Error::WrongPassword) => error = Some("Wrong password, try again".into()),
+            Err(Error::WrongPassword) => error = Some(Said::new("core.backup.error.wrongPassword", &[], "Wrong password, try again")),
             Err(e) => return Err(e),
         }
     }
@@ -1763,6 +1816,7 @@ async fn ask_backup_trust(core: &Arc<Core>, risks: &BackupRisks) -> bool {
         ],
         default_choice: "leave".into(),
         secure: true,
+        tr: Texts::new().with("title", "core.backup.yours.title", &[]).with("choice.leave", "core.backup.yours.leave", &[]).with("choice.keep", "core.backup.yours.keep", &[]),
     };
     core.prompts.ask_choice(core.sink.as_ref(), prompt).await == "keep"
 }
@@ -2449,10 +2503,12 @@ pub fn sweep_open_copies(paths: &crate::paths::Paths) -> Vec<PathBuf> {
 fn tell_kept(core: &Core, kept: &[PathBuf]) {
     let Some(dir) = kept.first().and_then(|p| p.parent()) else { return };
     let n = kept.len();
+    let shown_dir = crate::sanitize::display_name(&dir.display().to_string()).0;
     core.emit(Event::Notify {
         title: format!("{n} unsaved edit{} kept", if n == 1 { "" } else { "s" }),
-        body: format!("Changes made in another app never reached the server. They are in {}", crate::sanitize::display_name(&dir.display().to_string()).0),
+        body: format!("Changes made in another app never reached the server. They are in {shown_dir}"),
         kind: "warning".into(),
+        tr: Texts::new().with("title", "core.openLocal.kept.title", &[("count", &n.to_string())]).with("body", "core.openLocal.kept.body", &[("dir", &shown_dir)]),
     });
 }
 
@@ -2578,7 +2634,7 @@ pub async fn edit_locally(core: &Arc<Core>, host_id: &str, path: &str) -> Result
             }
             let Some(data) = read_local_bounded(&lpath, OPEN_LOCAL_MAX) else {
                 // stays unsaved: kept when the watcher ends
-                core2.emit(Event::Notify { title: "Not uploaded: the file is too large".into(), body: shown.clone(), kind: "warning".into() });
+                core2.emit(Event::Notify { title: "Not uploaded: the file is too large".into(), body: shown.clone(), kind: "warning".into(), tr: Texts::new().with("title", "core.openLocal.tooLarge.title", &[]) });
                 retry_at = None;
                 continue;
             };
@@ -2609,7 +2665,7 @@ pub async fn edit_locally(core: &Arc<Core>, host_id: &str, path: &str) -> Result
                         log::warn!("could not record the upload of {shown}: {e}");
                     }
                     retry_at = None;
-                    core2.emit(Event::Notify { title: "Saved to the server".into(), body: shown.clone(), kind: "success".into() });
+                    core2.emit(Event::Notify { title: "Saved to the server".into(), body: shown.clone(), kind: "success".into(), tr: Texts::new().with("title", "core.openLocal.saved.title", &[]) });
                 }
                 Err(Error::Conflict) => {
                     end = WatchEnd::Conflict;
@@ -2621,6 +2677,7 @@ pub async fn edit_locally(core: &Arc<Core>, host_id: &str, path: &str) -> Result
                             title: "Upload failed".into(),
                             body: format!("{shown}: {e}. Your edits are kept, and Watermelon tries again every 30 seconds."),
                             kind: "error".into(),
+                            tr: Texts::new().with("title", "core.openLocal.failed.title", &[]).with("body", "core.openLocal.failed.body", &[("name", &shown), ("error", &e.to_string())]),
                         });
                     }
                     retry_at = Some(Instant::now() + Duration::from_secs(30));
@@ -2639,23 +2696,29 @@ pub async fn edit_locally(core: &Arc<Core>, host_id: &str, path: &str) -> Result
                         // what was kept aside isn't kept again; later edits would be
                         let _ = mark_synced(&dir, &name, m);
                     }
-                    let why = if matches!(end, WatchEnd::Conflict) { "the server copy changed" } else { "Watermelon stopped watching it after 4 hours" };
+                    let (why, why_key) = if matches!(end, WatchEnd::Conflict) { ("the server copy changed", "conflict") } else { ("Watermelon stopped watching it after 4 hours", "timeUp") };
+                    let kept_as = crate::sanitize::display_name(&kept.display().to_string()).0;
                     core2.emit(Event::Notify {
                         title: format!("Not uploaded: {why}"),
-                        body: format!("Your version of {shown} is kept as {}", crate::sanitize::display_name(&kept.display().to_string()).0),
+                        body: format!("Your version of {shown} is kept as {kept_as}"),
                         kind: "warning".into(),
+                        tr: Texts::new().with("title", &format!("core.openLocal.notUploaded.{why_key}"), &[]).with("body", "core.openLocal.notUploaded.body", &[("name", &shown), ("path", &kept_as)]),
                     });
                 }
                 Err(e) => core2.emit(Event::Notify {
                     title: "Not uploaded, and not copied aside".into(),
                     body: format!("{shown}: {e}. Your version is still at {}", lpath.display()),
                     kind: "error".into(),
+                    tr: Texts::new()
+                        .with("title", "core.openLocal.notKept.title", &[])
+                        .with("body", "core.openLocal.notKept.body", &[("name", &shown), ("error", &e.to_string()), ("path", &lpath.display().to_string())]),
                 }),
             },
             WatchEnd::TimeUp => core2.emit(Event::Notify {
                 title: "No longer uploading changes".into(),
                 body: format!("{shown} was open for 4 hours. Open it again to keep editing it."),
                 kind: "info".into(),
+                tr: Texts::new().with("title", "core.openLocal.stopped.title", &[]).with("body", "core.openLocal.stopped.body", &[("name", &shown)]),
             }),
             WatchEnd::Conflict => {}
         }

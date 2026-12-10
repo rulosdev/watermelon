@@ -85,6 +85,8 @@
   import { WM_MIME, baseName, drag, joinPath, parsePayload, shellQuote } from '../sections/parts/SftpFiles';
   import { safeColor } from '../sections/parts/HostsUtil';
   import { termColors } from '../lib/termThemes';
+  import { t } from '../lib/i18n.svelte';
+  import Trans from './Trans.svelte';
 
   let {
     tab,
@@ -175,7 +177,7 @@
   const exited = $derived(!!tab.exited || (!!sid && !!store.exitedSessions[sid]));
   const termState = $derived(sid ? store.termState[sid] : undefined);
   const remote = $derived(tab.kind === 'terminal' && !!tab.hostId);
-  const hostLabel = $derived(store.hostById(tab.hostId)?.label ?? (tab.kind === 'local' ? 'this computer' : 'the server'));
+  const hostLabel = $derived(store.hostById(tab.hostId)?.label ?? (tab.kind === 'local' ? t('terminal.thisComputer') : t('terminal.theServer')));
   /** The hosts this terminal's connection goes through: its own and its jump hosts (its
    *  own chain, or else the nearest folder's, as the core resolves it), jumps of jumps too. */
   const route = $derived.by(() => {
@@ -329,7 +331,7 @@
       refocus();
       return;
     }
-    await api.terminalPaste(sid, text, term.modes.bracketedPasteMode).catch((e) => store.error('Paste failed', e));
+    await api.terminalPaste(sid, text, term.modes.bracketedPasteMode).catch((e) => store.error(t('terminal.paste.failed'), e));
     refocus();
   }
 
@@ -343,7 +345,7 @@
     api
       .terminalPaste(id, text, term.modes.bracketedPasteMode)
       .then(() => (submit && sid === id ? api.terminalWrite(id, '\r', true) : undefined))
-      .catch((e) => store.error('Paste failed', e));
+      .catch((e) => store.error(t('terminal.paste.failed'), e));
     return true;
   }
 
@@ -351,7 +353,7 @@
    *  is refused instead: after a line break, the rest of the name would run as a command. */
   function typePaths(paths: string[]): boolean {
     if (paths.some((p) => CONTROL.test(p))) {
-      store.toast('warning', 'Path not typed', 'A name has a line break or another control character in it.');
+      store.toast('warning', t('terminal.paste.pathRefused'), t('terminal.paste.pathRefusedBody'));
       return false;
     }
     return pasteDirect(paths.map(shellQuote).join(' ') + ' ');
@@ -368,7 +370,7 @@
       .then((t) => {
         if (t) doPaste(t);
       })
-      .catch((e) => store.error('Could not read the clipboard', e));
+      .catch((e) => store.error(t('terminal.paste.clipboardFailed'), e));
   }
 
   async function handlePasteEvent(e: ClipboardEvent) {
@@ -393,9 +395,9 @@
     const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
     try {
       const path = await api.agentAttachImage(btoa(bin), ext);
-      if (typePaths([path])) store.toast('success', 'Image attached', path);
+      if (typePaths([path])) store.toast('success', t('terminal.paste.imageAttached'), path);
     } catch (e) {
-      store.error('Could not attach the image', e);
+      store.error(t('terminal.paste.imageFailed'), e);
     }
   }
 
@@ -451,7 +453,7 @@
       return;
     }
     const dir = dropTarget();
-    dropHint = !inside ? null : remote ? `Drop to upload to ${dir ? shownName(dir) : 'the home folder'} and type the paths` : 'Drop to type the paths';
+    dropHint = !inside ? null : remote ? (dir ? t('terminal.drop.upload', { dir: shownName(dir) }) : t('terminal.drop.uploadHome')) : t('terminal.drop.type');
   }
 
   async function dropFiles(paths: string[]) {
@@ -466,21 +468,22 @@
       try {
         dir = home = await api.sftpHome(h);
       } catch (e) {
-        store.error('Could not find the home folder', e);
+        store.error(t('terminal.drop.homeFailed'), e);
         return;
       }
     }
     try {
       await api.transferStart({ hostId: h, direction: 'upload', sources: paths, destDir: dir });
       const typed = typePaths(paths.map((p) => joinPath(dir, baseName(p))));
-      const what = paths.length === 1 ? shownName(baseName(paths[0])) : `${paths.length} items`;
-      const note = typed ? ` The ${paths.length === 1 ? 'path is' : 'paths are'} typed at the prompt.` : '';
-      store.toast('info', `Uploading ${what}`, `To ${hostLabel}: ${shownName(dir)}.${note}`, {
-        label: 'Transfers',
+      const title = paths.length === 1 ? t('terminal.drop.uploading', { name: shownName(baseName(paths[0])) }) : t('terminal.drop.uploadingMany', { count: paths.length });
+      const to = { host: hostLabel, dir: shownName(dir) };
+      const body = typed ? t('terminal.drop.uploadBodyTyped', { ...to, count: paths.length }) : t('terminal.drop.uploadBody', to);
+      store.toast('info', title, body, {
+        label: t('terminal.drop.transfers'),
         run: () => store.openSection('transfers'),
       });
     } catch (e) {
-      store.error('The upload could not start', e);
+      store.error(t('terminal.drop.uploadFailed'), e);
     }
     refocus();
   }
@@ -492,17 +495,17 @@
     try {
       url = new URL(uri);
     } catch {
-      store.toast('warning', 'Link blocked', 'That is not a valid web address.');
+      store.toast('warning', t('terminal.link.blocked'), t('terminal.link.invalid'));
       return;
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-      store.toast('warning', 'Link blocked', 'Only http and https links can be opened.');
+      store.toast('warning', t('terminal.link.blocked'), t('terminal.link.onlyHttp'));
       return;
     }
     // "https://your-bank.example@evil.example/" goes to evil.example: such a link always
     // asks, and says where it really goes.
     const userinfo = !!(url.username || url.password);
-    if (!userinfo && settings?.security.linkOpen === 'allow') openUrl(url.href).catch((e) => store.error('Could not open the link', e));
+    if (!userinfo && settings?.security.linkOpen === 'allow') openUrl(url.href).catch((e) => store.error(t('terminal.link.openFailed'), e));
     else {
       term?.blur();
       // `hostname` is ASCII (punycode), so look-alike letters from other scripts show up
@@ -550,7 +553,7 @@
   function refuseClip() {
     clipAsk = null;
     if (++clipRefusals === CLIP_REFUSALS) {
-      store.toast('info', 'Clipboard requests refused', `Programs on ${hostLabel} can't write to your clipboard for the rest of this session.`);
+      store.toast('info', t('terminal.osc52.refused'), t('terminal.osc52.refusedBody', { host: hostLabel }));
     }
     refocus();
   }
@@ -801,7 +804,7 @@
 
   function openHistory() {
     if (!remote || !tab.hostId) {
-      store.toast('info', 'History is kept for servers', 'Commands you run in a server terminal show up here.');
+      store.toast('info', t('terminal.history.serversOnly'), t('terminal.history.serversOnlyBody'));
       return;
     }
     historyOpen = { query: typedDirty ? '' : typed.trim() };
@@ -853,7 +856,7 @@
       case 'C':
         atPrompt = false;
         cmdStartedAt = Date.now();
-        setBusy(lastCommand || 'A command');
+        setBusy(lastCommand || t('terminal.busy.command'));
         break;
       case 'D':
         finished(code !== undefined && code !== '' && Number.isFinite(Number(code)) ? Number(code) : null);
@@ -863,7 +866,9 @@
     return true;
   }
 
-  const FULLSCREEN = 'A full-screen program';
+  /** What a full-screen program is marked busy as (in the language of that moment), kept
+   *  to know the mark is this one when the program leaves. */
+  let fullscreenBusy = '';
 
   /** Tells the store what runs here, so closing the tab asks first. */
   function setBusy(what: string | null) {
@@ -883,18 +888,18 @@
     const shown = !!host?.offsetWidth && store.activeTabId === app.id;
     if (shown && document.hasFocus()) return;
     const failed = code !== null && code !== 0;
-    const title = `Command finished on ${hostLabel}`;
+    const title = t('terminal.done.title', { host: hostLabel });
     const took = fmtDuration(secs);
     const cmd = lastCommand.length > 80 ? lastCommand.slice(0, 79) + '…' : lastCommand;
     const tabId = app.id;
-    store.toast(failed ? 'warning' : 'success', title, [cmd, failed ? `exit code ${code}` : '', took].filter(Boolean).join(' · '), {
-      label: 'Show',
+    store.toast(failed ? 'warning' : 'success', title, [cmd, failed ? t('terminal.done.exitCode', { code: String(code) }) : '', took].filter(Boolean).join(' · '), {
+      label: t('common.actions.show'),
       run: () => {
         store.activate(tabId);
         refocus();
       },
     });
-    if (!document.hasFocus()) notify(title, failed ? `Exit code ${code} · took ${took}` : `Took ${took}`).catch(() => {});
+    if (!document.hasFocus()) notify(title, failed ? t('terminal.done.failedBody', { code: String(code), took }) : t('terminal.done.body', { took })).catch(() => {});
   }
 
   // ------------------------------------------------------------ session
@@ -1100,29 +1105,29 @@
       refocus();
       return;
     }
-    const path = await pickFile({ save: true, title: 'Save terminal output', defaultPath: name, filters: [{ name: 'Text', extensions: ['txt', 'log'] }] });
+    const path = await pickFile({ save: true, title: t('terminal.log.saveTitle'), defaultPath: name, filters: [{ name: t('terminal.log.filterText'), extensions: ['txt', 'log'] }] });
     refocus();
     if (!path) return;
     try {
       await api.localWriteText(path, text);
-      store.toast('success', 'Output saved', path, { label: 'Show', run: () => revealPath(path).catch((e) => store.error('Could not open the folder', e)) });
+      store.toast('success', t('terminal.log.saved'), path, { label: t('common.actions.show'), run: () => revealPath(path).catch((e) => store.error(t('terminal.log.folderFailed'), e)) });
     } catch (e) {
-      store.error('Could not save the output', e);
+      store.error(t('terminal.log.saveFailed'), e);
     }
   }
 
   async function startLogging() {
     const id = sid;
     if (!id) return;
-    const path = await pickFile({ save: true, title: 'Log this terminal to a file', defaultPath: `${fileStem()}.log`, filters: [{ name: 'Log', extensions: ['log', 'txt'] }] });
+    const path = await pickFile({ save: true, title: t('terminal.log.startTitle'), defaultPath: `${fileStem()}.log`, filters: [{ name: t('terminal.log.filterLog'), extensions: ['log', 'txt'] }] });
     refocus();
     if (!path || sid !== id) return;
     try {
       await api.terminalLogStart(id, path, true);
       store.terminalLogs[id] = path;
-      store.toast('success', 'Logging this terminal', `New output goes to ${path}, without colors.`);
+      store.toast('success', t('terminal.log.started'), t('terminal.log.startedBody', { path }));
     } catch (e) {
-      store.error('Could not start logging', e);
+      store.error(t('terminal.log.startFailed'), e);
     }
   }
 
@@ -1133,9 +1138,9 @@
     try {
       await api.terminalLogStop(id);
       delete store.terminalLogs[id];
-      store.toast('info', 'Logging stopped', path, isTauri && path ? { label: 'Show', run: () => revealPath(path).catch((e) => store.error('Could not open the folder', e)) } : undefined);
+      store.toast('info', t('terminal.log.stopped'), path, isTauri && path ? { label: t('common.actions.show'), run: () => revealPath(path).catch((e) => store.error(t('terminal.log.folderFailed'), e)) } : undefined);
     } catch (e) {
-      store.error('Could not stop logging', e);
+      store.error(t('terminal.log.stopFailed'), e);
     }
     refocus();
   }
@@ -1151,35 +1156,35 @@
     const k = (id: string) => pretty(binding(settings, id));
     const live = !!sid && !exited;
     const items: MenuItem[] = [];
-    if (sel) items.push({ label: 'Copy', icon: 'copy', kbd: k('copy'), run: () => { copyText(sel).catch(() => {}); refocus(); } });
+    if (sel) items.push({ label: t('common.actions.copy'), icon: 'copy', kbd: k('copy'), run: () => { copyText(sel).catch(() => {}); refocus(); } });
     items.push(
-      { label: 'Paste', icon: 'import', kbd: k('paste'), disabled: !live, run: () => { refocus(); readClipboard(); } },
-      { label: 'Select all', icon: 'layers', run: () => { term?.selectAll(); refocus(); } },
-      { label: 'Clear', icon: 'trash', run: () => { term?.clear(); refocus(); } },
+      { label: t('common.actions.paste'), icon: 'import', kbd: k('paste'), disabled: !live, run: () => { refocus(); readClipboard(); } },
+      { label: t('common.actions.selectAll'), icon: 'layers', run: () => { term?.selectAll(); refocus(); } },
+      { label: t('terminal.menu.clear'), icon: 'trash', run: () => { term?.clear(); refocus(); } },
       { separator: true },
-      { label: 'Find…', icon: 'search', kbd: k('findInTerminal'), run: openSearch },
+      { label: t('terminal.menu.find'), icon: 'search', kbd: k('findInTerminal'), run: openSearch },
     );
-    if (remote) items.push({ label: 'Search history…', icon: 'history', kbd: k('historySearch'), disabled: !live, run: openHistory });
+    if (remote) items.push({ label: t('terminal.menu.searchHistory'), icon: 'history', kbd: k('historySearch'), disabled: !live, run: openHistory });
     if (splittable || remote) items.push({ separator: true });
     if (splittable) {
       const id = app.id;
       const split = !!app.split;
       const files = !!app.companion;
       items.push(
-        { label: split ? 'Close split' : 'Split', icon: 'split', kbd: k('splitTerminal'), run: () => store.updateTab(id, { split: !split }) },
-        { label: files ? 'Hide files' : 'Files beside', icon: 'folder', kbd: k('toggleFiles'), run: () => { store.updateTab(id, { companion: !files }); if (files) refocus(); } },
+        { label: split ? t('terminal.menu.closeSplit') : t('terminal.menu.split'), icon: 'split', kbd: k('splitTerminal'), run: () => store.updateTab(id, { split: !split }) },
+        { label: files ? t('terminal.menu.hideFiles') : t('terminal.menu.filesBeside'), icon: 'folder', kbd: k('toggleFiles'), run: () => { store.updateTab(id, { companion: !files }); if (files) refocus(); } },
       );
     }
     if (remote && tab.hostId) {
       const h = tab.hostId;
-      items.push({ label: 'Open SFTP here', icon: 'external', kbd: k('openSftp'), run: () => store.openSftp(h, lastCwd || tab.cwd || null) });
+      items.push({ label: t('terminal.menu.openSftp'), icon: 'external', kbd: k('openSftp'), run: () => store.openSftp(h, lastCwd || tab.cwd || null) });
     }
     items.push(
       { separator: true },
-      { label: 'Save output…', icon: 'download', run: saveOutput },
+      { label: t('terminal.menu.saveOutput'), icon: 'download', run: saveOutput },
       logPath
-        ? { label: 'Stop logging', icon: 'pause', run: stopLogging }
-        : { label: 'Start logging…', icon: 'file', disabled: !live, run: startLogging },
+        ? { label: t('terminal.menu.stopLogging'), icon: 'pause', run: stopLogging }
+        : { label: t('terminal.menu.startLogging'), icon: 'file', disabled: !live, run: startLogging },
     );
     store.openMenu(e, items);
   }
@@ -1235,8 +1240,8 @@
     // already named the command
     term.buffer.onBufferChange((b) => {
       const mine = sid ? store.busy[sid] : undefined;
-      if (b.type === 'alternate' && !mine) setBusy(FULLSCREEN);
-      else if (b.type === 'normal' && mine?.what === FULLSCREEN) setBusy(null);
+      if (b.type === 'alternate' && !mine) setBusy((fullscreenBusy = t('terminal.busy.fullscreen')));
+      else if (b.type === 'normal' && mine?.what === fullscreenBusy) setBusy(null);
     });
     term.registerLinkProvider({
       provideLinks: (y, cb) => {
@@ -1345,7 +1350,7 @@
   <div class="term-host" bind:this={host} role="presentation" ondragover={(e) => e.preventDefault()} ondrop={onDrop} oncontextmenu={contextMenu}></div>
 
   {#if logPath}
-    <button class="rec" title="Logging to {logPath}. Click to stop." onclick={stopLogging} in:dropIn out:fadeOut>
+    <button class="rec" title={t('terminal.log.rec', { path: logPath })} onclick={stopLogging} in:dropIn out:fadeOut>
       <span class="recdot"></span>REC
     </button>
   {/if}
@@ -1353,18 +1358,18 @@
   {#if searchOpen}
     <div class="searchbar" in:dropIn out:liftOut>
       <Icon name="search" size={14} />
-      <input class="input" bind:this={searchInput} bind:value={searchText} placeholder="Find" aria-label="Find in terminal" onkeydown={(e) => {
+      <input class="input" bind:this={searchInput} bind:value={searchText} placeholder={t('terminal.search.placeholder')} aria-label={t('terminal.search.label')} onkeydown={(e) => {
         if (e.key === 'Enter') doSearch(!e.shiftKey);
         if (e.key === 'Escape') {
           e.stopPropagation();
           closeSearch();
         }
       }} oninput={() => doSearch(true)} />
-      <button class="iconbtn" class:on={searchCase} title="Match case" onclick={() => (searchCase = !searchCase)}>Aa</button>
-      <button class="iconbtn" class:on={searchRegex} title="Regular expression" onclick={() => (searchRegex = !searchRegex)}>.*</button>
-      <button class="iconbtn" title="Previous" onclick={() => doSearch(false)}><Icon name="up" size={14} /></button>
-      <button class="iconbtn" title="Next" onclick={() => doSearch(true)}><Icon name="down" size={14} /></button>
-      <button class="iconbtn" title="Close" onclick={closeSearch}><Icon name="x" size={14} /></button>
+      <button class="iconbtn" class:on={searchCase} title={t('terminal.search.matchCase')} onclick={() => (searchCase = !searchCase)}>Aa</button>
+      <button class="iconbtn" class:on={searchRegex} title={t('terminal.search.regex')} onclick={() => (searchRegex = !searchRegex)}>.*</button>
+      <button class="iconbtn" title={t('terminal.search.previous')} onclick={() => doSearch(false)}><Icon name="up" size={14} /></button>
+      <button class="iconbtn" title={t('terminal.search.next')} onclick={() => doSearch(true)}><Icon name="down" size={14} /></button>
+      <button class="iconbtn" title={t('common.actions.close')} onclick={closeSearch}><Icon name="x" size={14} /></button>
     </div>
   {/if}
 
@@ -1377,23 +1382,23 @@
   {/if}
 
   {#if connecting && !error}
-    <div class="state"><span class="spinner"></span>{tab.kind === 'local' ? 'Starting shell…' : `Connecting to ${hostLabel}…`}
-      {#if promptWaiting}<span class="mut">· answer the prompt window</span>{/if}
+    <div class="state"><span class="spinner"></span>{tab.kind === 'local' ? t('terminal.startingShell') : t('terminal.connectingTo', { host: hostLabel })}
+      {#if promptWaiting}<span class="mut">{t('terminal.answerPrompt')}</span>{/if}
     </div>
   {/if}
   {#if termState === 'reconnecting' && !exited}
-    <div class="state warnstate"><span class="spinner"></span>Reconnecting…</div>
+    <div class="state warnstate"><span class="spinner"></span>{t('terminal.reconnecting')}</div>
   {/if}
   {#if error}
     <div class="cover">
       <div class="card errcard">
-        <div class="hd"><Icon name="alert" class="acc" />Could not open the session</div>
+        <div class="hd"><Icon name="alert" class="acc" />{t('terminal.openFailed')}</div>
         <div class="bd">
           <p class="selectable">{error}</p>
           <div class="row">
-            {#if tab.hostId}<button class="btn" onclick={() => store.editHost(tab.hostId!)}><Icon name="edit" size={14} />Edit host</button>{/if}
+            {#if tab.hostId}<button class="btn" onclick={() => store.editHost(tab.hostId!)}><Icon name="edit" size={14} />{t('terminal.editHost')}</button>{/if}
             <span class="grow"></span>
-            <button class="btn pri" onclick={reconnect}><Icon name="refresh" size={14} />Try again</button>
+            <button class="btn pri" onclick={reconnect}><Icon name="refresh" size={14} />{t('terminal.tryAgain')}</button>
           </div>
         </div>
       </div>
@@ -1401,55 +1406,55 @@
   {:else if exited}
     <div class="exitbar" in:dropIn={{ y: 8 }}>
       <Icon name="info" size={14} />
-      <span>Session ended</span>
-      <span class="mut hint">Press <span class="kbd">Enter</span> to {tab.kind === 'local' ? 'restart' : 'reconnect'}</span>
+      <span>{t('terminal.ended.title')}</span>
+      <span class="mut hint"><Trans k={tab.kind === 'local' ? 'terminal.ended.pressRestart' : 'terminal.ended.pressReconnect'} /></span>
       <span class="grow"></span>
-      <button class="btn sm pri" onclick={reconnect}><Icon name="refresh" size={13} />{tab.kind === 'local' ? 'Restart' : 'Reconnect'}</button>
-      <button class="btn sm ghost" onclick={() => (onclosepane ? onclosepane() : store.requestClose([app.id]))}>{onclosepane ? 'Close pane' : 'Close tab'}</button>
+      <button class="btn sm pri" onclick={reconnect}><Icon name="refresh" size={13} />{tab.kind === 'local' ? t('terminal.ended.restart') : t('common.actions.reconnect')}</button>
+      <button class="btn sm ghost" onclick={() => (onclosepane ? onclosepane() : store.requestClose([app.id]))}>{onclosepane ? t('terminal.ended.closePane') : t('terminal.ended.closeTab')}</button>
     </div>
   {/if}
 </div>
 
 {#if pasteAsk}
   {@const p = pasteAsk}
-  <Modal title="Paste {p.lines} line{p.lines === 1 ? '' : 's'}{production ? ' into a production host' : ''}?" icon="alert" width={560} onclose={cancelPaste}>
-    <p class="mut">{p.raw ? 'This shell runs each ⏎ as soon as it arrives.' : 'Each line may run as a command.'} Check what you are pasting:</p>
+  <Modal title={production ? t('terminal.paste.titleProduction', { count: p.lines }) : t('terminal.paste.title', { count: p.lines })} icon="alert" width={560} onclose={cancelPaste}>
+    <p class="mut">{p.raw ? t('terminal.paste.bodyRaw') : t('terminal.paste.body')}</p>
     <pre class="preview selectable">{pastePreview(p.text.slice(0, 4000))}</pre>
-    {#if p.text.length > 4000}<p class="mut">… and {(p.text.length - 4000).toLocaleString()} more characters.</p>{/if}
+    {#if p.text.length > 4000}<p class="mut">{t('terminal.paste.more', { count: p.text.length - 4000 })}</p>{/if}
     {#snippet footer()}
       <span class="grow"></span>
-      <button class="btn" onclick={cancelPaste} use:focusWhen={production || p.raw}>Cancel</button>
-      <button class="btn pri" onclick={() => pasteNow(p.text)}>Paste</button>
+      <button class="btn" onclick={cancelPaste} use:focusWhen={production || p.raw}>{t('common.actions.cancel')}</button>
+      <button class="btn pri" onclick={() => pasteNow(p.text)}>{t('common.actions.paste')}</button>
     {/snippet}
   </Modal>
 {/if}
 
 {#if linkAsk}
   {@const link = linkAsk}
-  <Modal title="Open this link?" icon="external" width={520} onclose={() => { linkAsk = null; refocus(); }}>
-    <p>The program in the terminal points to a page on</p>
+  <Modal title={t('terminal.link.title')} icon="external" width={520} onclose={() => { linkAsk = null; refocus(); }}>
+    <p>{t('terminal.link.pointsTo')}</p>
     <div class="linkhost selectable">{link.host}</div>
     {#if link.userinfo}
-      <p class="linkwarn"><Icon name="alert" size={14} />Text before an @ in a link is not where it goes. This one opens {link.host}.</p>
+      <p class="linkwarn"><Icon name="alert" size={14} />{t('terminal.link.userinfo', { host: link.host })}</p>
     {/if}
     <code class="url selectable">{shownName(link.href)}</code>
     {#snippet footer()}
       <span class="grow"></span>
-      <button class="btn" onclick={() => { linkAsk = null; refocus(); }} use:focusWhen={link.userinfo}>Cancel</button>
-      <button class="btn pri" onclick={() => { openUrl(link.href).catch((e) => store.error('Could not open', e)); linkAsk = null; refocus(); }}>Open in browser</button>
+      <button class="btn" onclick={() => { linkAsk = null; refocus(); }} use:focusWhen={link.userinfo}>{t('common.actions.cancel')}</button>
+      <button class="btn pri" onclick={() => { openUrl(link.href).catch((e) => store.error(t('terminal.link.openFailed'), e)); linkAsk = null; refocus(); }}>{t('terminal.link.openInBrowser')}</button>
     {/snippet}
   </Modal>
 {/if}
 
 {#if clipAsk !== null}
   {@const text = clipAsk}
-  <Modal title="Copy to your clipboard?" icon="copy" width={520} onclose={refuseClip}>
-    <p>A program on {hostLabel} wants to put {text.length.toLocaleString()} characters on your clipboard.</p>
+  <Modal title={t('terminal.osc52.title')} icon="copy" width={520} onclose={refuseClip}>
+    <p>{t('terminal.osc52.body', { host: hostLabel, count: text.length })}</p>
     <pre class="preview selectable">{pastePreview(text.slice(0, 1000))}</pre>
     {#snippet footer()}
       <span class="grow"></span>
-      <button class="btn" onclick={refuseClip}>Don't copy</button>
-      <button class="btn pri" disabled={!clipArmed} onclick={() => { copyText(text).catch(() => {}); clipAsk = null; refocus(); }}>Copy</button>
+      <button class="btn" onclick={refuseClip}>{t('terminal.osc52.dontCopy')}</button>
+      <button class="btn pri" disabled={!clipArmed} onclick={() => { copyText(text).catch(() => {}); clipAsk = null; refocus(); }}>{t('common.actions.copy')}</button>
     {/snippet}
   </Modal>
 {/if}
@@ -1476,7 +1481,7 @@
   .exitbar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--card); border-top: 1px solid var(--line); font-size: 12.5px; z-index: 5; box-shadow: var(--elev-2); }
   .exitbar :global(svg) { color: var(--muted); flex: none; }
   .exitbar .hint { font-size: 12px; white-space: nowrap; }
-  .exitbar .kbd { margin: 0 2px; }
+  .exitbar .hint :global(kbd) { margin: 0 2px; }
   .preview { max-height: 240px; overflow: auto; font: 12px/1.5 var(--mono); background: var(--inp); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; white-space: pre-wrap; word-break: break-all; }
   .url { font: 12px var(--mono); word-break: break-all; padding: 8px 10px; background: var(--inp); border: 1px solid var(--line); border-radius: 7px; display: block; }
   .linkhost { font: 650 15px var(--mono); word-break: break-all; margin: 2px 0 10px; }

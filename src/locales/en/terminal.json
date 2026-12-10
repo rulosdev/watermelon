@@ -1,0 +1,228 @@
+{
+  "thisComputer": "this computer",
+  "theServer": "the server",
+  "startingShell": "Starting shell…",
+  "connectingTo": "Connecting to {host}…",
+  "answerPrompt": "· answer the prompt window",
+  "reconnecting": "Reconnecting…",
+  "openFailed": "Could not open the session",
+  "editHost": "Edit host",
+  "tryAgain": "Try again",
+  "ended": {
+    "title": "Session ended",
+    "pressRestart": "Press <kbd>Enter</kbd> to restart",
+    "pressReconnect": "Press <kbd>Enter</kbd> to reconnect",
+    "restart": "Restart",
+    "closePane": "Close pane",
+    "closeTab": "Close tab"
+  },
+  "search": {
+    "placeholder": "Find",
+    "label": "Find in terminal",
+    "matchCase": "Match case",
+    "regex": "Regular expression",
+    "previous": "Previous",
+    "next": "Next"
+  },
+  "menu": {
+    "clear": "Clear",
+    "find": "Find…",
+    "searchHistory": "Search history…",
+    "split": "Split",
+    "closeSplit": "Close split",
+    "filesBeside": "Files beside",
+    "hideFiles": "Hide files",
+    "openSftp": "Open SFTP here",
+    "saveOutput": "Save output…",
+    "startLogging": "Start logging…",
+    "stopLogging": "Stop logging"
+  },
+  "paste": {
+    "title": {
+      "one": "Paste {count} line?",
+      "other": "Paste {count} lines?"
+    },
+    "titleProduction": {
+      "one": "Paste {count} line into a production host?",
+      "other": "Paste {count} lines into a production host?"
+    },
+    "body": "Each line may run as a command. Check what you are pasting:",
+    "bodyRaw": "This shell runs each ⏎ as soon as it arrives. Check what you are pasting:",
+    "more": {
+      "one": "… and {count} more character.",
+      "other": "… and {count} more characters."
+    },
+    "failed": "Paste failed",
+    "clipboardFailed": "Could not read the clipboard",
+    "pathRefused": "Path not typed",
+    "pathRefusedBody": "A name has a line break or another control character in it.",
+    "imageAttached": "Image attached",
+    "imageFailed": "Could not attach the image"
+  },
+  "drop": {
+    "upload": "Drop to upload to {dir} and type the paths",
+    "uploadHome": "Drop to upload to the home folder and type the paths",
+    "type": "Drop to type the paths",
+    "homeFailed": "Could not find the home folder",
+    "uploading": "Uploading {name}",
+    "uploadingMany": {
+      "one": "Uploading {count} item",
+      "other": "Uploading {count} items"
+    },
+    "uploadBody": "To {host}: {dir}.",
+    "uploadBodyTyped": {
+      "one": "To {host}: {dir}. The path is typed at the prompt.",
+      "other": "To {host}: {dir}. The paths are typed at the prompt."
+    },
+    "transfers": "Transfers",
+    "uploadFailed": "The upload could not start"
+  },
+  "link": {
+    "blocked": "Link blocked",
+    "invalid": "That is not a valid web address.",
+    "onlyHttp": "Only http and https links can be opened.",
+    "openFailed": "Could not open the link",
+    "title": "Open this link?",
+    "pointsTo": "The program in the terminal points to a page on",
+    "userinfo": "Text before an @ in a link is not where it goes. This one opens {host}.",
+    "openInBrowser": "Open in browser"
+  },
+  "osc52": {
+    "title": "Copy to your clipboard?",
+    "body": {
+      "one": "A program on {host} wants to put {count} character on your clipboard.",
+      "other": "A program on {host} wants to put {count} characters on your clipboard."
+    },
+    "dontCopy": "Don't copy",
+    "refused": "Clipboard requests refused",
+    "refusedBody": "Programs on {host} can't write to your clipboard for the rest of this session."
+  },
+  "history": {
+    "serversOnly": "History is kept for servers",
+    "serversOnlyBody": "Commands you run in a server terminal show up here.",
+    "label": "Command history",
+    "placeholder": "Search commands you ran on this server",
+    "searchLabel": "Search command history",
+    "countOf": "{shown} of {total}",
+    "empty": "No commands yet. Commands you run here are remembered (not ones that start with a space).",
+    "noMatch": "No command matches “{query}”.",
+    "forget": "Forget this command",
+    "forgetTitle": "Forget this command (Shift+Delete)",
+    "removeFailed": "Could not remove the command",
+    "thisServer": "this server",
+    "clearTitle": "Clear the command history?",
+    "clearBody": "Every command remembered for {host} is forgotten. The server's own shell history is not touched.",
+    "clear": "Clear history",
+    "clearFailed": "Could not clear the history",
+    "keys": {
+      "move": "move",
+      "insert": "insert",
+      "forget": "forget",
+      "close": "close"
+    }
+  },
+  "busy": {
+    "command": "A command",
+    "fullscreen": "A full-screen program"
+  },
+  "done": {
+    "title": "Command finished on {host}",
+    "exitCode": "exit code {code}",
+    "failedBody": "Exit code {code} · took {took}",
+    "body": "Took {took}"
+  },
+  "log": {
+    "saveTitle": "Save terminal output",
+    "filterText": "Text",
+    "filterLog": "Log",
+    "saved": "Output saved",
+    "saveFailed": "Could not save the output",
+    "folderFailed": "Could not open the folder",
+    "startTitle": "Log this terminal to a file",
+    "started": "Logging this terminal",
+    "startedBody": "New output goes to {path}, without colors.",
+    "startFailed": "Could not start logging",
+    "stopped": "Logging stopped",
+    "stopFailed": "Could not stop logging",
+    "rec": "Logging to {path}. Click to stop."
+  },
+  "broadcast": {
+    "restored": {
+      "one": "{count} pane, restored from your last session.",
+      "other": "{count} panes, restored from your last session."
+    },
+    "connectAll": "Connect all",
+    "on": {
+      "one": "Broadcasting to {count} pane. Each keystroke goes to it.",
+      "other": "Broadcasting to {count} panes. Each keystroke goes to all of them."
+    },
+    "onProduction": {
+      "one": "Broadcasting to {count} pane · {prod} production. Each keystroke goes to it.",
+      "other": "Broadcasting to {count} panes · {prod} production. Each keystroke goes to all of them."
+    },
+    "off": "Broadcast is off: each pane gets its own input.",
+    "addPane": "Pane",
+    "addPaneMenu": "Add a pane",
+    "localTerminal": "Local terminal",
+    "stop": "Stop broadcasting",
+    "start": "Broadcast",
+    "included": "Included in broadcast",
+    "excluded": "Not broadcasting",
+    "removePane": "Remove pane",
+    "ended": "ended"
+  },
+  "settings": {
+    "text": "Text",
+    "fontFamily": "Font family",
+    "fontFamilyHint": "Comma-separated fallbacks; Nerd Font icons work when installed",
+    "fontSize": "Font size",
+    "fontSizeHint": "Ctrl + and Ctrl − change it in the terminal",
+    "lineHeight": "Line height",
+    "ligatures": "Ligatures",
+    "ligaturesHint": "Join characters like -> and != in fonts that support it",
+    "colors": "Colors",
+    "colorsHint": "· a host can use its own (Host → Terminal)",
+    "themeLabel": "Terminal theme",
+    "themeAutoTitle": "Follows the app: dark or light, with your accent",
+    "themeAuto": "· auto",
+    "behavior": "Behavior",
+    "cursor": "Cursor",
+    "cursorStyle": "Cursor style",
+    "cursorStyles": {
+      "block": "Block",
+      "bar": "Bar",
+      "underline": "Underline"
+    },
+    "cursorBlink": "Blinking cursor",
+    "scrollback": "Scrollback",
+    "scrollbackHint": "Lines kept per terminal",
+    "scrollbackLabel": "Scrollback lines",
+    "copyOnSelect": "Copy on select",
+    "copyOnSelectHint": "Selected text goes to the clipboard right away",
+    "bell": "Bell",
+    "bellVisual": "Flash the tab",
+    "bellSound": "Play a sound",
+    "bellOff": "Off",
+    "renderer": "Renderer",
+    "rendererHint": "Use DOM if text looks garbled; WebGL is fragile on some Linux drivers",
+    "rendererAuto": "Automatic",
+    "rendererWebgl": "WebGL (fastest)",
+    "rendererDom": "DOM (most compatible)",
+    "rules": {
+      "title": "Highlight rules",
+      "hint": "· regular expressions colored in the output",
+      "add": "Add rule",
+      "pattern": "Pattern",
+      "color": "Color",
+      "colorLabel": "Highlight color",
+      "enabled": "Rule enabled",
+      "remove": "Remove rule",
+      "empty": "No rules. Add one to color words like ERROR or WARN in every terminal.",
+      "emptyPattern": "The pattern is empty.",
+      "invalidPattern": "Not a valid regular expression."
+    }
+  },
+  "themes": {
+    "highContrast": "High contrast"
+  }
+}

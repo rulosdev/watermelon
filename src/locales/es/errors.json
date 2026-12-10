@@ -1,0 +1,22 @@
+{
+  "locked": "La bóveda está bloqueada",
+  "noVault": "Todavía no hay una bóveda",
+  "vaultExists": "Ya existe una bóveda",
+  "wrongPassword": "Contraseña maestra incorrecta",
+  "notFound": "No se encontró: {detail}",
+  "hostKey": "Falló la verificación de la clave del host: {detail}",
+  "auth": "Falló la autenticación: {detail}",
+  "cancelled": "Cancelado",
+  "promptWindow": "No se pudo abrir la ventana de Watermelon para responder: {detail}",
+  "forgotPassword": "Olvidaste la contraseña maestra",
+  "conflict": "El archivo remoto cambió desde que se abrió",
+  "connection": "Falló la conexión: {detail}",
+  "sftp": "Error de SFTP: {detail}",
+  "unsafePath": "Ruta insegura del servidor: {detail}",
+  "timeout": "Se agotó el tiempo: {detail}",
+  "notConnected": "No hay conexión con este servidor",
+  "data": "Error de datos: {detail}",
+  "ssh": "Error de SSH: {detail}",
+  "key": "Error de clave: {detail}",
+  "crypto": "Error criptográfico"
+}

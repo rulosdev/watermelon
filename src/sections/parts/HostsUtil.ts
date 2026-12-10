@@ -3,12 +3,21 @@
 
 import type * as T from '../../lib/types';
 import { shellQuote } from './SftpFiles';
+import { fmtDay as fmtDayIntl, t } from '../../lib/i18n.svelte';
 
 export const ENV_LABEL: Record<T.Environment, string> = {
-  production: 'Production',
-  staging: 'Staging',
-  dev: 'Dev',
-  none: 'None',
+  get production() {
+    return t('common.env.production');
+  },
+  get staging() {
+    return t('common.env.staging');
+  },
+  get dev() {
+    return t('common.env.dev');
+  },
+  get none() {
+    return t('common.env.none');
+  },
 };
 
 /** Short text for the environment badge. */
@@ -159,19 +168,18 @@ const USER_UNSAFE = /[^\S ]|['`";&<>|(){}\p{Cc}\p{Cf}]/u;
 
 /** Why an address or user can't go on an `ssh` command line, or null when it can. */
 export function unsafeSshPart(kind: 'address' | 'user', s: string): string | null {
-  const what = kind === 'address' ? 'The address' : 'The user name';
-  if (s.startsWith('-')) return `${what} starts with '-', which ssh would read as an option.`;
+  if (s.startsWith('-')) return t(kind === 'address' ? 'hosts.ssh.dashAddress' : 'hosts.ssh.dashUser');
   if (kind === 'user') {
-    if (s.startsWith(' ') || s.endsWith(' ')) return `${what} starts or ends with a space.`;
-    if (s.includes(' -')) return `${what} has '-' right after a space, which ssh would read as an option.`;
+    if (s.startsWith(' ') || s.endsWith(' ')) return t('hosts.ssh.edgeSpace');
+    if (s.includes(' -')) return t('hosts.ssh.spaceDash');
   }
   const bad = (kind === 'address' ? ADDRESS_UNSAFE : USER_UNSAFE).exec(s);
   if (bad) {
     const c = bad[0];
     const shown = /[\s\p{Cc}\p{Cf}]/u.test(c) ? `U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}` : `“${c}”`;
-    return `${what} contains ${shown}.`;
+    return t(kind === 'address' ? 'hosts.ssh.containsAddress' : 'hosts.ssh.containsUser', { char: shown });
   }
-  if (kind === 'user' && s.endsWith('\\')) return `${what} ends with “\\”.`;
+  if (kind === 'user' && s.endsWith('\\')) return t('hosts.ssh.endsBackslash');
   return null;
 }
 
@@ -185,7 +193,7 @@ export function sshCommand(lib: T.Library, h: T.Host): string {
   const check = (x: T.Host) => {
     const u = effectiveUser(lib, x).user;
     const why = unsafeSshPart('address', x.address) ?? (u ? unsafeSshPart('user', u) : null);
-    if (why) throw new Error(`${x.label || 'A host'}: ${why}`);
+    if (why) throw new Error(t('hosts.ssh.unsafeHost', { host: x.label || t('hosts.ssh.aHost'), reason: why }));
   };
   const hop = (x: T.Host) => {
     const p = effectivePort(lib, x);
@@ -217,21 +225,21 @@ export function authSummary(lib: T.Library, keys: T.KeyInfo[], h: T.Host): AuthS
   const a = h.auth;
   if (a.identityId) {
     const i = lib.identities.find((x) => x.id === a.identityId);
-    return { icon: 'user', text: i?.name ?? 'missing identity', inherited: false };
+    return { icon: 'user', text: i?.name ?? t('hosts.auth.missingIdentity'), inherited: false };
   }
   if (a.keyId) {
     const k = keys.find((x) => x.id === a.keyId);
-    return { icon: 'key', text: k?.name ?? 'missing key', inherited: false };
+    return { icon: 'key', text: k?.name ?? t('hosts.auth.missingKey'), inherited: false };
   }
   const inh = inherited(lib, h.folderId, 'identityId');
   if (inh) {
     const i = lib.identities.find((x) => x.id === inh.value);
     if (i) return { icon: 'user', text: i.name, inherited: true };
   }
-  if (a.useAgent) return { icon: 'key', text: 'agent', inherited: false };
-  if (a.usePassword) return { icon: 'lock', text: 'password', inherited: false };
-  if (a.useKeyboardInteractive) return { icon: 'lock', text: 'keyboard-interactive', inherited: false };
-  return { icon: 'alert', text: 'none', inherited: false };
+  if (a.useAgent) return { icon: 'key', text: t('hosts.auth.agent'), inherited: false };
+  if (a.usePassword) return { icon: 'lock', text: t('hosts.auth.password'), inherited: false };
+  if (a.useKeyboardInteractive) return { icon: 'lock', text: t('hosts.auth.keyboardInteractive'), inherited: false };
+  return { icon: 'alert', text: t('hosts.auth.none'), inherited: false };
 }
 
 /**
@@ -304,7 +312,7 @@ export function statusClass(state: T.ConnState | undefined): string {
 }
 
 export function statusText(state: T.ConnState | undefined): string {
-  return state ? state.charAt(0).toUpperCase() + state.slice(1) : 'Not connected';
+  return t(`common.conn.${state ?? 'notConnected'}`);
 }
 
 // ------------------------------------------------------------------ host search
@@ -319,8 +327,10 @@ export interface HostQuery {
   fields: { key: QueryField; values: string[]; negate: boolean }[];
 }
 
-/** One line for placeholders and tooltips. */
-export const QUERY_HINT = 'Name, address or notes · tag:web user:root env:prod folder:eu port:2222 is:fav is:prod · quote values with spaces, -tag:x excludes';
+/** One line for placeholders and tooltips, in the UI language. */
+export function queryHint(): string {
+  return t('hosts.query.hint');
+}
 
 const FIELD_ALIASES: Record<string, QueryField> = { tag: 'tag', tags: 'tag', user: 'user', env: 'env', environment: 'env', folder: 'folder', in: 'folder', port: 'port', is: 'is' };
 const ENV_NAMES: Record<T.Environment, string[]> = { production: ['production', 'prod'], staging: ['staging', 'stage', 'stg'], dev: ['dev', 'development'], none: ['none'] };
@@ -487,10 +497,10 @@ export function renderCommand(command: string, vars: Record<string, string>): st
     out += rest.slice(0, s);
     const after = rest.slice(s + 2);
     const e = after.indexOf('}}');
-    if (e < 0) throw new Error('A placeholder is missing its closing }}');
+    if (e < 0) throw new Error(t('hosts.snippet.unclosed'));
     const name = after.slice(0, e).trim();
     const v = vars[name];
-    if (v === undefined || v === '') throw new Error(`No value for {{${name}}}`);
+    if (v === undefined || v === '') throw new Error(t('hosts.snippet.noValue', { placeholder: `{{${name}}}` }));
     out += v;
     rest = after.slice(e + 2);
   }
@@ -521,22 +531,52 @@ export const TUNNEL_LETTER: Record<T.TunnelKind, string> = { local: 'L', remote:
 // ------------------------------------------------------------------ keys
 
 export const KEY_ALGORITHMS: { id: string; label: string; hint: string }[] = [
-  { id: 'ed25519', label: 'Ed25519', hint: 'Recommended: small, fast and widely supported' },
-  { id: 'ecdsa-p256', label: 'ECDSA P-256', hint: 'For servers or policies that require NIST curves' },
-  { id: 'ecdsa-p384', label: 'ECDSA P-384', hint: 'NIST curve with a larger key' },
-  { id: 'rsa-3072', label: 'RSA 3072', hint: 'For old servers without Ed25519' },
-  { id: 'rsa-4096', label: 'RSA 4096', hint: 'Slower; only when RSA is required' },
+  {
+    id: 'ed25519',
+    label: 'Ed25519',
+    get hint() {
+      return t('hosts.keyAlgo.ed25519');
+    },
+  },
+  {
+    id: 'ecdsa-p256',
+    label: 'ECDSA P-256',
+    get hint() {
+      return t('hosts.keyAlgo.ecdsaP256');
+    },
+  },
+  {
+    id: 'ecdsa-p384',
+    label: 'ECDSA P-384',
+    get hint() {
+      return t('hosts.keyAlgo.ecdsaP384');
+    },
+  },
+  {
+    id: 'rsa-3072',
+    label: 'RSA 3072',
+    get hint() {
+      return t('hosts.keyAlgo.rsa3072');
+    },
+  },
+  {
+    id: 'rsa-4096',
+    label: 'RSA 4096',
+    get hint() {
+      return t('hosts.keyAlgo.rsa4096');
+    },
+  },
 ];
 
 /** Chip text and class for a key warning code from the backend. */
 export function keyWarning(w: string): { text: string; cls: string; title: string } {
   switch (w) {
     case 'weak':
-      return { text: 'weak · rotate', cls: 'warn', title: 'RSA below 3072 bits or DSA. Rotate it to a new key.' };
+      return { text: t('hosts.keyWarning.weak'), cls: 'warn', title: t('hosts.keyWarning.weakTitle') };
     case 'noPassphrase':
-      return { text: 'no passphrase', cls: 'warn', title: 'Anyone who can unlock the vault, or read the exported file, can use this key.' };
+      return { text: t('hosts.keyWarning.noPassphrase'), cls: 'warn', title: t('hosts.keyWarning.noPassphraseTitle') };
     case 'sha1Only':
-      return { text: 'SHA-1 only', cls: 'warn', title: 'Only works with legacy ssh-rsa signatures.' };
+      return { text: t('hosts.keyWarning.sha1Only'), cls: 'warn', title: t('hosts.keyWarning.sha1OnlyTitle') };
     default:
       return { text: w, cls: 'warn', title: w };
   }
@@ -547,17 +587,13 @@ export function keyWarning(w: string): { text: string; cls: string; title: strin
 /** Day-level date for a millisecond timestamp. */
 export function fmtDay(ms: number | null | undefined): string {
   if (!ms) return '—';
-  return new Date(ms).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
-}
-
-export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
+  return fmtDayIntl(ms);
 }
 
 /** Toast text for an import or restore: what changed on the way in, then what was left out. */
 export function importDetail(r: T.ImportReport): string {
   const parts = [...r.notes];
-  if (r.skipped.length) parts.push(`Skipped ${plural(r.skipped.length, 'item')}: ${r.skipped.slice(0, 3).join('; ')}${r.skipped.length > 3 ? '…' : '.'}`);
+  if (r.skipped.length) parts.push(t('common.importDetail.skipped', { count: r.skipped.length, list: `${r.skipped.slice(0, 3).join('; ')}${r.skipped.length > 3 ? '…' : '.'}` }));
   return parts.join(' ');
 }
 

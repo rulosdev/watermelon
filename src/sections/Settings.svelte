@@ -3,6 +3,7 @@
   import Icon from '../components/Icon.svelte';
   import Logo from '../components/Logo.svelte';
   import { api } from '../lib/api';
+  import { i18n, LOCALE_NAMES, t } from '../lib/i18n.svelte';
   import { store } from '../lib/state.svelte';
   import { rise } from '../lib/motion';
   import ProfilesPanel from '../components/ProfilesPanel.svelte';
@@ -61,9 +62,9 @@
     try {
       await api.deviceRename(n);
       await store.patchSettings((x) => (x.deviceName = n));
-      store.toast('success', 'Device renamed', n);
+      store.toast('success', t('settings.general.deviceRenamed'), n);
     } catch (e) {
-      store.error('Device not renamed', e);
+      store.error(t('settings.general.deviceNotRenamed'), e);
     }
   }
 
@@ -85,25 +86,26 @@
     return n;
   }
 
+  // label and sub are getters, so they follow the UI language
   const NOTIFS: { k: keyof T.NotificationSettings; label: string; sub: string }[] = [
-    { k: 'transferDone', label: 'A transfer finishes', sub: 'Toast in the app, plus an OS notification when Watermelon is in the background' },
-    { k: 'disconnect', label: 'A connection drops', sub: 'Only while Watermelon is in the background' },
-    { k: 'agentInput', label: 'An AI agent needs input', sub: 'Claude Code, Codex, Gemini CLI and similar tools' },
-    { k: 'agentDone', label: 'An AI agent finishes', sub: '' },
-    { k: 'commandDone', label: 'A long command finishes in a background tab', sub: 'Needs shell integration on the host' },
+    { k: 'transferDone', get label() { return t('settings.notifications.transferDone.label'); }, get sub() { return t('settings.notifications.transferDone.sub'); } },
+    { k: 'disconnect', get label() { return t('settings.notifications.disconnect.label'); }, get sub() { return t('settings.notifications.disconnect.sub'); } },
+    { k: 'agentInput', get label() { return t('settings.notifications.agentInput.label'); }, get sub() { return t('settings.notifications.agentInput.sub'); } },
+    { k: 'agentDone', get label() { return t('settings.notifications.agentDone.label'); }, sub: '' },
+    { k: 'commandDone', get label() { return t('settings.notifications.commandDone.label'); }, get sub() { return t('settings.notifications.commandDone.sub'); } },
   ];
 </script>
 
 <div class="set">
-  <nav class="snav" aria-label="Settings sections">
+  <nav class="snav" aria-label={t('settings.nav.label')}>
     <div class="search">
       <Icon name="search" size={14} />
-      <input bind:value={query} placeholder="Search settings" aria-label="Search settings" onkeydown={navKey} />
+      <input bind:value={query} placeholder={t('settings.nav.search')} aria-label={t('settings.nav.search')} onkeydown={navKey} />
     </div>
     {#each navPages as p (p.id)}
       <button class:on={page === p.id} aria-current={page === p.id ? 'page' : undefined} onclick={() => go(p.id)}><Icon name={p.icon} size={15} />{p.label}</button>
     {:else}
-      <p class="mut none">Nothing matches.</p>
+      <p class="mut none">{t('common.state.nothingMatches')}</p>
     {/each}
   </nav>
 
@@ -114,35 +116,39 @@
     </div>
 
     {#if !s}
-      <div class="row mut"><span class="spinner"></span>Loading settings…</div>
+      <div class="row mut"><span class="spinner"></span>{t('settings.loading')}</div>
     {:else if page === 'general'}
       <div class="card narrow">
         <div class="opt">
-          <div class="t"><b>Device name</b><small>Shown to your other devices when sync is on</small></div>
-          <input class="input" value={s.deviceName} onchange={(e) => renameDevice(e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} aria-label="Device name" />
+          <div class="t"><b>{t('settings.general.deviceName')}</b><small>{t('settings.general.deviceNameHint')}</small></div>
+          <input class="input" value={s.deviceName} onchange={(e) => renameDevice(e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} aria-label={t('settings.general.deviceName')} />
         </div>
         <div class="opt">
-          <div class="t"><b>Language</b><small>{s.language === 'es' ? 'La traducción al español está en curso' : 'Spanish translation is in progress'}</small></div>
-          <select class="input" value={s.language} onchange={(e) => store.patchSettings((x) => (x.language = e.currentTarget.value as T.Settings['language']))} aria-label="Language">
-            <option value="en">English</option>
-            <option value="es">Español</option>
+          <div class="t"><b>{t('settings.general.language')}</b><small>{t('settings.general.languageHint')}</small></div>
+          <select class="input" value={s.language} onchange={(e) => {
+              const language = e.currentTarget.value as T.Settings['language'];
+              store.patchSettings((x) => (x.language = language));
+            }} aria-label={t('settings.general.language')}>
+            <option value="system">{t('settings.general.languageSystem', { name: LOCALE_NAMES[i18n.system] })}</option>
+            <option value="en">{LOCALE_NAMES.en}</option>
+            <option value="es">{LOCALE_NAMES.es}</option>
           </select>
         </div>
         <div class="opt">
-          <div class="t"><b>Compact sidebar</b><small>A narrow rail: hosts as initials, folders open a menu, sections stay as icons</small></div>
-          <button class="toggle" class:on={s.sidebarCollapsed} role="switch" aria-checked={s.sidebarCollapsed} aria-label="Compact sidebar" onclick={() => store.patchSettings((x) => (x.sidebarCollapsed = !x.sidebarCollapsed))}></button>
+          <div class="t"><b>{t('settings.general.compactSidebar')}</b><small>{t('settings.general.compactSidebarHint')}</small></div>
+          <button class="toggle" class:on={s.sidebarCollapsed} role="switch" aria-checked={s.sidebarCollapsed} aria-label={t('settings.general.compactSidebar')} onclick={() => store.patchSettings((x) => (x.sidebarCollapsed = !x.sidebarCollapsed))}></button>
         </div>
         <div class="opt">
-          <div class="t"><b>Sync &amp; devices</b><small>{s.sync.enabled ? 'On · end-to-end encrypted' : 'Off · everything stays on this computer'}</small></div>
-          <button class="btn sm" onclick={() => store.openSection('sync')}><Icon name="sync" size={13} />Open</button>
+          <div class="t"><b>{t('settings.general.sync')}</b><small>{s.sync.enabled ? t('settings.general.syncOn') : t('settings.general.syncOff')}</small></div>
+          <button class="btn sm" onclick={() => store.openSection('sync')}><Icon name="sync" size={13} />{t('common.actions.open')}</button>
         </div>
         <div class="opt">
-          <div class="t"><b>Lock now</b><small>Open sessions keep running</small></div>
-          <button class="btn sm" onclick={() => store.lock()}><Icon name="lock" size={13} />Lock</button>
+          <div class="t"><b>{t('settings.general.lockNow')}</b><small>{t('settings.general.lockNowHint')}</small></div>
+          <button class="btn sm" onclick={() => store.lock()}><Icon name="lock" size={13} />{t('settings.general.lock')}</button>
         </div>
       </div>
       <div class="card narrow">
-        <div class="hd">Profiles<span class="grow"></span><span class="mut">separate vaults, each with its own master password</span></div>
+        <div class="hd">{t('settings.general.profiles')}<span class="grow"></span><span class="mut">{t('settings.general.profilesHint')}</span></div>
         <ProfilesPanel />
       </div>
     {:else if page === 'appearance'}
@@ -156,45 +162,45 @@
     {:else if page === 'transfers'}
       <div class="card narrow">
         <div class="opt">
-          <div class="t"><b>Files at the same time</b><small>Per transfer queue</small></div>
-          <select class="input" value={s.transfers.parallelFiles} onchange={(e) => setTr('parallelFiles', Number(e.currentTarget.value))} aria-label="Files at the same time">
+          <div class="t"><b>{t('settings.transfers.parallelFiles')}</b><small>{t('settings.transfers.parallelFilesHint')}</small></div>
+          <select class="input" value={s.transfers.parallelFiles} onchange={(e) => setTr('parallelFiles', Number(e.currentTarget.value))} aria-label={t('settings.transfers.parallelFiles')}>
             {#each [1, 2, 3, 4, 6, 8, 12, 16] as n (n)}<option value={n}>{n}</option>{/each}
           </select>
         </div>
         <div class="opt">
-          <div class="t"><b>Verify with a checksum</b><small>Compares SHA-256 on both sides after each file; slower on big files</small></div>
-          <button class="toggle" class:on={s.transfers.verifyChecksum} role="switch" aria-checked={s.transfers.verifyChecksum} aria-label="Verify with a checksum" onclick={() => setTr('verifyChecksum', !s.transfers.verifyChecksum)}></button>
+          <div class="t"><b>{t('settings.transfers.verify')}</b><small>{t('settings.transfers.verifyHint')}</small></div>
+          <button class="toggle" class:on={s.transfers.verifyChecksum} role="switch" aria-checked={s.transfers.verifyChecksum} aria-label={t('settings.transfers.verify')} onclick={() => setTr('verifyChecksum', !s.transfers.verifyChecksum)}></button>
         </div>
         <div class="opt">
-          <div class="t"><b>When a file already exists</b></div>
-          <select class="input" value={s.transfers.conflictDefault} onchange={(e) => setTr('conflictDefault', e.currentTarget.value as T.TransferSettings['conflictDefault'])} aria-label="When a file already exists">
-            <option value="ask">Ask</option>
-            <option value="overwrite">Replace</option>
-            <option value="newer">Replace if newer</option>
-            <option value="rename">Keep both</option>
-            <option value="skip">Skip</option>
+          <div class="t"><b>{t('settings.transfers.conflict')}</b></div>
+          <select class="input" value={s.transfers.conflictDefault} onchange={(e) => setTr('conflictDefault', e.currentTarget.value as T.TransferSettings['conflictDefault'])} aria-label={t('settings.transfers.conflict')}>
+            <option value="ask">{t('settings.transfers.conflictAsk')}</option>
+            <option value="overwrite">{t('common.actions.replace')}</option>
+            <option value="newer">{t('settings.transfers.conflictNewer')}</option>
+            <option value="rename">{t('settings.transfers.conflictRename')}</option>
+            <option value="skip">{t('common.actions.skip')}</option>
           </select>
         </div>
         <div class="opt">
-          <div class="t"><b>Bandwidth limit</b><small>KiB/s for all transfers together; 0 means unlimited</small></div>
-          <input class="input mono num" type="number" min="0" step="64" value={s.transfers.bandwidthLimitKbps} onchange={(e) => setTr('bandwidthLimitKbps', numIn(e, 0, 10_000_000))} aria-label="Bandwidth limit in KiB/s" />
+          <div class="t"><b>{t('settings.transfers.bandwidth')}</b><small>{t('settings.transfers.bandwidthHint')}</small></div>
+          <input class="input mono num" type="number" min="0" step="64" value={s.transfers.bandwidthLimitKbps} onchange={(e) => setTr('bandwidthLimitKbps', numIn(e, 0, 10_000_000))} aria-label={t('settings.transfers.bandwidthLabel')} />
         </div>
         <div class="opt">
-          <div class="t"><b>Keep the computer awake</b><small>While transfers run</small></div>
-          <button class="toggle" class:on={s.transfers.keepAwake} role="switch" aria-checked={s.transfers.keepAwake} aria-label="Keep the computer awake" onclick={() => setTr('keepAwake', !s.transfers.keepAwake)}></button>
+          <div class="t"><b>{t('settings.transfers.keepAwake')}</b><small>{t('settings.transfers.keepAwakeHint')}</small></div>
+          <button class="toggle" class:on={s.transfers.keepAwake} role="switch" aria-checked={s.transfers.keepAwake} aria-label={t('settings.transfers.keepAwake')} onclick={() => setTr('keepAwake', !s.transfers.keepAwake)}></button>
         </div>
         <div class="opt">
-          <div class="t"><b>Keep executable permission</b><small>Downloads keep the server's execute bits. When off, downloaded files are never executable</small></div>
-          <button class="toggle" class:on={s.transfers.keepExec} role="switch" aria-checked={s.transfers.keepExec} aria-label="Keep executable permission" onclick={() => setTr('keepExec', !s.transfers.keepExec)}></button>
+          <div class="t"><b>{t('settings.transfers.keepExec')}</b><small>{t('settings.transfers.keepExecHint')}</small></div>
+          <button class="toggle" class:on={s.transfers.keepExec} role="switch" aria-checked={s.transfers.keepExec} aria-label={t('settings.transfers.keepExec')} onclick={() => setTr('keepExec', !s.transfers.keepExec)}></button>
         </div>
         <div class="opt ex">
-          <div class="t"><b>Skip these in folder transfers</b><small>One name or glob per line, like .git, node_modules or *.tmp</small></div>
+          <div class="t"><b>{t('settings.transfers.exclude')}</b><small>{t('settings.transfers.excludeHint')}</small></div>
           <textarea
             class="input mono"
             rows="4"
             value={s.transfers.exclude.join('\n')}
             onchange={(e) => setTr('exclude', [...new Set(e.currentTarget.value.split('\n').map((x) => x.trim()).filter(Boolean))])}
-            aria-label="Excluded names"
+            aria-label={t('settings.transfers.excludeLabel')}
           ></textarea>
         </div>
       </div>
@@ -212,15 +218,15 @@
     {:else if page === 'about'}
       <div class="card narrow">
         <div class="bd about">
-          <div class="row"><Logo size={44} /><div><h2>Watermelon</h2><span class="mut">Fast, private SSH and SFTP</span></div></div>
+          <div class="row"><Logo size={44} /><div><h2>{t('common.appName')}</h2><span class="mut">{t('settings.about.tagline')}</span></div></div>
           <div class="kv">
-            <span>Version</span><b class="selectable">{store.app?.version ?? '—'}</b>
-            <span>Platform</span><b>{store.app?.platform ?? '—'}</b>
-            <span>License</span><b>MIT, open source</b>
+            <span>{t('settings.about.version')}</span><b class="selectable">{store.app?.version ?? '—'}</b>
+            <span>{t('settings.about.platform')}</span><b>{store.app?.platform ?? '—'}</b>
+            <span>{t('settings.about.license')}</span><b>{t('settings.about.licenseValue')}</b>
           </div>
           <div class="banner ok">
             <Icon name="shield" />
-            <span>No account and no telemetry. Your hosts, keys and passwords stay in an encrypted vault on this computer. Nothing leaves it unless you turn on sync, which is end-to-end encrypted, or the update check, which sends only the version and platform.</span>
+            <span>{t('settings.about.privacy')}</span>
           </div>
         </div>
       </div>

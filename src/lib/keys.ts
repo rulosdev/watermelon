@@ -1,5 +1,6 @@
 // Keyboard shortcuts: defaults, user overrides (settings.keybindings) and matching.
 
+import { t } from './i18n.svelte';
 import type { Settings } from './types';
 
 export interface Action {
@@ -9,31 +10,32 @@ export interface Action {
   default: string;
 }
 
+// label and group are getters: they follow the UI language.
 export const ACTIONS: Action[] = [
-  { id: 'palette', label: 'Command palette', group: 'General', default: 'Ctrl+K' },
-  { id: 'paletteAlt', label: 'Command palette (also inside a terminal)', group: 'General', default: 'Ctrl+Shift+P' },
-  { id: 'shortcuts', label: 'Keyboard shortcuts', group: 'General', default: 'Ctrl+/' },
-  { id: 'settings', label: 'Settings', group: 'General', default: 'Ctrl+,' },
-  { id: 'lock', label: 'Lock Watermelon', group: 'General', default: 'Ctrl+Shift+L' },
-  { id: 'newHost', label: 'New host', group: 'Hosts', default: 'Ctrl+N' },
-  { id: 'hosts', label: 'Open hosts', group: 'Hosts', default: 'Ctrl+Shift+H' },
-  { id: 'newLocal', label: 'New local terminal', group: 'Tabs', default: 'Ctrl+Shift+T' },
-  { id: 'closeTab', label: 'Close tab', group: 'Tabs', default: 'Ctrl+Shift+W' },
-  { id: 'nextTab', label: 'Next tab', group: 'Tabs', default: 'Ctrl+Tab' },
-  { id: 'prevTab', label: 'Previous tab', group: 'Tabs', default: 'Ctrl+Shift+Tab' },
-  { id: 'reopenTab', label: 'Reopen closed tab', group: 'Tabs', default: 'Ctrl+Alt+T' },
-  { id: 'toggleFiles', label: 'Files beside the terminal', group: 'Terminal', default: 'Ctrl+Shift+F' },
-  { id: 'findInTerminal', label: 'Find in terminal', group: 'Terminal', default: 'Ctrl+Shift+G' },
-  { id: 'historySearch', label: 'Search command history', group: 'Terminal', default: 'Ctrl+Shift+R' },
-  { id: 'splitTerminal', label: 'Split the terminal', group: 'Terminal', default: 'Ctrl+Shift+D' },
-  { id: 'copy', label: 'Copy selection', group: 'Terminal', default: 'Ctrl+Shift+C' },
-  { id: 'paste', label: 'Paste', group: 'Terminal', default: 'Ctrl+Shift+V' },
-  { id: 'zoomIn', label: 'Larger text', group: 'Terminal', default: 'Ctrl+=' },
-  { id: 'zoomOut', label: 'Smaller text', group: 'Terminal', default: 'Ctrl+-' },
-  { id: 'zoomReset', label: 'Reset text size', group: 'Terminal', default: 'Ctrl+0' },
-  { id: 'openSftp', label: 'Full SFTP tab in the current folder', group: 'Terminal', default: 'Ctrl+Shift+O' },
-  { id: 'broadcast', label: 'Broadcast to the hosts in this folder', group: 'Terminal', default: 'Ctrl+Shift+B' },
-  { id: 'transfers', label: 'Transfers', group: 'Files', default: 'Ctrl+Shift+J' },
+  { id: 'palette', get label() { return t('shortcuts.actions.palette'); }, get group() { return t('shortcuts.groups.general'); }, default: 'Ctrl+K' },
+  { id: 'paletteAlt', get label() { return t('shortcuts.actions.paletteAlt'); }, get group() { return t('shortcuts.groups.general'); }, default: 'Ctrl+Shift+P' },
+  { id: 'shortcuts', get label() { return t('shortcuts.actions.shortcuts'); }, get group() { return t('shortcuts.groups.general'); }, default: 'Ctrl+/' },
+  { id: 'settings', get label() { return t('shortcuts.actions.settings'); }, get group() { return t('shortcuts.groups.general'); }, default: 'Ctrl+,' },
+  { id: 'lock', get label() { return t('shortcuts.actions.lock'); }, get group() { return t('shortcuts.groups.general'); }, default: 'Ctrl+Shift+L' },
+  { id: 'newHost', get label() { return t('shortcuts.actions.newHost'); }, get group() { return t('shortcuts.groups.hosts'); }, default: 'Ctrl+N' },
+  { id: 'hosts', get label() { return t('shortcuts.actions.hosts'); }, get group() { return t('shortcuts.groups.hosts'); }, default: 'Ctrl+Shift+H' },
+  { id: 'newLocal', get label() { return t('shortcuts.actions.newLocal'); }, get group() { return t('shortcuts.groups.tabs'); }, default: 'Ctrl+Shift+T' },
+  { id: 'closeTab', get label() { return t('shortcuts.actions.closeTab'); }, get group() { return t('shortcuts.groups.tabs'); }, default: 'Ctrl+Shift+W' },
+  { id: 'nextTab', get label() { return t('shortcuts.actions.nextTab'); }, get group() { return t('shortcuts.groups.tabs'); }, default: 'Ctrl+Tab' },
+  { id: 'prevTab', get label() { return t('shortcuts.actions.prevTab'); }, get group() { return t('shortcuts.groups.tabs'); }, default: 'Ctrl+Shift+Tab' },
+  { id: 'reopenTab', get label() { return t('shortcuts.actions.reopenTab'); }, get group() { return t('shortcuts.groups.tabs'); }, default: 'Ctrl+Alt+T' },
+  { id: 'toggleFiles', get label() { return t('shortcuts.actions.toggleFiles'); }, get group() { return t('shortcuts.groups.terminal'); }, default: 'Ctrl+Shift+F' },
+  { id: 'findInTerminal', get label() { return t('shortcuts.actions.findInTerminal'); }, get group() { return t('shortcuts.groups.terminal'); }, default: 'Ctrl+Shift+G' },
+  { id: 'historySearch', get label() { return t('shortcuts.actions.historySearch'); }, get group() { return t('shortcuts.groups.terminal'); }, default: 'Ctrl+Shift+R' },
+  { id: 'splitTerminal', get label() { return t('shortcuts.actions.splitTerminal'); }, get group() { return t('shortcuts.groups.terminal'); }, default: 'Ctrl+Shift+D' },
+  { id: 'copy', get label() { return t('shortcuts.actions.copy'); }, get group() { return t('shortcuts.groups.terminal'); }, default: 'Ctrl+Shift+C' },
+  { id: 'paste', get label() { return t('shortcuts.actions.paste'); }, get group() { return t('shortcuts.groups.terminal'); }, default: 'Ctrl+Shift+V' },
+  { id: 'zoomIn', get label() { return t('shortcuts.actions.zoomIn'); }, get group() { return t('shortcuts.groups.terminal'); }, default: 'Ctrl+=' },
+  { id: 'zoomOut', get label() { return t('shortcuts.actions.zoomOut'); }, get group() { return t('shortcuts.groups.terminal'); }, default: 'Ctrl+-' },
+  { id: 'zoomReset', get label() { return t('shortcuts.actions.zoomReset'); }, get group() { return t('shortcuts.groups.terminal'); }, default: 'Ctrl+0' },
+  { id: 'openSftp', get label() { return t('shortcuts.actions.openSftp'); }, get group() { return t('shortcuts.groups.terminal'); }, default: 'Ctrl+Shift+O' },
+  { id: 'broadcast', get label() { return t('shortcuts.actions.broadcast'); }, get group() { return t('shortcuts.groups.terminal'); }, default: 'Ctrl+Shift+B' },
+  { id: 'transfers', get label() { return t('shortcuts.actions.transfers'); }, get group() { return t('shortcuts.groups.files'); }, default: 'Ctrl+Shift+J' },
 ];
 
 export function binding(settings: Settings | null, id: string): string {

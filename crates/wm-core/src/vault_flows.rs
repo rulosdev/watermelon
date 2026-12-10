@@ -18,13 +18,16 @@ use zeroize::Zeroizing;
 use crate::core::Core;
 use crate::error::{Error, Result};
 use crate::prompts::{AuthAnswer, Ending, PromptSession, SecretView, VaultPrompt};
+use crate::texts::{Said, Texts};
 use crate::vault;
 
 /// Right after creating the vault, setup shows the recovery key without asking again for
 /// the password that was just typed twice: for this long, and only until the vault locks.
 const SETUP_GRACE: Duration = Duration::from_secs(10 * 60);
 const MIN_PASSWORD_CHARS: usize = 8;
-const WRONG_PASSWORD: &str = "Wrong master password. Try again.";
+fn wrong_password() -> Said {
+    Said::new("core.vault.error.wrongPassword", &[], "Wrong master password. Try again.")
+}
 
 /// Kept in the core: which vault conversation is open, and the setup grace period.
 #[derive(Default)]
@@ -91,8 +94,10 @@ impl Flow<'_> {
         Ok(())
     }
 
-    async fn ask(&self, kind: &str, title: &str, message: &str, profile: &Option<String>, error: Option<String>) -> Result<AuthAnswer> {
-        let prompt = VaultPrompt { prompt_id: String::new(), kind: kind.into(), title: title.into(), message: message.into(), profile: profile.clone(), error };
+    /// The title's key is `core.vault.<kind>.title`.
+    async fn ask(&self, kind: &str, title: &str, message: &Said, profile: &Option<String>, error: Option<Said>) -> Result<AuthAnswer> {
+        let tr = Texts::new().with("title", &format!("core.vault.{kind}.title"), &[]).said("message", Some(message)).said("error", error.as_ref());
+        let prompt = VaultPrompt { prompt_id: String::new(), kind: kind.into(), title: title.into(), message: message.text.clone(), profile: profile.clone(), error: error.map(|e| e.text), tr };
         let answer = self.until_taken_over(self.session.ask_vault(prompt)).await?;
         let answer = answer.ok_or_else(|| self.why_unanswered())?;
         // An answer that arrives after another conversation started doesn't count.
@@ -134,15 +139,16 @@ fn fields<const N: usize>(answer: AuthAnswer) -> [Zeroizing<String>; N] {
 }
 
 /// What is wrong with a new master password, if anything.
-fn new_password_problem(new: &str, repeat: &str, current: Option<&str>) -> Option<String> {
+fn new_password_problem(new: &str, repeat: &str, current: Option<&str>) -> Option<Said> {
     if new.chars().count() < MIN_PASSWORD_CHARS {
-        return Some(format!("The master password needs at least {MIN_PASSWORD_CHARS} characters."));
+        let min = MIN_PASSWORD_CHARS.to_string();
+        return Some(Said::new("core.vault.error.tooShort", &[("min", &min)], format!("The master password needs at least {MIN_PASSWORD_CHARS} characters.")));
     }
     if new != repeat {
-        return Some("The two passwords don't match.".into());
+        return Some(Said::new("core.vault.error.mismatch", &[], "The two passwords don't match."));
     }
     if current == Some(new) {
-        return Some("The new password is the same as the current one.".into());
+        return Some(Said::new("core.vault.error.sameAsCurrent", &[], "The new password is the same as the current one."));
     }
     None
 }
@@ -177,18 +183,19 @@ impl Core {
         let flow = self.vault_flow_start(true);
         let mut error = None;
         let result = loop {
-            let answer = match flow.ask("unlock", "Unlock Watermelon", "Enter your master password to open the vault.", &profile, error.take()).await {
+            let message = Said::new("core.vault.unlock.message", &[], "Enter your master password to open the vault.");
+            let answer = match flow.ask("unlock", "Unlock Watermelon", &message, &profile, error.take()).await {
                 Ok(a) => a,
                 Err(e) => break Err(e),
             };
             let [password] = fields(answer);
             if password.is_empty() {
-                error = Some("Enter your master password.".into());
+                error = Some(Said::new("core.vault.error.enterPassword", &[], "Enter your master password."));
                 continue;
             }
             match on_blocking(self, move |c| c.vault_unlock(&password)).await {
                 Ok(()) => break Ok(()),
-                Err(Error::WrongPassword) => error = Some(WRONG_PASSWORD.into()),
+                Err(Error::WrongPassword) => error = Some(wrong_password()),
                 Err(e) => break Err(e),
             }
         };
@@ -211,8 +218,8 @@ impl Core {
         let flow = self.vault_flow_start(true);
         let mut error = None;
         loop {
-            let message = "It encrypts your vault on this computer. Nobody can reset it for you, so pick one you will remember.";
-            let [password, repeat] = fields(flow.ask("create", "Create your master password", message, &profile, error.take()).await?);
+            let message = Said::new("core.vault.create.message", &[], "It encrypts your vault on this computer. Nobody can reset it for you, so pick one you will remember.");
+            let [password, repeat] = fields(flow.ask("create", "Create your master password", &message, &profile, error.take()).await?);
             if let Some(problem) = new_password_problem(&password, &repeat, None) {
                 error = Some(problem);
                 continue;
@@ -222,7 +229,7 @@ impl Core {
                     *lock(&self.vault_flow.created_at) = Some(Instant::now());
                     return Ok(());
                 }
-                Err(Error::Invalid(m)) => error = Some(m),
+                Err(Error::Invalid(m)) => error = Some(Said::plain(m)),
                 Err(e) => return Err(e),
             }
         }
@@ -236,10 +243,10 @@ impl Core {
         let flow = self.vault_flow_start(true);
         let mut error = None;
         loop {
-            let message = "From now on the vault opens with the new password. If you forget it, only a recovery key gets you back in.";
-            let [current, new, repeat] = fields(flow.ask("change", "Change the master password", message, &None, error.take()).await?);
+            let message = Said::new("core.vault.change.message", &[], "From now on the vault opens with the new password. If you forget it, only a recovery key gets you back in.");
+            let [current, new, repeat] = fields(flow.ask("change", "Change the master password", &message, &None, error.take()).await?);
             if current.is_empty() {
-                error = Some("Enter your current master password.".into());
+                error = Some(Said::new("core.vault.error.enterCurrent", &[], "Enter your current master password."));
                 continue;
             }
             if let Some(problem) = new_password_problem(&new, &repeat, Some(&current)) {
@@ -248,8 +255,8 @@ impl Core {
             }
             match on_blocking(self, move |c| c.vault_change_password(&current, &new)).await {
                 Ok(()) => return Ok(()),
-                Err(Error::WrongPassword) => error = Some("The current password is wrong.".into()),
-                Err(Error::Invalid(m)) => error = Some(m),
+                Err(Error::WrongPassword) => error = Some(Said::new("core.vault.error.currentWrong", &[], "The current password is wrong.")),
+                Err(Error::Invalid(m)) => error = Some(Said::plain(m)),
                 Err(e) => return Err(e),
             }
         }
@@ -270,10 +277,10 @@ impl Core {
         let flow = self.vault_flow_start(true);
         let mut error = None;
         loop {
-            let message = "Type the recovery key you saved, then choose a new master password.";
-            let [key, new, repeat] = fields(flow.ask("recover", "Use your recovery key", message, &profile, error.take()).await?);
+            let message = Said::new("core.vault.recover.message", &[], "Type the recovery key you saved, then choose a new master password.");
+            let [key, new, repeat] = fields(flow.ask("recover", "Use your recovery key", &message, &profile, error.take()).await?);
             if key.trim().is_empty() {
-                error = Some("Type your recovery key.".into());
+                error = Some(Said::new("core.vault.error.enterRecoveryKey", &[], "Type your recovery key."));
                 continue;
             }
             if let Some(problem) = new_password_problem(&new, &repeat, None) {
@@ -285,8 +292,8 @@ impl Core {
                     self.vault_flow.opened();
                     return Ok(());
                 }
-                Err(Error::Invalid(m)) => error = Some(m),
-                Err(Error::WrongPassword) => error = Some("That recovery key doesn't open this vault.".into()),
+                Err(Error::Invalid(m)) => error = Some(Said::plain(m)),
+                Err(Error::WrongPassword) => error = Some(Said::new("core.vault.error.recoveryKeyWrong", &[], "That recovery key doesn't open this vault.")),
                 Err(e) => return Err(e),
             }
         }
@@ -311,11 +318,11 @@ impl Core {
         flow.still_current()?;
         if !self.vault_flow.in_setup() {
             let reason = if self.app_state().recovery_key_created_at.is_some() {
-                "Make a new recovery key. The current one stops working."
+                Said::new("core.vault.reason.newRecoveryKey", &[], "Make a new recovery key. The current one stops working.")
             } else {
-                "Make a recovery key for this vault."
+                Said::new("core.vault.reason.firstRecoveryKey", &[], "Make a recovery key for this vault.")
             };
-            self.confirm_in(&flow, reason).await?;
+            self.confirm_in(&flow, &reason).await?;
         }
         flow.still_current()?;
         let prepared = on_blocking(self, |c| c.vault_recovery_prepare()).await?;
@@ -327,6 +334,7 @@ impl Core {
                 secret: prepared.display(),
                 qr_svg: None,
                 ack_label: Some("I saved my recovery key somewhere safe".into()),
+                tr: Texts::new().with("title", "core.vault.recoveryKey.title", &[]).with("message", "core.vault.recoveryKey.message", &[]).with("ack", "core.vault.recoveryKey.ack", &[]),
             }))
             .await?;
         if !saved {
@@ -346,7 +354,7 @@ impl Core {
             return Err(Error::Locked);
         }
         let flow = self.vault_flow_start(true);
-        self.confirm_in(&flow, "Remove the recovery key. Afterwards only the master password opens this vault.").await?;
+        self.confirm_in(&flow, &Said::new("core.vault.reason.removeRecoveryKey", &[], "Remove the recovery key. Afterwards only the master password opens this vault.")).await?;
         on_blocking(self, |c| c.vault_recovery_drop()).await
     }
 
@@ -354,12 +362,12 @@ impl Core {
     /// window and checks it against the vault. A wrong password is asked again in the same
     /// window; `Error::Cancelled` when dismissed. `reason` says what it is for, in the
     /// user's terms ("Export the private key “deploy”.").
-    pub async fn confirm_master_password(self: &Arc<Self>, reason: &str) -> Result<()> {
+    pub async fn confirm_master_password(self: &Arc<Self>, reason: Said) -> Result<()> {
         let flow = self.vault_flow_start(false);
-        self.confirm_in(&flow, reason).await
+        self.confirm_in(&flow, &reason).await
     }
 
-    async fn confirm_in(self: &Arc<Self>, flow: &Flow<'_>, reason: &str) -> Result<()> {
+    async fn confirm_in(self: &Arc<Self>, flow: &Flow<'_>, reason: &Said) -> Result<()> {
         if !self.is_unlocked() {
             return Err(Error::Locked);
         }
@@ -367,12 +375,12 @@ impl Core {
         loop {
             let [password] = fields(flow.ask("confirm", "Confirm with your master password", reason, &None, error.take()).await?);
             if password.is_empty() {
-                error = Some("Enter your master password.".into());
+                error = Some(Said::new("core.vault.error.enterPassword", &[], "Enter your master password."));
                 continue;
             }
             match on_blocking(self, move |c| c.vault_check_password(&password)).await {
                 Ok(()) => return Ok(()),
-                Err(Error::WrongPassword) => error = Some(WRONG_PASSWORD.into()),
+                Err(Error::WrongPassword) => error = Some(wrong_password()),
                 Err(e) => return Err(e),
             }
         }
@@ -481,7 +489,7 @@ mod tests {
         assert_eq!(a.len(), 3);
         assert!(a.iter().all(|(k, _)| k == "unlock"));
         assert_eq!(a[0].1, None);
-        assert_eq!(a[1].1.as_deref(), Some(WRONG_PASSWORD));
+        assert_eq!(a[1].1, Some(wrong_password().text));
         assert!(a[2].1.is_some(), "an empty answer is refused too");
         assert!(one_window(&user), "every retry reuses the prompt id (the open window)");
 
@@ -504,12 +512,12 @@ mod tests {
         let (_dir, core, user) = setup();
         core.vault_create_fast_for_tests(PW).unwrap();
         play(&user, [ty(&["guess"]), ty(&[PW])]);
-        core.confirm_master_password("Export the private key “deploy”.").await.unwrap();
-        assert_eq!(asked(&user), vec![("confirm".into(), None), ("confirm".into(), Some(WRONG_PASSWORD.into()))]);
+        core.confirm_master_password(Said::plain("Export the private key “deploy”.")).await.unwrap();
+        assert_eq!(asked(&user), vec![("confirm".into(), None), ("confirm".into(), Some(wrong_password().text))]);
         play(&user, [Step::Cancel]);
-        assert!(matches!(core.confirm_master_password("x").await, Err(Error::Cancelled)));
+        assert!(matches!(core.confirm_master_password(Said::plain("x")).await, Err(Error::Cancelled)));
         core.vault_lock();
-        assert!(matches!(core.confirm_master_password("x").await, Err(Error::Locked)));
+        assert!(matches!(core.confirm_master_password(Said::plain("x")).await, Err(Error::Locked)));
     }
 
     #[tokio::test]

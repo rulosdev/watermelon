@@ -1,6 +1,7 @@
 <script lang="ts">
   // Every action with its shortcut: click to record a new combo, conflicts are shown and can be swapped.
   import Icon from '../../components/Icon.svelte';
+  import { fmtList, t, tParts } from '../../lib/i18n.svelte';
   import { ACTIONS, binding, comboFromEvent, pretty } from '../../lib/keys';
   import { store } from '../../lib/state.svelte';
 
@@ -36,19 +37,23 @@
     return out;
   });
 
-  /** Keys that work everywhere they apply and can't be rebound, for reference. */
-  const FIXED: { group: string; keys: [string, string][] }[] = [
-    { group: 'Tabs', keys: [['Ctrl+1 … Ctrl+8', 'Go to that tab'], ['Ctrl+9', 'Go to the last tab'], ['Middle-click a tab', 'Close it'], ['Mouse wheel on the tabs', 'Scroll through them when they don’t fit']] },
-    { group: 'Command palette', keys: [['↑ ↓', 'Move'], ['Enter', 'Open or connect'], ['Ctrl+Enter', 'Connect with files beside'], ['→ or Tab', 'More actions for the host, snippet or workspace'], ['Esc', 'Close or go back']] },
-    { group: 'Hosts', keys: [['/', 'Search the host list'], ['Double-click', 'Connect'], ['Ctrl+click or middle-click', 'Another session to the same host'], ['Delete', 'Delete the selected hosts (with undo)']] },
-    { group: 'Files', keys: [['Enter', 'Open the file or folder'], ['Backspace or Alt+↑', 'Up one folder'], ['Alt+← / Alt+→', 'Back and forward (also the mouse’s side buttons)'], ['F2', 'Rename'], ['Delete', 'Delete (asks first)'], ['F5', 'Refresh'], ['Type a name', 'Jump to the file that starts with it']] },
-    { group: 'Terminal', keys: [['Shift+Enter', 'New line in an AI agent’s prompt (Claude Code, Codex…)'], ['Enter', 'Reconnect when the session has ended'], ['Drop a file', 'Upload it here and type its path']] },
-    { group: 'Editor', keys: [['Ctrl+S', 'Save to the server'], ['Ctrl+F', 'Find and replace']] },
-  ];
+  /** Keys that work everywhere they apply and can't be rebound, for reference. Built when
+   *  shown, in the UI language; key combos stay as they are. */
+  function fixedKeys(): { group: string; keys: [string, string][] }[] {
+    const k = (key: string) => t(`settings.keyboard.fixed.${key}`);
+    return [
+      { group: t('shortcuts.groups.tabs'), keys: [['Ctrl+1 … Ctrl+8', k('goToTab')], ['Ctrl+9', k('goToLastTab')], [k('middleClickTab'), k('closeIt')], [k('wheelTabs'), k('scrollTabs')]] },
+      { group: t('shortcuts.groups.palette'), keys: [['↑ ↓', k('move')], ['Enter', k('openOrConnect')], ['Ctrl+Enter', k('connectWithFiles')], [k('rightOrTab'), k('moreActions')], ['Esc', k('closeOrBack')]] },
+      { group: t('shortcuts.groups.hosts'), keys: [['/', k('searchHosts')], [k('doubleClick'), t('common.actions.connect')], [k('ctrlOrMiddleClick'), k('anotherSession')], ['Delete', k('deleteHosts')]] },
+      { group: t('shortcuts.groups.files'), keys: [['Enter', k('openFile')], [k('backspaceOrAltUp'), k('upFolder')], ['Alt+← / Alt+→', k('backForward')], ['F2', t('common.actions.rename')], ['Delete', k('deleteAsks')], ['F5', t('common.actions.refresh')], [k('typeName'), k('jumpToFile')]] },
+      { group: t('shortcuts.groups.terminal'), keys: [['Shift+Enter', k('newLineAgent')], ['Enter', k('reconnectEnded')], [k('dropFile'), k('uploadHere')]] },
+      { group: t('shortcuts.groups.editor'), keys: [['Ctrl+S', k('saveToServer')], ['Ctrl+F', k('findReplace')]] },
+    ];
+  }
 
   const fixed = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    return FIXED.map((g) => ({ group: g.group, keys: g.keys.filter(([k, what]) => !q || `${g.group} ${k} ${what}`.toLowerCase().includes(q)) })).filter((g) => g.keys.length);
+    return fixedKeys().map((g) => ({ group: g.group, keys: g.keys.filter(([k, what]) => !q || `${g.group} ${k} ${what}`.toLowerCase().includes(q)) })).filter((g) => g.keys.length);
   });
 
   const customized = $derived(Object.keys(store.settings?.keybindings ?? {}).filter((k) => store.settings!.keybindings[k]).length);
@@ -77,7 +82,7 @@
       // Shift alone only types a capital letter or symbol; F1–F12 are fine by themselves
       const strong = parts.includes('Ctrl') || parts.includes('Alt');
       if (!strong && !/^F([1-9]|1[0-2])$/.test(key)) {
-        hint = 'Include Ctrl or Alt (Shift alone would type a capital letter). F1–F12 work on their own.';
+        hint = t('settings.keyboard.needModifier');
         return;
       }
       recording = null;
@@ -139,18 +144,19 @@
 </script>
 
 <div class="row top">
-  <input class="input flt" placeholder="Search shortcuts" aria-label="Search shortcuts" bind:value={query} />
+  <input class="input flt" placeholder={t('settings.keyboard.search')} aria-label={t('settings.keyboard.search')} bind:value={query} />
   <span class="grow"></span>
-  {#if customized}<span class="mut">{customized} changed</span>{/if}
-  <button class="btn sm" onclick={resetAll} disabled={!customized}><Icon name="refresh" size={13} />Reset all</button>
+  {#if customized}<span class="mut">{t('settings.keyboard.changed', { count: customized })}</span>{/if}
+  <button class="btn sm" onclick={resetAll} disabled={!customized}><Icon name="refresh" size={13} />{t('settings.keyboard.resetAll')}</button>
 </div>
 
 {#if pending}
   <div class="banner warn">
     <Icon name="alert" />
-    <span class="grow"><b class="mono">{pretty(pending.combo)}</b> is already used by <b>{labelOf(pending.other)}</b>.</span>
-    <button class="btn sm pri" onclick={swap}>Swap shortcuts</button>
-    <button class="btn sm" onclick={() => (pending = null)}>Cancel</button>
+    <!-- <code> in the message is the combo, shown as before (bold, monospace) -->
+    <span class="grow">{#each tParts('settings.keyboard.inUse', { combo: pretty(pending.combo), action: labelOf(pending.other) }) as part, i (i)}{#if part.tag === 'code'}<b class="mono">{part.text}</b>{:else if part.tag}<b>{part.text}</b>{:else}{part.text}{/if}{/each}</span>
+    <button class="btn sm pri" onclick={swap}>{t('settings.keyboard.swap')}</button>
+    <button class="btn sm" onclick={() => (pending = null)}>{t('common.actions.cancel')}</button>
   </div>
 {/if}
 
@@ -163,28 +169,28 @@
       <div class="opt">
         <div class="t">
           <b>{a.label}</b>
-          {#if conflicts[a.id]}<small class="warnc">Same shortcut as {conflicts[a.id].map(labelOf).join(', ')}</small>{:else if custom}<small>Default: {pretty(a.default)}</small>{/if}
+          {#if conflicts[a.id]}<small class="warnc">{t('settings.keyboard.sameAs', { actions: fmtList(conflicts[a.id].map(labelOf)) })}</small>{:else if custom}<small>{t('settings.keyboard.default', { combo: pretty(a.default) })}</small>{/if}
         </div>
         {#if recording === a.id}
-          <button class="rec" data-keyrecorder onclick={() => (recording = null)} aria-label="Recording a shortcut; press keys or Escape to cancel">
-            <span class="pulse"></span>Press keys… <span class="mut">Esc cancels</span>
+          <button class="rec" data-keyrecorder onclick={() => (recording = null)} aria-label={t('settings.keyboard.recordingLabel')}>
+            <span class="pulse"></span>{t('settings.keyboard.pressKeys')} <span class="mut">{t('settings.keyboard.escCancels')}</span>
           </button>
         {:else}
-          <button class="combo" class:conf={!!conflicts[a.id]} onclick={() => startRecording(a.id)} title="Click to change" aria-label="Change shortcut for {a.label}, currently {b}">
+          <button class="combo" class:conf={!!conflicts[a.id]} onclick={() => startRecording(a.id)} title={t('settings.keyboard.clickToChange')} aria-label={t('settings.keyboard.changeLabel', { action: a.label, combo: b })}>
             {#each b.split('+') as k, i (i)}<span class="kbd">{k}</span>{/each}
           </button>
         {/if}
-        <button class="iconbtn" onclick={() => reset(a.id)} disabled={!custom} title="Reset to default" aria-label="Reset {a.label}"><Icon name="refresh" size={13} /></button>
+        <button class="iconbtn" onclick={() => reset(a.id)} disabled={!custom} title={t('settings.keyboard.resetDefault')} aria-label={t('settings.keyboard.resetLabel', { action: a.label })}><Icon name="refresh" size={13} /></button>
       </div>
     {/each}
   </div>
 {:else}
-  {#if !fixed.length}<p class="mut">No shortcut matches “{query}”.</p>{/if}
+  {#if !fixed.length}<p class="mut">{t('settings.keyboard.noMatch', { query })}</p>{/if}
 {/each}
 
 {#if fixed.length}
   <div class="card">
-    <div class="hd">Other keys<span class="mut">· always on, not rebindable</span></div>
+    <div class="hd">{t('settings.keyboard.otherKeys')}<span class="mut">{t('settings.keyboard.otherKeysHint')}</span></div>
     <div class="fixed">
       {#each fixed as g (g.group)}
         <div class="fg">

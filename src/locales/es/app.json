@@ -1,0 +1,421 @@
+{
+  "sections": {
+    "hosts": "Hosts",
+    "files": "Archivos",
+    "transfers": "Transferencias",
+    "tunnels": "Túneles",
+    "keys": "Claves",
+    "snippets": "Snippets",
+    "stats": "Estadísticas del servidor",
+    "agents": "Agentes de IA",
+    "sync": "Sincronización y dispositivos",
+    "settings": "Configuración"
+  },
+  "accents": {
+    "cardinal": "Cardenal",
+    "crimson": "Carmesí",
+    "watermelon": "Watermelon",
+    "imperial": "Imperial",
+    "vermilion": "Bermellón",
+    "scarlet": "Escarlata",
+    "neon": "Neón",
+    "signal": "Señal",
+    "rose": "Rosa",
+    "coral": "Coral"
+  },
+  "withShortcut": "{label} ({key})",
+  "thisComputer": "Este equipo",
+  "newHost": "Nuevo host",
+  "newLocal": "Nueva terminal local",
+  "localTerminal": "Terminal local",
+  "lock": "Bloquear",
+  "lockApp": "Bloquear Watermelon",
+  "openSftp": "Abrir SFTP",
+  "newSession": "Nueva sesión",
+  "reopenTab": "Reabrir pestaña cerrada",
+  "saveWorkspace": "Guardar pestañas como espacio de trabajo…",
+  "expandSidebar": "Expandir la barra lateral",
+  "compactSidebar": "Barra lateral compacta",
+  "moreActions": "Más acciones",
+  "boot": {
+    "failed": "Watermelon no pudo iniciarse: {error}"
+  },
+  "header": {
+    "search": "Buscar hosts, archivos, comandos…",
+    "previewTitle": "Ejecutándose en un navegador con datos de ejemplo",
+    "preview": "Vista previa"
+  },
+  "editorFailed": "No se pudo cargar el editor: {error}",
+  "home": {
+    "title": "¿Adónde vamos?",
+    "hint": "Elige un host a la izquierda, pulsa <kbd>{key}</kbd> para buscar o empieza con una de estas opciones.",
+    "allHosts": "Todos los hosts",
+    "workspaces": "Espacios de trabajo",
+    "openTabs": {
+      "one": "Abrir {count} pestaña",
+      "other": "Abrir {count} pestañas"
+    },
+    "recent": "Recientes"
+  },
+  "quit": {
+    "unsavedTitle": {
+      "one": "¿Salir sin guardar?",
+      "other": "¿Salir con {count} archivos sin guardar?"
+    },
+    "runningTitle": "¿Salir con programas en ejecución?",
+    "stillRunning": "Aún en ejecución:",
+    "anyway": "Salir de todos modos"
+  },
+  "close": {
+    "unsavedTitle": {
+      "one": "¿Cerrar sin guardar?",
+      "other": "¿Cerrar {count} archivos sin guardar?"
+    },
+    "unsavedMessage": {
+      "one": "{names} tiene cambios sin guardar.",
+      "other": "{names} tienen cambios sin guardar."
+    },
+    "runningTitle": {
+      "one": "¿Cerrar mientras sigue en ejecución?",
+      "other": "¿Cerrar {count} programas en ejecución?"
+    },
+    "endsRunning": {
+      "one": "Al cerrar, se detendrá.",
+      "other": "Al cerrar, se detendrán."
+    },
+    "more": "…y {count} más",
+    "anyway": "Cerrar de todos modos"
+  },
+  "running": {
+    "inTab": "en {tab}",
+    "agentWorking": "{agent} está trabajando · en {tab}",
+    "aTerminal": "una terminal"
+  },
+  "toasts": {
+    "refreshFailed": "No se pudo actualizar",
+    "settingsNotSaved": "No se guardó la configuración",
+    "newRecoveryKey": "Crea una nueva clave de recuperación",
+    "newRecoveryKeyBody": "Tu clave de recuperación se creó con una versión anterior. Crea una nueva para terminar de proteger tu bóveda.",
+    "openSecurity": "Abrir Seguridad",
+    "connectFailed": "No se pudo conectar a {host}",
+    "connectFailedUnknown": "No se pudo conectar al host",
+    "uploaded": "Se subió {name}",
+    "downloaded": "Se descargó {name}",
+    "copied": "Se copió {name}",
+    "checksumOk": "Checksum verificado",
+    "transferFailed": "Falló la transferencia: {name}",
+    "openServerFirst": "Primero abre una terminal de un servidor",
+    "sftpHereHint": "Este atajo abre los archivos del servidor en el que estás.",
+    "broadcastHereHint": "Este atajo abre todos los hosts de su carpeta. También puedes hacer clic derecho en una carpeta de la barra lateral y elegir “Conectar a todos”.",
+    "aloneInFolder": "{host} está solo en {folder}",
+    "aloneOutside": "{host} está solo fuera de las carpetas",
+    "broadcastNeedsTwo": "La difusión necesita al menos dos hosts en la misma carpeta."
+  },
+  "notify": {
+    "connectionLost": "Conexión perdida",
+    "hostDisconnected": "{host} se desconectó",
+    "someHostDisconnected": "Un host se desconectó",
+    "transferFinished": "Transferencia terminada",
+    "agentNeedsYou": "{agent} te necesita",
+    "agentFinished": "{agent} terminó"
+  },
+  "hostKey": {
+    "changed": "La clave del host de {host} cambió",
+    "check": "Comprueba la clave del host de {host}"
+  },
+  "workspaces": {
+    "nothingToSave": "Aún no hay nada que guardar",
+    "nothingToSaveBody": "Primero abre las pestañas que quieres en el espacio de trabajo.",
+    "replaceTitle": "¿Reemplazar “{name}”?",
+    "replaceExisting": {
+      "one": "Ya existe un espacio de trabajo con este nombre. Guardará la {count} pestaña abierta ahora.",
+      "other": "Ya existe un espacio de trabajo con este nombre. Guardará las {count} pestañas abiertas ahora."
+    },
+    "replaceOpen": {
+      "one": "Guardará la {count} pestaña abierta ahora.",
+      "other": "Guardará las {count} pestañas abiertas ahora."
+    },
+    "saved": "Espacio de trabajo “{name}” guardado",
+    "updated": "Espacio de trabajo “{name}” actualizado",
+    "savedBody": {
+      "one": "{count} pestaña · ábrelo desde el menú + o la paleta de comandos",
+      "other": "{count} pestañas · ábrelo desde el menú + o la paleta de comandos"
+    },
+    "saveFailed": "No se pudo guardar el espacio de trabajo",
+    "saveAsTitle": "Guardar las pestañas abiertas como espacio de trabajo",
+    "saveAsMessage": {
+      "one": "{count} pestaña. Las terminales se reconectan cuando vuelves a abrir el espacio de trabajo.",
+      "other": "{count} pestañas. Las terminales se reconectan cuando vuelves a abrir el espacio de trabajo."
+    },
+    "defaultName": "Mi espacio de trabajo",
+    "updateFailed": "No se pudo actualizar el espacio de trabajo",
+    "empty": "“{name}” está vacío",
+    "renameTitle": "Renombrar el espacio de trabajo",
+    "renameFailed": "No se pudo renombrar el espacio de trabajo",
+    "deleted": "Espacio de trabajo “{name}” eliminado",
+    "restoreFailed": "No se pudo restaurar el espacio de trabajo",
+    "deleteFailed": "No se pudo eliminar el espacio de trabajo"
+  },
+  "tabs": {
+    "local": "Local",
+    "files": "Archivos",
+    "broadcast": "Difusión",
+    "hideFiles": "Ocultar archivos",
+    "showFiles": "Mostrar archivos al lado",
+    "closeSplit": "Cerrar la división",
+    "split": "Dividir",
+    "closeOthers": "Cerrar las demás",
+    "closeAll": "Cerrar todas",
+    "newTab": "Nueva pestaña",
+    "localShell": "Local · {shell}",
+    "connectHost": "Conectar a un host…",
+    "newHost": "Nuevo host…",
+    "workspaces": "Espacios de trabajo",
+    "openTabs": {
+      "one": "{count} pestaña abierta",
+      "other": "{count} pestañas abiertas"
+    },
+    "closeAllTabs": "Cerrar todas las pestañas",
+    "agentState": "{agent}: {state}",
+    "agentStates": {
+      "working": "trabajando",
+      "waiting": "esperando",
+      "finished": "terminado",
+      "idle": "inactivo"
+    },
+    "ended": "Sesión terminada",
+    "bell": "Sonó el timbre",
+    "unread": "Salida nueva",
+    "closeTab": "Cerrar pestaña",
+    "allTabs": "Todas las pestañas",
+    "allTabsTitle": {
+      "one": "Todas las pestañas ({count})",
+      "other": "Todas las pestañas ({count})"
+    }
+  },
+  "sidebar": {
+    "newHostHere": "Nuevo host aquí",
+    "newSubfolder": "Nueva subcarpeta…",
+    "editFolder": "Renombrar y editar predeterminados…",
+    "moveTop": "Mover al nivel superior",
+    "connectAll": "Conectar a todos en una cuadrícula de difusión",
+    "connectAllCount": "Conectar a todos ({count}) en una cuadrícula de difusión",
+    "showInHosts": "Mostrar en Hosts",
+    "manageFolders": "Administrar carpetas…",
+    "noHostsYet": "Aún no hay hosts",
+    "cantNest": "{folder} no puede ir dentro de sí misma",
+    "cantNestBody": "Elige una carpeta fuera de ella.",
+    "movedInto": "{folder} se movió a {target}",
+    "movedTop": "{folder} se movió al nivel superior",
+    "notUndone": "No se deshizo",
+    "notMoved": "No se movió la carpeta",
+    "hostTitle": "{target} · Ctrl+clic o clic central abre otra sesión",
+    "filter": "Filtrar hosts",
+    "filterAria": "Filtrar hosts. {hint}",
+    "clearFilter": "Borrar filtro",
+    "results": "Resultados",
+    "noMatch": "Ningún host coincide. Prueba <code>tag:</code>, <code>env:prod</code> o <code>is:fav</code>, o <b>borra el filtro</b>.",
+    "favorites": "Favoritos",
+    "loose": "Hosts fuera de carpetas",
+    "moveOut": "Sacar de las carpetas",
+    "empty": "Aún no hay hosts. Agrega uno o <b>importa tu ~/.ssh/config</b>."
+  },
+  "palette": {
+    "aria": "Paleta de comandos",
+    "placeholder": "Hosts, pestañas, acciones, opciones · tag:web env:prod · user@host",
+    "filterActions": "Filtrar acciones",
+    "groups": {
+      "quick": "Conexión rápida",
+      "recent": "Recientes",
+      "favorites": "Favoritos",
+      "hosts": "Hosts",
+      "tabs": "Pestañas abiertas",
+      "actions": "Acciones",
+      "settings": "Configuración",
+      "workspaces": "Espacios de trabajo",
+      "snippets": "Snippets",
+      "tunnels": "Túneles"
+    },
+    "moreFor": "Más acciones para {name}",
+    "nothing": "Nada coincide con “{query}”.",
+    "navigate": "Navegar",
+    "withFiles": "Con archivos al lado",
+    "host": {
+      "goToTerminal": "Ir a su terminal",
+      "withFiles": "Conectar con archivos al lado",
+      "edit": "Editar…",
+      "copySsh": "Copiar comando SSH",
+      "copyAddress": "Copiar dirección",
+      "newTunnel": "Nuevo túnel a través de este host",
+      "unfavorite": "Quitar de favoritos",
+      "favorite": "Agregar a favoritos"
+    },
+    "workspace": {
+      "replace": "Reemplazar con las pestañas abiertas",
+      "openNow": {
+        "one": "{count} abierta ahora",
+        "other": "{count} abiertas ahora"
+      },
+      "rename": "Renombrar…",
+      "undoHint": "Deshacer desde el aviso"
+    },
+    "tabDetail": {
+      "terminalOn": "Terminal · {target}",
+      "terminal": "Terminal",
+      "files": "Archivos",
+      "broadcast": {
+        "one": "Difusión · {count} host",
+        "other": "Difusión · {count} hosts"
+      },
+      "section": "Sección"
+    },
+    "snippet": {
+      "runIn": "Ejecutar en {tab}",
+      "asksValues": "Pide cada valor primero",
+      "openIn": "Abrir en Snippets",
+      "openDetail": "Completa valores, ejecuta en muchos hosts",
+      "copy": "Copiar el comando",
+      "copied": "Comando copiado",
+      "copyFailed": "No se pudo copiar"
+    },
+    "quick": {
+      "connectTo": "Conectar a {target}",
+      "saves": "Lo guarda como un host nuevo",
+      "savesVia": "Lo guarda como un host nuevo · a través de {chain}",
+      "jumpMissing": {
+        "one": "Lo guarda como un host nuevo · el host de salto {hosts} no está guardado: agrégalo primero",
+        "other": "Lo guarda como un host nuevo · los hosts de salto {hosts} no están guardados: agrégalos primero"
+      },
+      "addJumpFirst": "Primero agrega el host de salto",
+      "addJumpFirstBody": {
+        "one": "{hosts} no está en tus hosts. Guárdalo y vuelve a pegar el comando.",
+        "other": "{hosts} no están en tus hosts. Guárdalos y vuelve a pegar el comando."
+      },
+      "createFailed": "No se pudo crear el host"
+    },
+    "actions": {
+      "newTunnel": "Nuevo túnel",
+      "newSnippet": "Nuevo snippet",
+      "generateKey": "Generar clave",
+      "importConfig": "Importar ~/.ssh/config",
+      "importDetail": "También PuTTY, FileZilla, known_hosts",
+      "closeSplit": "Cerrar la terminal dividida",
+      "split": "Dividir la terminal",
+      "toggleFiles": "Mostrar u ocultar archivos junto a la terminal",
+      "sftpHere": "Pestaña SFTP completa en la carpeta actual",
+      "broadcastHere": "Difundir a los hosts de esta carpeta",
+      "darkTheme": "Cambiar al tema oscuro",
+      "lightTheme": "Cambiar al tema claro",
+      "themeDetail": "Alternar claro/oscuro",
+      "openSection": "Abrir {section}",
+      "workspaceDetail": "Disposición del espacio de trabajo",
+      "shortcuts": "Atajos de teclado"
+    },
+    "settingsPage": "Configuración · {page}",
+    "workspaceWord": "espacio de trabajo",
+    "openWorkspace": "Abrir espacio de trabajo “{name}”",
+    "runSnippet": "Ejecutar “{name}”",
+    "values": {
+      "one": "{count} valor",
+      "other": "{count} valores"
+    },
+    "startTunnel": "Iniciar túnel “{name}”",
+    "stopTunnel": "Detener túnel “{name}”",
+    "tunnelFailed": "Túnel"
+  },
+  "status": {
+    "editHost": "Editar {host}",
+    "hostKey": "Clave del host {fingerprint}",
+    "kexCipher": "Intercambio de claves · cifrado",
+    "via": "vía {chain}",
+    "agentsWaiting": {
+      "one": "{count} agente esperando",
+      "other": "{count} agentes esperando"
+    },
+    "tunnels": {
+      "one": "{count} túnel",
+      "other": "{count} túneles"
+    },
+    "transfers": {
+      "one": "{count} transferencia · {rate}",
+      "other": "{count} transferencias · {rate}"
+    }
+  },
+  "ask": {
+    "typeToConfirm": "Escribe <b>{text}</b> para confirmar"
+  },
+  "prompts": {
+    "answerThere": "<b>{title}</b> · responde en la ventana de Watermelon"
+  },
+  "profiles": {
+    "listFailed": "No se pudieron listar los perfiles",
+    "rename": "Renombrar…",
+    "remove": "Quitar…",
+    "openNow": "Abierto ahora",
+    "lastOpened": "Última apertura: {ago}",
+    "neverOpened": "Nunca abierto aquí",
+    "noVault": "Aún sin bóveda",
+    "moreFor": "Más opciones para {name}",
+    "new": "Nuevo perfil",
+    "hint": "Cada perfil es una bóveda independiente con su propia contraseña maestra.",
+    "switchTitle": "¿Abrir “{name}”?",
+    "switchMessage": "Watermelon se reinicia en este perfil.",
+    "switch": "Cambiar",
+    "switchFailed": "No se pudo cambiar de perfil",
+    "newMessage": "Un perfil es una bóveda independiente con su propia contraseña maestra, hosts y configuración. Útil para separar los servidores del trabajo de los personales.",
+    "newPlaceholder": "Trabajo",
+    "openNowTitle": "¿Abrir “{name}” ahora?",
+    "openNowMessage": "Watermelon se reinicia en él para que puedas crear su bóveda.",
+    "openIt": "Abrirlo",
+    "createFailed": "No se pudo crear el perfil",
+    "renameTitle": "Renombrar perfil",
+    "renameFailed": "No se pudo renombrar el perfil",
+    "removeTitle": "¿Quitar “{name}”?",
+    "removeMessage": "Su bóveda y su configuración se mueven a la papelera. Vacía la papelera solo si estás seguro de que nunca volverás a necesitar esta bóveda.",
+    "moveToTrash": "Mover a la papelera",
+    "inTrash": "“{name}” está en la papelera",
+    "removeFailed": "No se pudo quitar el perfil",
+    "willClose": "Esto cerrará {list}.",
+    "terminals": {
+      "one": "{count} terminal",
+      "other": "{count} terminales"
+    },
+    "tunnels": {
+      "one": "{count} túnel",
+      "other": "{count} túneles"
+    },
+    "transfers": {
+      "one": "{count} transferencia",
+      "other": "{count} transferencias"
+    }
+  },
+  "run": {
+    "closed": "Esa terminal está cerrada",
+    "closedBody": "Abre una pestaña de terminal y vuelve a ejecutar el comando.",
+    "valueFor": "Valor para {name}",
+    "step": "{n} de {total}.",
+    "typedInto": "Se escribe en {tab}.",
+    "notRun": "No se ejecutó el comando",
+    "prodTitle": "¿Ejecutar en producción?",
+    "prodMessage": "Esto escribe el comando en {tab}, en {host} (producción):",
+    "sendIt": "Enviarlo",
+    "nothingSent": "No se envió nada.",
+    "sendFailed": "No se pudo enviar a la terminal"
+  },
+  "bookmarks": {
+    "saveFailed": "No se pudo guardar el marcador"
+  },
+  "termView": {
+    "filesBeside": "Archivos junto a la terminal",
+    "production": "PRODUCCIÓN",
+    "restored": "Restaurada de tu última sesión.",
+    "startShell": "Iniciar shell",
+    "resizeSplit": "Cambiar el tamaño de la división",
+    "resizeSplitTitle": "Arrastra para cambiar el tamaño; doble clic para igualar ambas mitades",
+    "closeSplit": "Cerrar la división",
+    "resizeFiles": "Cambiar el tamaño del panel de archivos",
+    "followsTitle": "El panel de archivos sigue la carpeta del shell",
+    "follows": "Sigue la terminal",
+    "openFullSftp": "Abrir en una pestaña SFTP completa"
+  }
+}

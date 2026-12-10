@@ -4,6 +4,7 @@
   import Modal from '../../components/Modal.svelte';
   import Icon from '../../components/Icon.svelte';
   import { api } from '../../lib/api';
+  import { t } from '../../lib/i18n.svelte';
   import { store } from '../../lib/state.svelte';
   import type * as T from '../../lib/types';
   import { KEY_ALGORITHMS } from './HostsUtil';
@@ -27,35 +28,35 @@
     error = null;
     const n = name.trim();
     if (!n) {
-      error = 'Give the key a name, like “work-ed25519”.';
+      error = t('keys.generate.needName');
       return;
     }
     if (taken) {
-      error = 'A key with that name already exists.';
+      error = t('keys.generate.taken');
       return;
     }
     busy = true;
     try {
       const k = await api.keyGenerate(n, algorithm, comment.trim(), protect);
-      store.toast('success', `Generated ${k.name}`, protect ? 'Protected with your passphrase' : 'No passphrase: anyone with the vault unlocked can use it');
+      store.toast('success', t('keys.generate.done', { name: k.name }), protect ? t('keys.generate.protected') : t('keys.generate.unprotected'));
       ondone(k);
     } catch (e) {
-      store.error('Key not generated', e);
+      store.error(t('keys.generate.failed'), e);
     } finally {
       busy = false;
     }
   }
 </script>
 
-<Modal title="Generate key" icon="key" width={520} onclose={busy ? null : onclose}>
+<Modal title={t('keys.generate.title')} icon="key" width={520} onclose={busy ? null : onclose}>
   <div class="field">
-    <label for="kg-name">Name</label>
+    <label for="kg-name">{t('keys.generate.name')}</label>
     <input id="kg-name" bind:this={nameEl} class="input" bind:value={name} placeholder="work-ed25519" onkeydown={(e) => e.key === 'Enter' && go()} aria-invalid={taken} />
-    {#if taken}<span class="err">A key with that name already exists.</span>{/if}
+    {#if taken}<span class="err">{t('keys.generate.taken')}</span>{/if}
   </div>
   <div class="field">
-    <span class="label">Algorithm</span>
-    <div class="algs" role="radiogroup" aria-label="Algorithm">
+    <span class="label">{t('keys.generate.algorithm')}</span>
+    <div class="algs" role="radiogroup" aria-label={t('keys.generate.algorithm')}>
       {#each KEY_ALGORITHMS as a (a.id)}
         <button class="alg" class:on={algorithm === a.id} role="radio" aria-checked={algorithm === a.id} onclick={() => (algorithm = a.id)}>
           <span class="rd"></span>
@@ -65,22 +66,22 @@
     </div>
   </div>
   <div class="field">
-    <label for="kg-comment">Comment</label>
-    <input id="kg-comment" class="input mono" bind:value={comment} placeholder="you@laptop" />
-    <span class="hint">Stored in the public key so servers' authorized_keys show where it came from.</span>
+    <label for="kg-comment">{t('keys.generate.comment')}</label>
+    <input id="kg-comment" class="input mono" bind:value={comment} placeholder={t('keys.generate.commentPlaceholder')} />
+    <span class="hint">{t('keys.generate.commentHint')}</span>
   </div>
   <div class="card">
     <div class="opt">
-      <div class="t"><b>Protect with a passphrase</b><small>You type it in the secure window that opens next; it never passes through this page</small></div>
-      <button class="toggle" class:on={protect} role="switch" aria-checked={protect} aria-label="Protect with a passphrase" onclick={() => (protect = !protect)}></button>
+      <div class="t"><b>{t('keys.generate.protect')}</b><small>{t('keys.generate.protectHint')}</small></div>
+      <button class="toggle" class:on={protect} role="switch" aria-checked={protect} aria-label={t('keys.generate.protect')} onclick={() => (protect = !protect)}></button>
     </div>
   </div>
-  {#if !protect}<div class="banner warn"><Icon name="alert" />Without a passphrase, the key is only as safe as your vault password. Fine for automation keys.</div>{/if}
+  {#if !protect}<div class="banner warn"><Icon name="alert" />{t('keys.generate.noPassphraseWarning')}</div>{/if}
   {#if error}<div class="banner err"><Icon name="alert" />{error}</div>{/if}
   {#snippet footer()}
     <span class="grow"></span>
-    <button class="btn" onclick={onclose} disabled={busy}>Cancel</button>
-    <button class="btn pri" onclick={go} disabled={busy || taken}>{#if busy}<span class="spinner"></span>{:else}<Icon name="plus" size={14} />{/if}Generate</button>
+    <button class="btn" onclick={onclose} disabled={busy}>{t('common.actions.cancel')}</button>
+    <button class="btn pri" onclick={go} disabled={busy || taken}>{#if busy}<span class="spinner"></span>{:else}<Icon name="plus" size={14} />{/if}{t('keys.generate.submit')}</button>
   {/snippet}
 </Modal>
 

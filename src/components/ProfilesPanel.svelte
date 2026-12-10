@@ -6,6 +6,7 @@
   import { api } from '../lib/api';
   import { flip, riseIn, fadeOut } from '../lib/motion';
   import { fmtAgo, store } from '../lib/state.svelte';
+  import { t } from '../lib/i18n.svelte';
   import { newProfile, removeProfile, renameProfile, switchProfile } from '../lib/profiles';
   import type { ProfileInfo } from '../lib/types';
 
@@ -15,17 +16,17 @@
     try {
       profiles = await api.profilesList();
     } catch (e) {
-      store.error('Could not list profiles', e);
+      store.error(t('app.profiles.listFailed'), e);
     }
   }
   onMount(load);
 
   function menu(e: MouseEvent, p: ProfileInfo) {
     store.openMenu(e, [
-      { label: 'Open', icon: 'right', disabled: p.active, run: () => switchProfile(p) },
-      { label: 'Rename…', icon: 'edit', run: async () => { if (await renameProfile(p)) load(); } },
+      { label: t('common.actions.open'), icon: 'right', disabled: p.active, run: () => switchProfile(p) },
+      { label: t('app.profiles.rename'), icon: 'edit', run: async () => { if (await renameProfile(p)) load(); } },
       { separator: true },
-      { label: 'Remove…', icon: 'trash', danger: true, disabled: p.active || p.id === 'default', run: async () => { if (await removeProfile(p)) load(); } },
+      { label: t('app.profiles.remove'), icon: 'trash', danger: true, disabled: p.active || p.id === 'default', run: async () => { if (await removeProfile(p)) load(); } },
     ]);
   }
 </script>
@@ -36,15 +37,15 @@
       <span class="av" aria-hidden="true">{p.name.slice(0, 1).toUpperCase()}</span>
       <div class="grow">
         <b>{p.name}</b>
-        <small>{p.active ? 'Open now' : p.vaultExists ? (p.lastUsed ? `Last opened ${fmtAgo(p.lastUsed)}` : 'Never opened here') : 'No vault yet'}</small>
+        <small>{p.active ? t('app.profiles.openNow') : p.vaultExists ? (p.lastUsed ? t('app.profiles.lastOpened', { ago: fmtAgo(p.lastUsed) }) : t('app.profiles.neverOpened')) : t('app.profiles.noVault')}</small>
       </div>
-      {#if !p.active}<button class="btn sm" onclick={() => switchProfile(p)}>Open</button>{/if}
-      <button class="iconbtn" aria-label="More for {p.name}" onclick={(e) => menu(e, p)}><Icon name="moreV" size={15} /></button>
+      {#if !p.active}<button class="btn sm" onclick={() => switchProfile(p)}>{t('common.actions.open')}</button>{/if}
+      <button class="iconbtn" aria-label={t('app.profiles.moreFor', { name: p.name })} onclick={(e) => menu(e, p)}><Icon name="moreV" size={15} /></button>
     </div>
   {/each}
   <div class="lr add">
-    <button class="btn sm ghost" onclick={async () => { if (await newProfile()) load(); }}><Icon name="plus" size={14} />New profile</button>
-    <span class="mut hint">Each profile is a separate vault with its own master password.</span>
+    <button class="btn sm ghost" onclick={async () => { if (await newProfile()) load(); }}><Icon name="plus" size={14} />{t('app.profiles.new')}</button>
+    <span class="mut hint">{t('app.profiles.hint')}</span>
   </div>
 </div>
 

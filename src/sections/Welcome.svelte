@@ -7,12 +7,13 @@
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import Logo from '../components/Logo.svelte';
+  import Trans from '../components/Trans.svelte';
   import { api, errorKind, errorMessage } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import { store } from '../lib/state.svelte';
   import type * as T from '../lib/types';
   import SettingsAppearance from './parts/SettingsAppearance.svelte';
   import WelcomeImport from './parts/WelcomeImport.svelte';
-  import { plural } from './parts/HostsUtil';
   import { SecureFlow } from '../lib/secureFlow.svelte';
 
   // Setup can be interrupted (a lock, sleep, quitting) and comes back after the unlock. A
@@ -29,7 +30,7 @@
   let finishing = $state(false);
   let imported = $state<T.ImportReport | null>(null);
 
-  const STEPS = ['Protect your vault', 'Save a recovery key', 'Bring in what you already have', 'Pick a look'];
+  const STEPS = $derived([t('welcome.steps.protect'), t('welcome.steps.recovery'), t('welcome.steps.import'), t('welcome.steps.look')]);
 
   onMount(() => {
     store.setupRunning = true;
@@ -88,7 +89,7 @@
       await store.patchSettings((s) => (s.onboarded = true));
       store.setupRunning = false;
     } catch (e) {
-      store.error('Could not finish setup', e);
+      store.error(t('welcome.finishFailed'), e);
     } finally {
       finishing = false;
     }
@@ -98,8 +99,8 @@
 <div class="wel">
   <div class="hero">
     <Logo size={64} />
-    <h1>Welcome to Watermelon</h1>
-    <p>Fast, private SSH and SFTP. No account needed: everything stays on this computer unless you turn on sync.</p>
+    <h1>{t('welcome.title')}</h1>
+    <p>{t('welcome.tagline')}</p>
     <ol class="steps">
       {#each STEPS as label, i (i)}
         <li class:on={step === i} class:done={step > i} aria-current={step === i ? 'step' : undefined}>
@@ -107,50 +108,50 @@
         </li>
       {/each}
     </ol>
-    <small class="foot">Open source · MIT · no telemetry</small>
+    <small class="foot">{t('welcome.foot')}</small>
   </div>
 
   <div class="main">
     {#if step === 0}
       <div class="card">
-        <div class="hd"><Icon name="lock" class="acc" />Create your vault</div>
+        <div class="hd"><Icon name="lock" class="acc" />{t('welcome.create.title')}</div>
         <div class="bd">
-          <p>Your hosts, keys, passwords and command history are kept in an encrypted vault on this computer, locked with a master password.</p>
+          <p>{t('welcome.create.intro')}</p>
           <ul class="facts">
-            <li><Icon name="shield" size={14} />You type it in a separate Watermelon window that nothing else in the app can read.</li>
-            <li><Icon name="key" size={14} />Next you get a <b>recovery key</b>, the only other way in if you forget the password.</li>
-            <li><Icon name="lock" size={14} />Argon2id + XChaCha20-Poly1305. There is no account and no copy anywhere else.</li>
+            <li><Icon name="shield" size={14} />{t('welcome.create.factWindow')}</li>
+            <li><Icon name="key" size={14} /><Trans k="welcome.create.factKey" /></li>
+            <li><Icon name="lock" size={14} />{t('welcome.create.factCrypto')}</li>
           </ul>
-          {#if waiting}<div class="pending" role="status"><span class="pulse"></span><span>Choose your master password in the Watermelon window.</span><button class="btn sm" onclick={showWindow}>Show window</button></div>{/if}
+          {#if waiting}<div class="pending" role="status"><span class="pulse"></span><span>{t('welcome.create.waiting')}</span><button class="btn sm" onclick={showWindow}>{t('welcome.showWindow')}</button></div>{/if}
           {#if stepError}<div class="banner err"><Icon name="alert" />{stepError}</div>{/if}
         </div>
       </div>
       <div class="acts">
-        <button class="btn pri" onclick={() => create()} disabled={waiting}>{#if waiting}<span class="spinner"></span>{:else}<Icon name="lock" size={15} />{/if}Create master password…</button>
+        <button class="btn pri" onclick={() => create()} disabled={waiting}>{#if waiting}<span class="spinner"></span>{:else}<Icon name="lock" size={15} />{/if}{t('welcome.create.button')}</button>
       </div>
     {:else if step === 1}
       <div class="card">
-        <div class="hd"><Icon name="key" class="acc" />Save your recovery key</div>
+        <div class="hd"><Icon name="key" class="acc" />{t('welcome.key.title')}</div>
         <div class="bd">
-          <p>If you ever forget the master password, this key opens the vault and lets you set a new one. <b>It is shown only once</b>, and anyone who has it can open the vault, so keep it as safe as the password: in a password manager, or on paper.</p>
+          <p><Trans k="welcome.key.intro" /></p>
           {#if waiting}
-            <div class="pending" role="status"><span class="pulse"></span><span>Your recovery key is in the Watermelon window.</span><button class="btn sm" onclick={showWindow}>Show window</button></div>
+            <div class="pending" role="status"><span class="pulse"></span><span>{t('welcome.key.waiting')}</span><button class="btn sm" onclick={showWindow}>{t('welcome.showWindow')}</button></div>
           {:else if keyNote === 'resumed'}
-            <div class="banner warn"><Icon name="alert" /><span>Setup stopped before your recovery key was saved. Make it now: it is the only way back in if you forget the master password.</span></div>
+            <div class="banner warn"><Icon name="alert" /><span>{t('welcome.key.resumed')}</span></div>
           {:else if keyNote === 'dismissed'}
-            <div class="banner warn"><Icon name="alert" /><span>The window closed before you confirmed saving the key, so that key was not kept. Show a new one when you are ready.</span></div>
+            <div class="banner warn"><Icon name="alert" /><span>{t('welcome.key.dismissed')}</span></div>
           {:else if keyNote === 'closed'}
-            <div class="banner"><Icon name="info" /><span>The window was closed before a key was made.</span></div>
+            <div class="banner"><Icon name="info" /><span>{t('welcome.key.closed')}</span></div>
           {/if}
           {#if stepError}<div class="banner err"><Icon name="alert" />{stepError}</div>{/if}
         </div>
       </div>
       <div class="acts">
-        <button class="btn pri" onclick={() => saveRecoveryKey()} disabled={waiting}>{#if waiting}<span class="spinner"></span>{:else}<Icon name="key" size={15} />{/if}{keyNote === 'dismissed' ? 'Show a new recovery key' : 'Show my recovery key'}</button>
+        <button class="btn pri" onclick={() => saveRecoveryKey()} disabled={waiting}>{#if waiting}<span class="spinner"></span>{:else}<Icon name="key" size={15} />{/if}{keyNote === 'dismissed' ? t('welcome.key.showNew') : t('welcome.key.show')}</button>
       </div>
     {:else if step <= 2}
       <WelcomeImport
-        skipLabel="Skip, start empty"
+        skipLabel={t('welcome.skipEmpty')}
         onskip={() => (step = 3)}
         onfinish={(r) => {
           imported = r;
@@ -159,15 +160,15 @@
       />
     {:else}
       <div class="card">
-        <div class="hd"><Icon name="palette" class="acc" />Pick a look<span class="grow"></span><span class="mut">change it any time in Settings</span></div>
+        <div class="hd"><Icon name="palette" class="acc" />{t('welcome.look.title')}<span class="grow"></span><span class="mut">{t('welcome.look.hint')}</span></div>
         <div class="bd"><SettingsAppearance /></div>
       </div>
       {#if imported && imported.hostsAdded + imported.keysAdded > 0}
-        <p class="mut done">Imported {plural(imported.hostsAdded, 'host')} and {plural(imported.keysAdded, 'key')}. They are waiting in Hosts.</p>
+        <p class="mut done">{t('welcome.look.imported', { hosts: t('common.count.hosts', { count: imported.hostsAdded }), keys: t('welcome.count.keys', { count: imported.keysAdded }) })}</p>
       {/if}
       <div class="acts">
-        <button class="btn ghost" onclick={() => (step = 2)} disabled={finishing}><Icon name="left" size={14} />Back</button>
-        <button class="btn pri" onclick={finish} disabled={finishing}>{#if finishing}<span class="spinner"></span>{/if}Start using Watermelon<Icon name="right" size={14} /></button>
+        <button class="btn ghost" onclick={() => (step = 2)} disabled={finishing}><Icon name="left" size={14} />{t('common.actions.back')}</button>
+        <button class="btn pri" onclick={finish} disabled={finishing}>{#if finishing}<span class="spinner"></span>{/if}{t('welcome.look.start')}<Icon name="right" size={14} /></button>
       </div>
     {/if}
   </div>
@@ -198,7 +199,7 @@
   .facts { list-style: none; display: flex; flex-direction: column; gap: 9px; font-size: 12.5px; color: var(--muted); }
   .facts li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.5; }
   .facts li :global(svg) { flex: none; margin-top: 2px; color: var(--accent); }
-  .facts b { color: var(--fg); }
+  .facts :global(b) { color: var(--fg); }
   .pending { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--rad-s); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); background: var(--soft2); font-size: 12.5px; animation: wm-rise var(--t-slow) var(--ease-out); }
   .pending > span:nth-child(2) { flex: 1; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; flex: none; }

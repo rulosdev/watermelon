@@ -1,0 +1,150 @@
+{
+  "appName": "Watermelon",
+  "actions": {
+    "add": "Add",
+    "apply": "Apply",
+    "back": "Back",
+    "browse": "Browse…",
+    "cancel": "Cancel",
+    "change": "Change",
+    "choose": "Choose…",
+    "clear": "Clear",
+    "close": "Close",
+    "connect": "Connect",
+    "continue": "Continue",
+    "copy": "Copy",
+    "create": "Create",
+    "delete": "Delete",
+    "disconnect": "Disconnect",
+    "dismiss": "Dismiss",
+    "done": "Done",
+    "download": "Download",
+    "duplicate": "Duplicate",
+    "edit": "Edit",
+    "export": "Export",
+    "forget": "Forget",
+    "hide": "Hide",
+    "import": "Import",
+    "keep": "Keep",
+    "next": "Next",
+    "no": "No",
+    "ok": "OK",
+    "open": "Open",
+    "paste": "Paste",
+    "reconnect": "Reconnect",
+    "refresh": "Refresh",
+    "remove": "Remove",
+    "rename": "Rename",
+    "replace": "Replace",
+    "reset": "Reset",
+    "restore": "Restore",
+    "retry": "Retry",
+    "run": "Run",
+    "save": "Save",
+    "search": "Search",
+    "select": "Select",
+    "selectAll": "Select all",
+    "show": "Show",
+    "skip": "Skip",
+    "start": "Start",
+    "stop": "Stop",
+    "test": "Test",
+    "undo": "Undo",
+    "upload": "Upload",
+    "yes": "Yes"
+  },
+  "state": {
+    "loading": "Loading…",
+    "saving": "Saving…",
+    "saved": "Saved",
+    "copied": "Copied",
+    "on": "On",
+    "off": "Off",
+    "none": "None",
+    "never": "Never",
+    "unknown": "Unknown",
+    "default": "Default",
+    "system": "System",
+    "optional": "Optional",
+    "required": "Required",
+    "empty": "Empty",
+    "nothingMatches": "Nothing matches.",
+    "dark": "Dark",
+    "light": "Light"
+  },
+  "conn": {
+    "connecting": "Connecting",
+    "authenticating": "Authenticating",
+    "connected": "Connected",
+    "reconnecting": "Reconnecting",
+    "disconnected": "Disconnected",
+    "failed": "Failed",
+    "notConnected": "Not connected"
+  },
+  "env": {
+    "production": "Production",
+    "staging": "Staging",
+    "dev": "Development",
+    "none": "None"
+  },
+  "time": {
+    "justNow": "just now",
+    "never": "never"
+  },
+  "duration": {
+    "s": "{s} s",
+    "ms": "{m} min {s} s",
+    "hm": "{h} h {m} min",
+    "dh": "{d} d {h} h"
+  },
+  "size": {
+    "B": "B",
+    "KB": "KB",
+    "MB": "MB",
+    "GB": "GB",
+    "TB": "TB",
+    "PB": "PB",
+    "perSecond": "{size}/s",
+    "bytes": {
+      "one": "{count} byte",
+      "other": "{count} bytes"
+    }
+  },
+  "count": {
+    "items": {
+      "one": "{count} item",
+      "other": "{count} items"
+    },
+    "hosts": {
+      "one": "{count} host",
+      "other": "{count} hosts"
+    },
+    "tabs": {
+      "one": "{count} tab",
+      "other": "{count} tabs"
+    },
+    "files": {
+      "one": "{count} file",
+      "other": "{count} files"
+    },
+    "folders": {
+      "one": "{count} folder",
+      "other": "{count} folders"
+    },
+    "selected": {
+      "one": "{count} selected",
+      "other": "{count} selected"
+    }
+  },
+  "importDetail": {
+    "skipped": {
+      "one": "Skipped {count} item: {list}",
+      "other": "Skipped {count} items: {list}"
+    }
+  },
+  "pick": {
+    "path": "Path",
+    "paths": "Paths",
+    "pathsHint": "Separate several paths with commas."
+  }
+}

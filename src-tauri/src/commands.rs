@@ -448,7 +448,7 @@ pub async fn key_export(s: S<'_>, id: String, path: String, format: String) -> R
     // window, so a script in the main window can't do this on its own.
     if format != "public" {
         let name = core.read(|d| d.keys.iter().find(|k| k.id == id).map(|k| k.name.clone()))?.ok_or_else(|| Error::NotFound("Key".into()))?;
-        core.confirm_master_password(&format!("Save the private key “{name}” to a file.")).await?;
+        core.confirm_master_password(wm_core::texts::Said::new("core.vault.reason.exportKey", &[("name", &name)], format!("Save the private key “{name}” to a file."))).await?;
     }
     blocking(move || ops::key_export(&core, &id, &path, &format)).await
 }

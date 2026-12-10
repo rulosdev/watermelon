@@ -23,6 +23,7 @@ pub mod stats;
 pub mod sync;
 pub mod terminal;
 pub mod termlog;
+pub mod texts;
 pub mod transfers;
 pub mod tunnels;
 pub mod validate;

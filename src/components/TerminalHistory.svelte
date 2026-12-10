@@ -50,6 +50,7 @@
   import { api, errorMessage } from '../lib/api';
   import { store } from '../lib/state.svelte';
   import { dropIn, liftOut } from '../lib/motion';
+  import { fmtNumber, t } from '../lib/i18n.svelte';
 
   let {
     hostId,
@@ -129,20 +130,20 @@
       items = items.filter((x) => x !== text);
       if (cur >= results.length) cur = Math.max(0, results.length - 1);
     } catch (e) {
-      store.error('Could not remove the command', e);
+      store.error(t('terminal.history.removeFailed'), e);
     }
     input?.focus();
   }
 
   async function clearAll() {
-    const label = store.hostById(hostId)?.label ?? 'this server';
-    const ok = await store.confirm('Clear the command history?', `Every command remembered for ${label} is forgotten. The server's own shell history is not touched.`, 'Clear history', true);
+    const label = store.hostById(hostId)?.label ?? t('terminal.history.thisServer');
+    const ok = await store.confirm(t('terminal.history.clearTitle'), t('terminal.history.clearBody', { host: label }), t('terminal.history.clear'), true);
     if (ok) {
       try {
         await api.historyClear(hostId);
         items = [];
       } catch (e) {
-        store.error('Could not clear the history', e);
+        store.error(t('terminal.history.clearFailed'), e);
       }
     }
     input?.focus();
@@ -187,7 +188,7 @@
 
 <svelte:window onmousedown={outside} />
 
-<div class="hist" bind:this={box} role="dialog" aria-label="Command history" in:dropIn out:liftOut>
+<div class="hist" bind:this={box} role="dialog" aria-label={t('terminal.history.label')} in:dropIn out:liftOut>
   <div class="hq">
     <Icon name="history" size={14} />
     <input
@@ -195,22 +196,22 @@
       bind:this={input}
       bind:value={q}
       onkeydown={key}
-      placeholder="Search commands you ran on this server"
+      placeholder={t('terminal.history.placeholder')}
       spellcheck="false"
       autocomplete="off"
-      aria-label="Search command history"
+      aria-label={t('terminal.history.searchLabel')}
       aria-controls="{uid}-list"
       aria-activedescendant={results.length ? `${uid}-${cur}` : undefined}
     />
-    {#if loading}<span class="spinner"></span>{:else if items.length}<span class="mut cnt">{q.trim() ? `${results.length} of ${items.length}` : items.length}</span>{/if}
+    {#if loading}<span class="spinner"></span>{:else if items.length}<span class="mut cnt">{q.trim() ? t('terminal.history.countOf', { shown: results.length, total: items.length }) : fmtNumber(items.length)}</span>{/if}
   </div>
   <div class="hl" id="{uid}-list" role="listbox" bind:this={listEl}>
     {#if error}
       <div class="he err"><Icon name="alert" size={14} />{error}</div>
     {:else if !loading && !items.length}
-      <div class="he mut">No commands yet. Commands you run here are remembered (not ones that start with a space).</div>
+      <div class="he mut">{t('terminal.history.empty')}</div>
     {:else if !loading && !results.length}
-      <div class="he mut">No command matches “{q.trim()}”.</div>
+      <div class="he mut">{t('terminal.history.noMatch', { query: q.trim() })}</div>
     {/if}
     {#each results as r, i (r.text)}
       <div
@@ -227,17 +228,17 @@
         onkeydown={() => {}}
       >
         <span class="cmd">{#each runs(r.text, r.hits) as run, k (k)}{#if run.on}<b>{run.s}</b>{:else}{run.s}{/if}{/each}</span>
-        <button class="iconbtn rm" title="Forget this command (Shift+Delete)" aria-label="Forget this command" onmousedown={(e) => e.preventDefault()} onclick={(e) => { e.stopPropagation(); remove(r.text); }}><Icon name="x" size={12} /></button>
+        <button class="iconbtn rm" title={t('terminal.history.forgetTitle')} aria-label={t('terminal.history.forget')} onmousedown={(e) => e.preventDefault()} onclick={(e) => { e.stopPropagation(); remove(r.text); }}><Icon name="x" size={12} /></button>
       </div>
     {/each}
   </div>
   <div class="hf">
-    <span><span class="kbd">↑↓</span> move</span>
-    <span><span class="kbd">Enter</span> insert</span>
-    <span><span class="kbd">Shift Del</span> forget</span>
-    <span><span class="kbd">Esc</span> close</span>
+    <span><span class="kbd">↑↓</span> {t('terminal.history.keys.move')}</span>
+    <span><span class="kbd">Enter</span> {t('terminal.history.keys.insert')}</span>
+    <span><span class="kbd">Shift Del</span> {t('terminal.history.keys.forget')}</span>
+    <span><span class="kbd">Esc</span> {t('terminal.history.keys.close')}</span>
     <span class="grow"></span>
-    {#if items.length}<button class="link" onmousedown={(e) => e.preventDefault()} onclick={clearAll}>Clear history</button>{/if}
+    {#if items.length}<button class="link" onmousedown={(e) => e.preventDefault()} onclick={clearAll}>{t('terminal.history.clear')}</button>{/if}
   </div>
 </div>
 

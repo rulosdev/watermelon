@@ -1,0 +1,132 @@
+{
+  "title": "Túneles",
+  "count": {
+    "saved": {
+      "one": "{count} guardado",
+      "other": "{count} guardados"
+    },
+    "running": {
+      "one": "{count} activo",
+      "other": "{count} activos"
+    }
+  },
+  "new": "Nuevo túnel",
+  "edit": "Editar túnel",
+  "unsaved": "sin guardar",
+  "running": "activo",
+  "noHosts": "Un túnel pasa por uno de tus hosts. Agrega un host primero.",
+  "newHost": "Nuevo host",
+  "missingHost": "host no encontrado",
+  "presets": {
+    "postgres": "Base de datos en el servidor, en localhost:5432 aquí",
+    "mysql": "MySQL o MariaDB en el servidor",
+    "onServer": "{name} en el servidor",
+    "http80": "Un servidor web en el puerto 80, abierto aquí en el 8080",
+    "http8080": "Una app o panel en el puerto 8080",
+    "kubernetes": "kubectl a través del servidor; apunta kubeconfig a https://127.0.0.1:6443",
+    "socks": "Navega a través del servidor: un proxy SOCKS5 en 127.0.0.1:1080"
+  },
+  "presetName": "{label} vía {host}",
+  "presetNameProxy": "Proxy {label} vía {host}",
+  "defaultNameSocks": "SOCKS vía {host}",
+  "discard": {
+    "title": "¿Descartar los cambios?",
+    "named": "No se guardaron tus cambios en “{name}”.",
+    "new": "No se guardaron tus cambios en el túnel nuevo.",
+    "this": "No se guardaron tus cambios en este túnel.",
+    "confirm": "Descartar"
+  },
+  "validate": {
+    "host": "Elige el host por el que pasa el túnel.",
+    "bindPort": "El puerto de escucha debe estar entre 1 y 65535.",
+    "bindAddress": "La dirección de escucha no puede contener espacios.",
+    "destHost": "Escribe el host de destino.",
+    "destHostSpaces": "El host de destino no puede contener espacios.",
+    "destPort": "El puerto de destino debe estar entre 1 y 65535."
+  },
+  "saved": {
+    "new": "Túnel “{name}” guardado",
+    "existing": "Se guardó “{name}”",
+    "restart": "Reinícialo para aplicar los cambios."
+  },
+  "startFailed": "No se pudo iniciar {name}",
+  "stopFailed": "No se pudo detener {name}",
+  "saveFailed": "No se guardó el túnel",
+  "browserFailed": "No se pudo abrir el navegador",
+  "delete": {
+    "done": "Se eliminó “{name}”",
+    "restoreFailed": "No se restauró el túnel",
+    "failed": "No se eliminó el túnel",
+    "title": "¿Eliminar el túnel “{name}”?",
+    "confirm": "Eliminar túnel",
+    "body": "Se elimina el túnel guardado; puedes deshacerlo justo después.",
+    "bodyRunning": "Está activo y se detendrá. Se elimina el túnel guardado; puedes deshacerlo justo después."
+  },
+  "openBrowser": "Abrir en el navegador",
+  "openUrl": "Abrir {url} en el navegador",
+  "autoStart": "Iniciar al conectar el host",
+  "autoStartNamed": "Iniciar {name} al conectar el host",
+  "autoStartOff": "Desactivar inicio automático",
+  "menuDelete": "Eliminar…",
+  "kind": {
+    "local": "Local",
+    "remote": "Remoto",
+    "dynamic": "Dinámico"
+  },
+  "kindTitle": {
+    "local": "Reenvío local",
+    "remote": "Reenvío remoto",
+    "dynamic": "Reenvío dinámico (SOCKS)"
+  },
+  "list": {
+    "title": "Túneles guardados",
+    "autoStart": "Inicio automático",
+    "public": "Accesible desde otras máquinas",
+    "allInterfaces": "todas las interfaces",
+    "traffic": "{in} recibidos · {out} enviados",
+    "connections": {
+      "one": "{count} conexión",
+      "other": "{count} conexiones"
+    },
+    "idle": "inactivo",
+    "starting": "iniciando",
+    "error": "error",
+    "errorDetail": "error: {detail}",
+    "stopped": "detenido"
+  },
+  "empty": {
+    "title": "Aún no hay túneles",
+    "body": "Accede a una base de datos o un panel detrás de un servidor como si estuviera en este equipo, expón un puerto local en el servidor o navega a través de un proxy SOCKS.",
+    "hint": "Elige un ajuste predefinido en el formulario, como PostgreSQL o SOCKS, y luego Guardar e iniciar."
+  },
+  "form": {
+    "startFrom": "Empezar desde",
+    "presets": "Ajustes predefinidos",
+    "type": "Tipo",
+    "typeLabel": "Tipo de túnel",
+    "name": "Nombre",
+    "host": "A través del host",
+    "hostProd": "{name} · producción",
+    "port": "Puerto",
+    "listenLocal": "Escuchar en este equipo",
+    "listenRemote": "Escuchar en el servidor",
+    "listenDynamic": "Proxy SOCKS5 en este equipo",
+    "destLocal": "Destino, visto desde el servidor",
+    "destRemote": "Destino, visto desde este equipo",
+    "publicRemote": "Escuchar en {addr} hace que este túnel sea accesible desde otras máquinas que llegan al servidor. Al iniciarlo, se te pedirá confirmación.",
+    "publicLocal": "Escuchar en {addr} hace que este túnel sea accesible desde otras máquinas de tu red. Al iniciarlo, se te pedirá confirmación.",
+    "privateRemote": "Solo los programas del servidor pueden acceder a él. Escuchar en 0.0.0.0 pide confirmación.",
+    "privateLocal": "Solo este equipo puede acceder a él. Escuchar en 0.0.0.0 pide confirmación.",
+    "conflict": "El puerto {port} también lo usa “{name}”. Solo uno de ellos puede estar activo a la vez.",
+    "autoStartHint": "Funciona sin una terminal abierta",
+    "saveStart": "Guardar e iniciar"
+  },
+  "public": {
+    "title": "Accesible desde otras máquinas",
+    "confirm": "Iniciar de todos modos",
+    "theServer": "el servidor",
+    "bodyRemote": "Cualquiera que pueda llegar a <code>{addr}</code> en {host} puede usar el túnel para llegar a {dest}, sin iniciar sesión. Usa 127.0.0.1 a menos que otras máquinas realmente lo necesiten.",
+    "bodyLocal": "Cualquiera que pueda llegar a <code>{addr}</code> en este equipo puede usar el túnel para llegar a {dest}, sin iniciar sesión. Usa 127.0.0.1 a menos que otras máquinas realmente lo necesiten.",
+    "bodyDynamic": "Cualquiera que pueda llegar a <code>{addr}</code> en este equipo puede usar el túnel como proxy hacia tu red, sin iniciar sesión. Usa 127.0.0.1 a menos que otras máquinas realmente lo necesiten."
+  }
+}

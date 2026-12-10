@@ -1,0 +1,159 @@
+{
+  "server": "Servidor",
+  "theServer": "el servidor",
+  "noFile": "Esta pestaña no tiene ningún archivo que abrir.",
+  "opening": "Abriendo {name}…",
+  "openFailed": "No se pudo abrir {name}",
+  "saveWithSudo": "Guardar con sudo",
+  "deferred": {
+    "restored": "Restaurada de tu última sesión · {host}:{path}",
+    "server": "servidor"
+  },
+  "bar": {
+    "unsaved": "Sin guardar",
+    "unsavedTitle": "Cambios sin guardar",
+    "sudoEditing": "editando con sudo",
+    "sudoTitle": "Guardar con sudo, para archivos que tu usuario no puede escribir",
+    "reload": "Recargar",
+    "reloadTitle": "Recargar desde el servidor",
+    "lossySaveTitle": "Este archivo no es UTF-8 válido, así que no se puede guardar desde aquí"
+  },
+  "banner": {
+    "offline": "No se guardó: se cortó la conexión con {host}. Tus cambios se conservan en esta pestaña y se guardan cuando se reconecte.",
+    "denied": "Permiso denegado. Puedes guardar con sudo si tu cuenta tiene permiso para usarlo.",
+    "lossy": "Este archivo no es texto UTF-8 válido, así que se abrió en solo lectura: guardarlo desde aquí cambiaría sus bytes. Los caracteres que no se pudieron leer se muestran como �.",
+    "truncated": "Solo se muestran los primeros {shown} de este archivo de {size}, en solo lectura, para que al guardar no se corte.",
+    "loadWhole": "Cargar el archivo completo"
+  },
+  "reload": {
+    "title": "¿Recargar desde el servidor?",
+    "message": "Se perderán tus cambios sin guardar en {name}.",
+    "confirm": "Descartar y recargar"
+  },
+  "loadWhole": {
+    "title": "¿Cargar el archivo completo?",
+    "message": "Se perderán tus cambios sin guardar.",
+    "confirm": "Descartar y cargar"
+  },
+  "saveOff": {
+    "title": "Guardar está desactivado para este archivo",
+    "truncated": "Solo se cargó una parte, así que guardarlo lo cortaría.",
+    "lossy": "No es texto UTF-8 válido, así que guardarlo desde aquí cambiaría sus bytes."
+  },
+  "saved": {
+    "title": "Se guardó {name}",
+    "sudo": "Escrito con sudo"
+  },
+  "saveFailed": "No se pudo guardar",
+  "conflict": {
+    "binaryTitle": "El archivo en el servidor ahora es binario",
+    "binaryBody": "Guarda la tuya para reemplazarlo, o recarga.",
+    "readFailed": "El archivo cambió en el servidor, pero no se pudo leer",
+    "changedTitle": "El archivo cambió en el servidor",
+    "tooLarge": "Su copia allí ocupa {size}, demasiado para compararla con la tuya, así que no se pueden combinar los cambios.",
+    "useServer": "Usar la versión del servidor",
+    "backToEditing": "Volver a editar",
+    "replaceWithMine": "Reemplazarlo con la mía"
+  },
+  "takeServer": {
+    "title": "¿Descartar tus cambios?",
+    "message": "Tus cambios se reemplazan por la versión del servidor, y esto no se puede deshacer.",
+    "confirm": "Usar versión del servidor"
+  },
+  "merge": {
+    "title": "No se pueden tomar cambios de la copia del servidor",
+    "lossy": "Ya no es texto UTF-8 válido. Conserva la tuya, o toma la versión completa del servidor.",
+    "tooLarge": "Es demasiado grande para compararla. Conserva la tuya, o toma la versión completa del servidor."
+  },
+  "download": {
+    "button": "Descargar…",
+    "pickTitle": "Descargar en",
+    "started": "Descargando {name}",
+    "to": "En {path}",
+    "transfers": "Transferencias",
+    "failed": "No se pudo iniciar la descarga"
+  },
+  "openLocal": {
+    "button": "Abrir con app local",
+    "title": "Solo documentos, imágenes, audio y video",
+    "refusedTitle": "No se abrió: {name}",
+    "refusedMessage": "{reason} ¿Descargarlo en su lugar?",
+    "opened": "Se abrió {name}",
+    "openedBody": "Los cambios se suben cuando guardas el archivo en la otra app.",
+    "failed": "No se pudo abrir el archivo"
+  },
+  "binary": {
+    "title": "Este archivo parece binario",
+    "detailExt": "Un archivo .{ext}, {size} en {host}. El editor integrado solo abre texto.",
+    "detailNoExt": "Sin extensión, {size} en {host}. El editor integrado solo abre texto."
+  },
+  "status": {
+    "position": "Lín {line}, col {col}",
+    "lines": { "one": "{count} línea", "other": "{count} líneas" },
+    "readOnly": "Solo lectura",
+    "eolMixed": "{eol} · mixtos",
+    "eolTitle": "Finales de línea, tal como los tiene el archivo",
+    "eolMixedTitle": "Este archivo mezcla finales de línea; se conservan tal como están",
+    "utf8Bom": "UTF-8 con BOM",
+    "notUtf8": "No es UTF-8",
+    "notUtf8Title": "Algunos bytes no son UTF-8 válido",
+    "find": "Buscar"
+  },
+  "lang": {
+    "plain": "Texto sin formato",
+    "env": "Entorno"
+  },
+  "cm": {
+    "find": "Buscar",
+    "replace": "Reemplazar",
+    "next": "siguiente",
+    "previous": "anterior",
+    "all": "todos",
+    "matchCase": "mayúsculas",
+    "regexp": "regexp",
+    "byWord": "palabra completa",
+    "replaceOne": "reemplazar",
+    "replaceAll": "reemplazar todo",
+    "close": "cerrar",
+    "currentMatch": "coincidencia actual",
+    "onLine": "en la línea",
+    "replacedMatches": "$ coincidencias reemplazadas",
+    "replacedMatchOnLine": "coincidencia reemplazada en la línea $",
+    "goToLine": "Ir a la línea",
+    "go": "ir",
+    "foldedLines": "Líneas plegadas",
+    "unfoldedLines": "Líneas desplegadas",
+    "to": "a",
+    "foldedCode": "código plegado",
+    "unfold": "desplegar",
+    "foldLine": "Plegar línea",
+    "unfoldLine": "Desplegar línea",
+    "controlCharacter": "Carácter de control",
+    "selectionDeleted": "Selección eliminada",
+    "completions": "Sugerencias"
+  },
+  "diff": {
+    "banner": "Este archivo cambió en el servidor mientras lo editabas. Elige un lado para cada cambio y luego guarda.",
+    "bannerAt": "Este archivo cambió en el servidor mientras lo editabas ({time}). Elige un lado para cada cambio y luego guarda.",
+    "changes": { "one": "{count} cambio", "other": "{count} cambios" },
+    "changesMixed": { "one": "{count} cambio · {server} del servidor", "other": "{count} cambios · {server} del servidor" },
+    "same": "Mismo contenido",
+    "serverSide": "En el servidor",
+    "serverSideAt": "En el servidor · cambió {time}",
+    "mineSide": "Tu versión · sin guardar",
+    "useAll": "Usar todos",
+    "identical": "El texto es idéntico; solo cambió la fecha de modificación del archivo. Puedes guardar la tuya sin riesgo.",
+    "unchanged": { "one": "{count} línea sin cambios", "other": "{count} líneas sin cambios" },
+    "useServer": "Usar servidor",
+    "keepMine": "Conservar lo mío",
+    "onlyServer": "Solo en el servidor",
+    "onlyMine": "Solo en la tuya",
+    "takeServer": "Tomar versión del servidor",
+    "editMerge": "Editar la combinación",
+    "keepEditing": "Seguir editando",
+    "saveMerged": "Guardar combinación",
+    "saveMergedSudo": "Guardar combinación con sudo",
+    "saveMine": "Guardar la mía",
+    "saveMineSudo": "Guardar la mía con sudo"
+  }
+}

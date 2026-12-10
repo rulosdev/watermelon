@@ -3,10 +3,12 @@
   // then the old one is removed from each host. Shows a per-host report.
   import Modal from '../../components/Modal.svelte';
   import Icon from '../../components/Icon.svelte';
+  import Trans from '../../components/Trans.svelte';
   import { api, errorMessage } from '../../lib/api';
+  import { t } from '../../lib/i18n.svelte';
   import { store } from '../../lib/state.svelte';
   import type * as T from '../../lib/types';
-  import { ENV_BADGE, KEY_ALGORITHMS, plural } from './HostsUtil';
+  import { ENV_BADGE, KEY_ALGORITHMS } from './HostsUtil';
 
   let { key, onclose }: { key: T.KeyInfo; onclose: () => void } = $props();
 
@@ -39,21 +41,21 @@
   const mark = (v: boolean) => (v ? 'check' : 'x');
 </script>
 
-<Modal title="Rotate {key.name}" icon="sync" width={620} onclose={busy ? null : onclose}>
+<Modal title={t('keys.rotate.title', { name: key.name })} icon="sync" width={620} onclose={busy ? null : onclose}>
   {#if report}
     <div class="banner {okCount === report.steps.length ? 'ok' : 'warn'}">
       <Icon name={okCount === report.steps.length ? 'check' : 'alert'} />
       <span>
-        {#if !report.steps.length}New key created. No host used the old key.
-        {:else if okCount === report.steps.length}Rotated on all {plural(report.steps.length, 'host')}. The new key works and the old one was removed.
-        {:else}Rotated on {okCount} of {plural(report.steps.length, 'host')}. Hosts with a problem still accept the old key.{/if}
+        {#if !report.steps.length}{t('keys.rotate.noHostsDone')}
+        {:else if okCount === report.steps.length}{t('keys.rotate.allDone', { count: report.steps.length })}
+        {:else}{t('keys.rotate.someDone', { count: report.steps.length, ok: okCount })}{/if}
       </span>
     </div>
     {#if report.steps.length}
       <div class="card">
         <table class="tbl">
           <colgroup><col /><col style="width:84px" /><col style="width:84px" /><col style="width:104px" /></colgroup>
-          <thead><tr><th>Host</th><th>Installed</th><th>Works</th><th>Old removed</th></tr></thead>
+          <thead><tr><th>{t('keys.rotate.colHost')}</th><th>{t('keys.rotate.colInstalled')}</th><th>{t('keys.rotate.colWorks')}</th><th>{t('keys.rotate.colOldRemoved')}</th></tr></thead>
           <tbody>
             {#each report.steps as s (s.hostId)}
               <tr>
@@ -70,25 +72,25 @@
         </table>
       </div>
     {/if}
-    <p class="mut">Hosts and identities that used {key.name} now use the new key. The old key stays in the vault until you delete it.</p>
+    <p class="mut">{t('keys.rotate.after', { name: key.name })}</p>
   {:else}
-    <p>A new key is generated and installed on each host below. Watermelon signs in with it to check that it works, and only then removes {key.name} from that host.</p>
+    <p>{t('keys.rotate.intro', { name: key.name })}</p>
     <div class="grid2">
       <div class="field">
-        <label for="kr-alg">New key type</label>
+        <label for="kr-alg">{t('keys.rotate.newType')}</label>
         <select id="kr-alg" class="input" bind:value={algorithm}>
           {#each KEY_ALGORITHMS as a (a.id)}<option value={a.id}>{a.label}</option>{/each}
         </select>
       </div>
       <div class="field">
-        <span class="label">Passphrase</span>
+        <span class="label">{t('keys.rotate.passphrase')}</span>
         <button class="pp" role="switch" aria-checked={protect} onclick={() => (protect = !protect)}>
-          <span class="toggle" class:on={protect}></span>Protect the new key
+          <span class="toggle" class:on={protect}></span>{t('keys.rotate.protect')}
         </button>
       </div>
     </div>
     <div class="card">
-      <div class="hd">Hosts to update<span class="mut">· {hosts.length}</span></div>
+      <div class="hd">{t('keys.rotate.hosts')}<span class="mut">· {hosts.length}</span></div>
       {#if hosts.length}
         <div class="list hl scroll">
           {#each hosts as h (h.id)}
@@ -97,27 +99,27 @@
           {/each}
         </div>
       {:else}
-        <div class="bd"><p class="mut">No host uses this key directly. The new key is only generated{identities.length ? ' and given to its identities' : ''}.</p></div>
+        <div class="bd"><p class="mut">{identities.length ? t('keys.rotate.noHostsIdentities') : t('keys.rotate.noHosts')}</p></div>
       {/if}
     </div>
-    {#if identities.length}<p class="mut">Also switched: {identities.map((i) => i.name).join(', ')} (identities).</p>{/if}
+    {#if identities.length}<p class="mut">{t('keys.rotate.alsoIdentities', { list: identities.map((i) => i.name).join(', ') })}</p>{/if}
     {#if prod.length}
-      <div class="banner"><Icon name="shieldAlert" class="acc" /><span>{plural(prod.length, 'production host')} will have their authorized_keys changed.</span></div>
+      <div class="banner"><Icon name="shieldAlert" class="acc" /><span>{t('keys.rotate.prodWarning', { count: prod.length })}</span></div>
       <div class="field">
-        <label for="kr-type">Type <b class="mono">{key.name}</b> to confirm</label>
+        <label for="kr-type"><Trans k="keys.rotate.typeToConfirm" p={{ name: key.name }} /></label>
         <input id="kr-type" class="input mono" bind:value={typed} spellcheck="false" autocomplete="off" />
       </div>
     {/if}
-    {#if busy}<div class="banner"><span class="spinner"></span>Rotating… answer any prompt that appears.</div>{/if}
+    {#if busy}<div class="banner"><span class="spinner"></span>{t('keys.rotate.busy')}</div>{/if}
     {#if error}<div class="banner err"><Icon name="alert" /><span class="selectable">{error}</span></div>{/if}
   {/if}
   {#snippet footer()}
     <span class="grow"></span>
     {#if report}
-      <button class="btn pri" onclick={onclose}>Done</button>
+      <button class="btn pri" onclick={onclose}>{t('common.actions.done')}</button>
     {:else}
-      <button class="btn" onclick={onclose} disabled={busy}>Cancel</button>
-      <button class="btn pri" onclick={run} disabled={blocked}>{#if busy}<span class="spinner"></span>{:else}<Icon name="sync" size={14} />{/if}Rotate {hosts.length ? `on ${plural(hosts.length, 'host')}` : 'key'}</button>
+      <button class="btn" onclick={onclose} disabled={busy}>{t('common.actions.cancel')}</button>
+      <button class="btn pri" onclick={run} disabled={blocked}>{#if busy}<span class="spinner"></span>{:else}<Icon name="sync" size={14} />{/if}{hosts.length ? t('keys.rotate.runOn', { count: hosts.length }) : t('keys.rotate.runKey')}</button>
     {/if}
   {/snippet}
 </Modal>
@@ -128,4 +130,5 @@
   td.ok { color: var(--ok) !important; }
   td.no { color: var(--danger) !important; }
   .bad { color: var(--danger); font-size: 11.5px; white-space: normal; }
+  label :global(b) { font-family: var(--mono); }
 </style>

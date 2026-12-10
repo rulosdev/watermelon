@@ -173,7 +173,8 @@ input, textarea, select, button { font: inherit; color: inherit; }
 .dot.warn { background: var(--warn); }
 .dot.bad { background: var(--danger); }
 .dot.acc { background: var(--accent); }
-.kbd { font: 10.5px/1.4 var(--mono); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+/* <kbd> comes from translated messages (<Trans>) */
+.kbd, kbd { font: 10.5px/1.4 var(--mono); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .tagc { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--soft2); border: 1px solid var(--line); color: var(--fg); white-space: nowrap; }
 
 /* ---------- forms ---------- */
@@ -244,7 +245,8 @@ table.tbl tr.sel:hover td { background: var(--soft); }
 .page-h { display: flex; align-items: center; gap: 12px; flex: none; flex-wrap: wrap; }
 .page-h h1 { font-size: 19px; letter-spacing: -0.015em; font-weight: 680; white-space: nowrap; }
 .page-h .sub { color: var(--muted); font-size: 12.5px; }
-.page-h .acts { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+/* wraps when the labels are longer than the window (Spanish at the narrowest width) */
+.page-h .acts { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-items: center; min-width: 0; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; flex: none; }
 .chips button { padding: 4px 11px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; color: var(--muted); white-space: nowrap; background: none; cursor: pointer; transition: background-color var(--t-base) var(--ease-out), color var(--t-fast), border-color var(--t-base); }
 .chips button:hover { color: var(--fg); }

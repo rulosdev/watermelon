@@ -1,0 +1,101 @@
+{
+  "title": "Agentes de IA",
+  "intro": "Agentes de programación en tus terminales locales",
+  "sessions": {
+    "one": "{count} sesión",
+    "other": "{count} sesiones"
+  },
+  "needYou": {
+    "one": "{count} te necesita",
+    "other": "{count} te necesitan"
+  },
+  "launchAgent": "Iniciar agente",
+  "custom": "Personalizado…",
+  "chip": {
+    "working": "Trabajando",
+    "waiting": "Te necesita",
+    "finished": "Terminado",
+    "idle": "Inactivo"
+  },
+  "state": {
+    "working": "Trabajando…",
+    "waiting": "Esperando tu respuesta",
+    "finished": "Terminado",
+    "idle": "Inactivo"
+  },
+  "card": {
+    "agent": "agente",
+    "local": "local · {path}",
+    "runningTime": "Tiempo en ejecución",
+    "cpu": "CPU {pct}%",
+    "showTerminal": "Mostrar su terminal",
+    "tabClosed": "La pestaña está cerrada",
+    "answer": "Responder"
+  },
+  "empty": {
+    "title": "No hay agentes en ejecución",
+    "body": "Watermelon detecta Claude Code, Codex, Gemini CLI, Aider y OpenCode cuando se ejecutan en una pestaña de terminal local. Aquí muestra si cada uno está trabajando, esperándote o terminado, y puede avisarte."
+  },
+  "launcher": {
+    "title": "Iniciar en un proyecto",
+    "folder": "Carpeta del proyecto",
+    "folderHint": "Tab completa los nombres de carpetas.",
+    "agent": "Agente",
+    "shell": "Shell",
+    "defaultShell": "Shell predeterminado",
+    "command": "Comando",
+    "args": "Argumentos adicionales",
+    "optional": "(opcional)",
+    "launch": "Iniciar"
+  },
+  "project": {
+    "use": "Usar esta carpeta",
+    "pin": "Fijar",
+    "unpin": "Desfijar",
+    "copyPath": "Copiar ruta",
+    "pathCopied": "Ruta copiada",
+    "rememberFailed": "No se recordó el proyecto",
+    "updateFailed": "No se pudo actualizar el proyecto",
+    "forgetFailed": "No se pudo olvidar el proyecto"
+  },
+  "toast": {
+    "tabClosed": "Esa pestaña de terminal está cerrada",
+    "chooseFolder": "Primero elige una carpeta de proyecto",
+    "enterCommand": "Escribe el comando que se ejecutará"
+  },
+  "attach": {
+    "title": "Adjuntos y alertas",
+    "dropLabel": "Suelta imágenes aquí",
+    "dropTo": "Suelta o pega una captura de pantalla para adjuntarla a {agent}.",
+    "dropAny": "Suelta o pega una captura de pantalla para adjuntarla a un agente.",
+    "privacy": "Se guarda en un archivo temporal privado y solo su ruta va al prompt.",
+    "choose": "Elegir imagen…",
+    "dialogTitle": "Adjuntar una imagen",
+    "filterName": "Imágenes",
+    "insertInto": "Insertar en",
+    "mostRecent": "Más reciente ({agent})",
+    "none": "ninguno",
+    "image": "Imagen {n}",
+    "chip": "[Imagen {n}]",
+    "insertAgain": "Volver a insertar la ruta",
+    "attached": "Imagen {n} adjuntada",
+    "typedInto": "Su ruta se escribió en {agent}. Envíala desde ahí.",
+    "typedIntoIn": "Su ruta se escribió en {agent} ({folder}). Envíala desde ahí.",
+    "saved": "Imagen {n} guardada",
+    "copiedInstead": "No hay ningún agente en ejecución en una terminal, así que su ruta se copió al portapapeles.",
+    "notAttached": "Imagen {n} no adjuntada",
+    "controlChar": "Su nombre de archivo tiene un salto de línea u otro carácter de control.",
+    "tooLarge": "La imagen es demasiado grande",
+    "tooLargeBody": "Se pueden adjuntar imágenes de hasta 25 MB.",
+    "failed": "No se pudo adjuntar la imagen",
+    "readFailed": "No se pudo leer la imagen",
+    "onlyImages": "Solo se pueden adjuntar imágenes",
+    "formats": "Funcionan PNG, JPEG, GIF y WebP."
+  },
+  "notify": {
+    "input": "Avisar cuando un agente necesite una respuesta",
+    "inputHint": "Una notificación del sistema cuando un agente te espera",
+    "done": "Avisar cuando un agente termine",
+    "doneHint": "Una notificación del sistema cuando termina"
+  }
+}

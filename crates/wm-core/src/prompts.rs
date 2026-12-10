@@ -21,6 +21,7 @@ use zeroize::Zeroizing;
 use crate::error::{Error, Result, invalid};
 use crate::events::{Event, EventSink};
 use crate::model::new_id;
+use crate::texts::{Said, Texts};
 
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(300);
 /// The unlock window may wait for a user who stepped away: when they come back and type
@@ -91,6 +92,9 @@ pub struct AuthPrompt {
     /// cleaned of control and invisible characters. The prompt window shows it in a box
     /// marked as coming from the server; the title above stays app-written.
     pub server_message: Option<String>,
+    /// The keys the UI translates the text by (see `texts`).
+    #[serde(skip_serializing_if = "Texts::is_empty")]
+    pub tr: Texts,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -117,6 +121,9 @@ pub struct ChoicePrompt {
     /// which the main window can't answer for the user. Ordinary choices stay in the main
     /// window.
     pub secure: bool,
+    /// The keys the UI translates the text by (see `texts`).
+    #[serde(skip_serializing_if = "Texts::is_empty")]
+    pub tr: Texts,
 }
 
 /// A question about the vault itself, asked in the secure window. The answers are the
@@ -136,6 +143,9 @@ pub struct VaultPrompt {
     pub profile: Option<String>,
     /// Why the previous answer was refused (the window shows it and shakes).
     pub error: Option<String>,
+    /// The keys the UI translates the text by (see `texts`).
+    #[serde(skip_serializing_if = "Texts::is_empty")]
+    pub tr: Texts,
 }
 
 /// One-field entry in the secure window, for example a sync join code.
@@ -147,6 +157,8 @@ pub struct TextPrompt {
     pub placeholder: String,
     /// Masked like a password.
     pub secret: bool,
+    /// The keys the UI translates the text by (see `texts`).
+    pub tr: Texts,
 }
 
 /// A secret shown once in the secure window (a recovery key, a pairing code): large
@@ -161,6 +173,8 @@ pub struct SecretView {
     pub qr_svg: Option<String>,
     /// When set, Done stays disabled until this box is ticked ("I saved it…").
     pub ack_label: Option<String>,
+    /// The keys the UI translates the text by (see `texts`).
+    pub tr: Texts,
 }
 
 impl std::fmt::Debug for SecretView {
@@ -179,6 +193,9 @@ pub struct PromptNotice {
     /// "text" or "secret".
     pub kind: String,
     pub title: String,
+    /// The keys the UI translates the text by (see `texts`).
+    #[serde(skip_serializing_if = "Texts::is_empty")]
+    pub tr: Texts,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -190,6 +207,9 @@ pub struct TextView {
     pub label: String,
     pub placeholder: String,
     pub secret: bool,
+    /// The keys the UI translates the text by (see `texts`).
+    #[serde(skip_serializing_if = "Texts::is_empty")]
+    pub tr: Texts,
 }
 
 #[derive(Serialize, Clone)]
@@ -202,6 +222,9 @@ pub struct SecretShown {
     pub secret: Zeroizing<String>,
     pub qr_svg: Option<String>,
     pub ack_label: Option<String>,
+    /// The keys the UI translates the text by (see `texts`).
+    #[serde(skip_serializing_if = "Texts::is_empty")]
+    pub tr: Texts,
 }
 
 impl std::fmt::Debug for SecretShown {
@@ -293,15 +316,15 @@ impl PromptSession<'_> {
     /// Asks a vault question (see [`VaultPrompt`]); None when cancelled or timed out.
     pub async fn ask_vault(&self, mut prompt: VaultPrompt) -> Option<AuthAnswer> {
         prompt.prompt_id = self.id.clone();
-        let notice = PromptNotice { prompt_id: self.id.clone(), kind: prompt.kind.clone(), title: prompt.title.clone() };
+        let notice = PromptNotice { prompt_id: self.id.clone(), kind: prompt.kind.clone(), title: prompt.title.clone(), tr: title_only(&prompt.tr) };
         let timeout = if prompt.kind == "unlock" { UNLOCK_TIMEOUT } else { PROMPT_TIMEOUT };
         self.wait_for(timeout, PromptView::Vault(prompt), Reply::Fields, Event::SecurePrompt(notice)).await.flatten()
     }
 
     /// Shows a secret; true when the user acknowledged it.
     pub async fn show_secret(&self, view: SecretView) -> bool {
-        let notice = PromptNotice { prompt_id: self.id.clone(), kind: "secret".into(), title: view.title.clone() };
-        let shown = SecretShown { prompt_id: self.id.clone(), title: view.title, message: view.message, secret: view.secret, qr_svg: view.qr_svg, ack_label: view.ack_label };
+        let notice = PromptNotice { prompt_id: self.id.clone(), kind: "secret".into(), title: view.title.clone(), tr: title_only(&view.tr) };
+        let shown = SecretShown { prompt_id: self.id.clone(), title: view.title, message: view.message, secret: view.secret, qr_svg: view.qr_svg, ack_label: view.ack_label, tr: view.tr };
         self.wait(PromptView::Secret(shown), Reply::Ack, Event::SecurePrompt(notice)).await.unwrap_or(false)
     }
 
@@ -365,7 +388,7 @@ impl Prompts {
     /// Asks for one value in the secure window. None when cancelled or timed out.
     pub async fn ask_text(&self, sink: &dyn EventSink, prompt: TextPrompt) -> Option<Zeroizing<String>> {
         let s = self.session(sink);
-        let notice = PromptNotice { prompt_id: s.id.clone(), kind: "text".into(), title: prompt.title.clone() };
+        let notice = PromptNotice { prompt_id: s.id.clone(), kind: "text".into(), title: prompt.title.clone(), tr: title_only(&prompt.tr) };
         let view = TextView {
             prompt_id: s.id.clone(),
             title: prompt.title,
@@ -373,6 +396,7 @@ impl Prompts {
             label: prompt.label,
             placeholder: prompt.placeholder,
             secret: prompt.secret,
+            tr: prompt.tr,
         };
         let answer = s.wait(PromptView::Text(view), Reply::Fields, Event::SecurePrompt(notice)).await.flatten()?;
         answer.answers.into_iter().next()
@@ -574,18 +598,26 @@ fn check_host_key_answer(p: &HostKeyPrompt, decision: HostKeyDecision, confirm: 
     }
 }
 
+/// The title's key alone, for the main window's "answer in the Watermelon window" notice.
+fn title_only(tr: &Texts) -> Texts {
+    Texts(tr.0.iter().filter(|(k, _)| k.as_str() == "title").map(|(k, v)| (k.clone(), v.clone())).collect())
+}
+
 /// Yes/no confirmation in the main window. Defaults to "no" when dismissed or timed out.
-pub async fn confirm(core: &crate::core::Core, title: &str, message: &str, action: &str) -> bool {
+/// `title`, `message` and `action` are English text with their keys (see `texts`).
+pub async fn confirm(core: &crate::core::Core, title: Said, message: Said, action: Said) -> bool {
+    let tr = Texts::new().said("title", Some(&title)).said("message", Some(&message)).said("choice.yes", Some(&action)).with("choice.no", "common.actions.cancel", &[]);
     let prompt = ChoicePrompt {
         prompt_id: String::new(),
-        title: title.into(),
-        message: message.into(),
+        title: title.text,
+        message: message.text,
         choices: vec![
             Choice { id: "no".into(), label: "Cancel".into(), primary: false, danger: false },
-            Choice { id: "yes".into(), label: action.into(), primary: true, danger: false },
+            Choice { id: "yes".into(), label: action.text, primary: true, danger: false },
         ],
         default_choice: "no".into(),
         secure: false,
+        tr,
     };
     core.prompts.ask_choice(core.sink.as_ref(), prompt).await == "yes"
 }
@@ -612,6 +644,7 @@ mod tests {
             can_remember: false,
             error: None,
             server_message: None,
+            tr: Texts::new(),
         }
     }
 
@@ -643,6 +676,7 @@ mod tests {
             ],
             default_choice: "deny".into(),
             secure,
+            tr: Texts::new(),
         }
     }
 
@@ -771,6 +805,7 @@ mod tests {
             secret: Zeroizing::new("ABCD-EFGH".into()),
             qr_svg: None,
             ack_label: Some("I saved it".into()),
+            tr: Texts::new(),
         };
         let ask = prompts.show_secret(&sink, view.clone());
         tokio::pin!(ask);
@@ -803,7 +838,7 @@ mod tests {
         let prompts = Prompts::default();
         let sink = VecSink::default();
         let s = prompts.session(&sink);
-        let vault = |kind: &str| VaultPrompt { prompt_id: String::new(), kind: kind.into(), title: "t".into(), message: String::new(), profile: None, error: None };
+        let vault = |kind: &str| VaultPrompt { prompt_id: String::new(), kind: kind.into(), title: "t".into(), message: String::new(), profile: None, error: None, tr: Texts::new() };
         // The window couldn't open.
         let ask = s.ask_vault(vault("unlock"));
         tokio::pin!(ask);
@@ -842,6 +877,7 @@ mod tests {
             message: String::new(),
             profile: Some("Personal".into()),
             error: error.map(String::from),
+            tr: Texts::new(),
         };
         let s = prompts.session(&sink);
         let id = s.id().to_string();

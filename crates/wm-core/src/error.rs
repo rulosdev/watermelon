@@ -85,6 +85,20 @@ impl Error {
     }
 }
 
+impl Error {
+    /// The variable part of the message, for kinds whose fixed part the UI translates
+    /// ("Connection failed: {detail}"). None for kinds whose whole text is specific
+    /// (`invalid`, `io`, `other`) or fixed (`locked`, `cancelled`…).
+    pub fn detail(&self) -> Option<String> {
+        match self {
+            Error::NotFound(d) | Error::HostKey(d) | Error::Auth(d) | Error::PromptWindow(d) | Error::Connection(d) | Error::Sftp(d) | Error::UnsafePath(d) | Error::Timeout(d) | Error::Key(d) => Some(d.clone()),
+            Error::Serde(e) => Some(e.to_string()),
+            Error::Ssh(e) => Some(e.to_string()),
+            _ => None,
+        }
+    }
+}
+
 impl From<russh_sftp::client::error::Error> for Error {
     fn from(e: russh_sftp::client::error::Error) -> Self {
         Error::Sftp(e.to_string())
@@ -106,9 +120,10 @@ impl From<russh::keys::ssh_key::Error> for Error {
 impl Serialize for Error {
     fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let mut st = s.serialize_struct("Error", 2)?;
+        let mut st = s.serialize_struct("Error", 3)?;
         st.serialize_field("kind", self.kind())?;
         st.serialize_field("message", &self.to_string())?;
+        st.serialize_field("detail", &self.detail())?;
         st.end()
     }
 }
@@ -117,4 +132,22 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 pub fn invalid(msg: impl Into<String>) -> Error {
     Error::Invalid(msg.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_carry_their_detail_apart_for_the_ui_to_translate() {
+        let v = serde_json::to_value(Error::Connection("connection refused".into())).unwrap();
+        assert_eq!(v["kind"], "connection");
+        assert_eq!(v["message"], "Connection failed: connection refused");
+        assert_eq!(v["detail"], "connection refused");
+        let v = serde_json::to_value(Error::Locked).unwrap();
+        assert_eq!(v["kind"], "locked");
+        assert!(v["detail"].is_null(), "fixed text: nothing to fill in");
+        let v = serde_json::to_value(invalid("The port must be 1–65535")).unwrap();
+        assert_eq!((v["message"].as_str(), v["detail"].is_null()), (Some("The port must be 1–65535"), true), "specific text stays in message");
+    }
 }
