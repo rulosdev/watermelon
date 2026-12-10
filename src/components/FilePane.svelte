@@ -7,13 +7,14 @@
   import Modal from './Modal.svelte';
   import SftpChmod from '../sections/parts/SftpChmod.svelte';
   import { api, copyText, errorKind, errorMessage, isTauri, pickFile, pickFiles } from '../lib/api';
-  import { profileKey, store, fmtBytes, fmtDate, type MenuItem } from '../lib/state.svelte';
+  import { profileKey, store, fmtBytes, fmtDate, type MenuItem, type Tab } from '../lib/state.svelte';
   import type { FileEntry, TransferRequest } from '../lib/types';
   import { bookmarksOf, toggleBookmark } from '../lib/bookmarks.svelte';
+  import { isLiveTerminal } from '../lib/run';
   import {
     WM_MIME, drag, nextPaneId, parsePayload, joinPath, parentPath, baseName, crumbs, isRoot, sepOf,
     isDirLike, fileIcon, isTextLike, isArchive, shownName, entryName, hasUnsafeChars, nameError, octal, kindLabel,
-    dirChanged, onDirChanged, sameDir,
+    dirChanged, onDirChanged, sameDir, shellQuote,
   } from '../sections/parts/SftpFiles';
 
   interface Peer {
@@ -84,7 +85,8 @@
 
   let selected = $state.raw<Set<string>>(new Set());
   let anchor: string | null = null;
-  let cursor = $state(-1);
+  /** The keyboard cursor, by name: sorting or filtering keeps it on the same entry. */
+  let cursorName = $state<string | null>(null);
   let typeBuf = '';
   let typeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -154,6 +156,7 @@
     return { list, hidden };
   });
   const list = $derived(view.list);
+  const cursor = $derived(cursorName === null ? -1 : list.findIndex((e) => e.name === cursorName));
   const cols = $derived<SortKey[]>(compact ? ['name', 'size', 'mtime'] : ['name', 'size', 'mtime', 'perm']);
   const crumbList = $derived(crumbs(cwd));
 
@@ -201,7 +204,7 @@
     const e = list[i];
     if (!e) return;
     anchor = e.name;
-    cursor = i;
+    cursorName = e.name;
     setSel(new Set([e.name]));
   }
 
@@ -224,7 +227,7 @@
           hIndex = hist.length - 1;
         }
         anchor = null;
-        cursor = -1;
+        cursorName = null;
         selected = new Set();
         if (scrollEl) scrollEl.scrollTop = 0;
         scrollTop = 0;
@@ -316,6 +319,9 @@
     if (await load(hist[idx], { push: false })) hIndex = idx;
   }
 
+  const back = () => go(hIndex - 1);
+  const forward = () => go(hIndex + 1);
+
   function scheduleRefresh() {
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => {
@@ -327,7 +333,7 @@
     const i = list.findIndex((e) => e.name === name);
     if (i < 0) return;
     anchor = name;
-    cursor = i;
+    cursorName = name;
     selected = new Set([name]);
     queueMicrotask(() => ensureVisible(i));
   }
@@ -415,11 +421,10 @@
     if (crumbEl) crumbEl.scrollLeft = crumbEl.scrollWidth;
   });
 
-  // drop cursor/selection that the filter hides
+  // drop the selection that the filter hides (the cursor follows its entry by name)
   $effect(() => {
     const l = list;
     untrack(() => {
-      if (cursor >= l.length) cursor = l.length - 1;
       if (!selected.size) return;
       const names = new Set(l.map((e) => e.name));
       const kept = [...selected].filter((n) => names.has(n));
@@ -464,14 +469,14 @@
       const to = Math.max(a < 0 ? i : a, i);
       const next = ev.ctrlKey || ev.metaKey ? new Set(selected) : new Set<string>();
       for (let k = from; k <= to; k++) next.add(list[k].name);
-      cursor = i;
+      cursorName = e.name;
       setSel(next);
     } else if (ev.ctrlKey || ev.metaKey) {
       const next = new Set(selected);
       if (next.has(e.name)) next.delete(e.name);
       else next.add(e.name);
       anchor = e.name;
-      cursor = i;
+      cursorName = e.name;
       setSel(next);
     } else selectOnly(i);
   }
@@ -483,7 +488,7 @@
       const a = Math.max(0, list.findIndex((x) => x.name === anchor));
       const next = new Set<string>();
       for (let k = Math.min(a, i); k <= Math.max(a, i); k++) next.add(list[k].name);
-      cursor = i;
+      cursorName = list[i].name;
       setSel(next);
     } else selectOnly(i);
     ensureVisible(i);
@@ -522,6 +527,7 @@
       ev.preventDefault();
       ev.stopPropagation();
     };
+    if (navKey(ev)) return;
     switch (ev.key) {
       case 'ArrowDown': done(); moveCursor(cur + 1, ev.shiftKey); return;
       case 'ArrowUp': done(); moveCursor(cur < 0 ? 0 : cur - 1, ev.shiftKey); return;
@@ -530,6 +536,7 @@
       case 'Home': done(); moveCursor(0, ev.shiftKey); return;
       case 'End': done(); moveCursor(list.length - 1, ev.shiftKey); return;
       case 'Enter': {
+        if (ev.target !== ev.currentTarget) return; // a button inside the list presses itself
         done();
         const e = list[cur];
         if (e) open(e);
@@ -583,6 +590,31 @@
       done();
       typeSelect(ev.key);
     }
+  }
+
+  /** Alt+Left / Alt+Right: back and forward in the history, Alt+Up: the parent folder. */
+  function navKey(ev: KeyboardEvent): boolean {
+    if (!ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return false;
+    const fn = ev.key === 'ArrowLeft' ? back : ev.key === 'ArrowRight' ? forward : ev.key === 'ArrowUp' ? up : null;
+    if (!fn) return false;
+    ev.preventDefault();
+    ev.stopPropagation();
+    fn();
+    return true;
+  }
+
+  /** The same keys anywhere else in the pane (its buttons), but not in the path and filter boxes. */
+  function paneKey(ev: KeyboardEvent) {
+    if (active && !(ev.target as HTMLElement | null)?.closest?.('input')) navKey(ev);
+  }
+
+  /** The mouse's back and forward buttons, while the pointer is over the pane. */
+  function mouseNav(ev: MouseEvent) {
+    if (ev.button !== 3 && ev.button !== 4) return;
+    ev.preventDefault();
+    if (!active || (ev.target as HTMLElement | null)?.closest?.('input')) return;
+    if (ev.button === 3) back();
+    else forward();
   }
 
   function sortBy(k: SortKey) {
@@ -789,6 +821,22 @@
     }
   }
 
+  async function askSymlink(e: FileEntry) {
+    const h = hostId;
+    if (!h) return;
+    const dir = cwd;
+    const target = full(e.name);
+    const name = await askName('Create symlink', `${e.name}-link`, 'Create', `A link to ${shownName(target)}, in the same folder`);
+    if (!name || h !== hostId) return;
+    try {
+      await api.sftpSymlink(h, target, joinPath(dir, name));
+      if (sameDir(dir, cwd)) await load(cwd, { push: false, select: name });
+      changed(dir);
+    } catch (err) {
+      store.error('Could not create the link', err);
+    }
+  }
+
   async function moveInto(paths: string[], dir: string) {
     const h = hostId;
     const moved: [string, string][] = [];
@@ -955,6 +1003,45 @@
     }
   }
 
+  /** A live terminal on the server: the one beside a companion pane first. */
+  function liveTerminal(h: string): Tab | null {
+    const a = store.activeTab;
+    if (a?.hostId === h && isLiveTerminal(a)) return a;
+    return store.tabs.find((t) => t.hostId === h && isLiveTerminal(t)) ?? null;
+  }
+
+  /** Goes to `dir` in a terminal on the server. A session opened for this runs `cd` right
+   *  away; in one that was already open it is only typed (there may be half a command on
+   *  the line), and waits for the user's Enter like dropped paths do. */
+  function terminalHere(dir: string) {
+    const h = hostId;
+    if (!h || !dir) return;
+    // after a line break the rest of the name would run as a command
+    if (hasUnsafeChars(dir)) {
+      store.toast('warning', 'Folder not typed', 'Its name has a line break or another hidden character in it.');
+      return;
+    }
+    const text = `cd -- ${shellQuote(dir)}`;
+    const live = liveTerminal(h);
+    if (live) store.activate(live.id);
+    else store.connect(h);
+    const tab = live ?? store.activeTab;
+    if (tab?.kind !== 'terminal' || tab.hostId !== h) return;
+    const id = tab.id;
+    const until = Date.now() + 120_000;
+    // a session that is still opening gets a moment to print its prompt once it is up
+    const typeIn = (opening: boolean) => {
+      const t = store.tabs.find((x) => x.id === id);
+      if (!t || t.exited || Date.now() > until) return;
+      const put = isLiveTerminal(t) ? store.termInsert[t.sessionId!] : undefined;
+      if (!put) setTimeout(() => typeIn(true), 250);
+      else if (opening) setTimeout(() => typeIn(false), 800);
+      else if (!put(text, !live)) store.toast('info', 'That terminal is closed', 'Nothing was typed.');
+      else if (live) store.toast('success', 'Folder typed in the terminal', 'Press Enter there to go to it.');
+    };
+    typeIn(false);
+  }
+
   // ------------------------------------------------------------ menus
 
   function sendLabel(): string {
@@ -989,6 +1076,7 @@
     items.push({ separator: true });
     if (one) items.push({ label: 'Rename…', icon: 'edit', kbd: 'F2', run: () => askRename(one) });
     if (h) {
+      if (one) items.push({ label: 'Create symlink…', icon: 'link', run: () => askSymlink(one) });
       items.push({ label: 'Permissions…', icon: 'perm', run: () => askChmod(sel) });
       if (one && one.kind === 'file') items.push({ label: 'Checksum (SHA-256)', icon: 'shield', run: () => checksum(paths[0]) });
       items.push({ label: 'Compress…', icon: 'layers', run: () => askCompress(paths) });
@@ -1016,7 +1104,7 @@
       { label: showHidden ? 'Hide hidden files' : 'Show hidden files', icon: 'eye', run: toggleHidden },
       { label: 'Copy folder path', icon: 'copy', run: () => copyPaths([cwd]) },
       ...(h ? [{ label: 'Disk usage of this folder', icon: 'chart', run: () => diskUsage(cwd) }] : []),
-      ...(h ? [] : [{ label: 'Open a terminal here', icon: 'term', run: () => store.openLocal({ cwd, title: baseName(cwd) || 'Local' }) }]),
+      { label: 'Open a terminal here', icon: 'term', run: () => (h ? terminalHere(cwd) : store.openLocal({ cwd, title: baseName(cwd) || 'Local' })) },
       ...(h && compact ? [{ label: 'Open in a full SFTP tab', icon: 'external', run: () => store.openSftp(h, cwd) }] : []),
       ...(compact ? [{ separator: true }, ...bookmarkItems()] : []),
     ];
@@ -1184,6 +1272,8 @@
   }
 </script>
 
+<!-- the keys and mouse buttons bubble up from the pane's own controls (back, forward, up) -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   class="pane"
   class:compact
@@ -1191,6 +1281,9 @@
   bind:this={root}
   ondragover={dragOver}
   ondrop={dropped}
+  onkeydown={paneKey}
+  onmouseup={mouseNav}
+  onauxclick={(e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); }}
   role="region"
   aria-label={label || (remote ? 'Remote files' : 'Local files')}
 >
@@ -1212,9 +1305,9 @@
       {/if}
     {/if}
     <div class="nav">
-      <button class="iconbtn" title="Back" disabled={hIndex <= 0} onclick={() => go(hIndex - 1)}><Icon name="chevl" size={14} /></button>
-      <button class="iconbtn" title="Forward" disabled={hIndex >= hist.length - 1} onclick={() => go(hIndex + 1)}><Icon name="chev" size={14} /></button>
-      <button class="iconbtn" title="Up one folder (Backspace)" disabled={!hasUp} onclick={up}><Icon name="up" size={14} /></button>
+      <button class="iconbtn" title="Back (Alt+Left)" disabled={hIndex <= 0} onclick={back}><Icon name="chevl" size={14} /></button>
+      <button class="iconbtn" title="Forward (Alt+Right)" disabled={hIndex >= hist.length - 1} onclick={forward}><Icon name="chev" size={14} /></button>
+      <button class="iconbtn" title="Up one folder (Backspace or Alt+Up)" disabled={!hasUp} onclick={up}><Icon name="up" size={14} /></button>
     </div>
     {#if editing}
       <input
@@ -1386,6 +1479,13 @@
         <div class="state small">
           <span class="mut">{filter ? 'No files match the filter' : view.hidden ? `Only hidden files here (${view.hidden})` : 'This folder is empty'}</span>
           {#if !filter && view.hidden}<button class="btn sm" onclick={toggleHidden}>Show hidden files</button>{/if}
+          {#if !filter && !view.hidden && cwd}
+            <div class="row acts">
+              {#if remote}<button class="btn sm" onclick={uploadHere}><Icon name="upload" size={13} />Upload…</button>{/if}
+              <button class="btn sm" onclick={askNewFile}><Icon name="file" size={13} />New file</button>
+              <button class="btn sm" onclick={askNewFolder}><Icon name="folder" size={13} />New folder</button>
+            </div>
+          {/if}
         </div>
       {/if}
       {#if error}
@@ -1532,6 +1632,7 @@
 
   .state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 36px 20px; text-align: center; min-height: 100%; }
   .state.small { min-height: 0; padding: 26px 16px; }
+  .state .acts { flex-wrap: wrap; justify-content: center; }
   .state p { max-width: 380px; font-size: 12px; word-break: break-word; }
   .state :global(.errico) { color: var(--danger); }
   .spinner.big { width: 20px; height: 20px; }

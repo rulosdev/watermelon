@@ -10,7 +10,7 @@
   import { isLiveTerminal, runInTerminal } from '../lib/run';
   import type * as T from '../lib/types';
   import { copyAddress, copySshCommand, disconnect, newTunnelThrough, setFavorite } from '../sections/parts/HostsActions';
-  import { effectivePort, hostColor, hostScore, isEmptyQuery, matchesQuery, parseHostQuery, placeholders, safeColor, userAtHost } from '../sections/parts/HostsUtil';
+  import { effectivePort, effectiveUser, hostColor, hostScore, isEmptyQuery, matchesQuery, parseDestination, parseHostQuery, placeholders, safeColor, userAtHost } from '../sections/parts/HostsUtil';
   import { SETTINGS_PAGES } from '../sections/parts/SettingsPages';
 
   interface Item {
@@ -95,15 +95,36 @@
     return esc(text.slice(0, i)) + '<mark>' + esc(text.slice(i, i + query.length)) + '</mark>' + esc(text.slice(i + query.length));
   }
 
-  function parseQuick(s: string): { user: string; address: string; port: number } | null {
-    const t = s.trim().replace(/^ssh\s+/, '');
-    const m = /^(?:(?:-p\s*(\d+)\s+)?)?(?:([\w.-]+)@)?([\w.-]+|\[[0-9a-fA-F:]+\])(?::(\d+))?(?:\s+-p\s*(\d+))?$/.exec(t);
-    if (!m || !m[3] || !/[.:]|localhost/.test(m[3])) return null;
-    return { user: m[2] ?? '', address: m[3].replace(/^\[|\]$/g, ''), port: Number(m[1] ?? m[4] ?? m[5] ?? 22) };
+  /** `user@host:port`, `ssh://…` or a whole pasted `ssh …` command (-p, -l, -J are read;
+   *  other options are skipped). A bare word is a search, not a destination. */
+  function parseQuick(s: string): { user: string; address: string; port: number; jump: string[] } | null {
+    const d = parseDestination(s);
+    if (!d || !/^[\w.:-]+$/.test(d.host) || (d.user !== null && !/^[\w.-]+$/.test(d.user))) return null;
+    const jump = /^ssh\s/.test(s.trim()) ? (/\s-J\s*(\S+)/.exec(s)?.[1] ?? '').split(',').filter(Boolean) : [];
+    return { user: d.user ?? '', address: d.host, port: d.port ?? 22, jump };
+  }
+
+  /** A saved host for a jump given as `[user@]host[:port]`: by name or address. */
+  function jumpHost(spec: string): T.Host | undefined {
+    const d = parseDestination(spec.includes('@') || spec.includes(':') ? spec : `x@${spec}`);
+    const name = d?.host ?? spec;
+    return store.library.hosts.find((h) => !h.archived && (h.label === spec || h.label === name || h.address === name));
   }
 
   const meta = (id: string) => pretty(binding(store.settings, id));
   const isTermTab = (t: Tab | null) => !!t && (t.kind === 'terminal' || t.kind === 'local');
+
+  // ------------------------------------------------------------ workspaces
+
+  function workspaceActions(w: T.Workspace): Item[] {
+    const a = (key: string, label: string, icon: string, run: () => void, extra: Partial<Item> = {}): Item => ({ key: `wa:${key}`, group: w.name, label, icon, score: 0, run, ...extra });
+    return [
+      a('open', 'Open', 'grid', () => store.openWorkspace(w)),
+      a('replace', 'Replace with the open tabs', 'refresh', () => store.replaceWorkspace(w), { detail: `${store.tabs.length} open now` }),
+      a('rename', 'Rename…', 'edit', () => store.renameWorkspace(w)),
+      a('delete', 'Delete', 'trash', () => store.deleteWorkspace(w), { detail: 'Undo from the notice' }),
+    ];
+  }
 
   // ------------------------------------------------------------ hosts
 
@@ -239,17 +260,35 @@
     // field filters only make sense for hosts
     if (!fielded) {
       const quick = parseQuick(query);
-      if (quick && !lib.hosts.some((h) => h.address === quick.address && (h.user === quick.user || !quick.user))) {
+      // the same server saved already: that host, not a new copy of it
+      const saved = quick
+        ? live.find((h) => h.address === quick.address && effectivePort(lib, h) === quick.port && (!quick.user || effectiveUser(lib, h).user === quick.user))
+        : undefined;
+      if (saved) {
+        const dup = out.findIndex((x) => x.key === `h:${saved.id}`);
+        if (dup >= 0) out.splice(dup, 1);
+        out.push({ ...hostItem(saved, 'Quick connect', 1000), key: 'quick-saved' });
+      } else if (quick) {
+        const jumps = quick.jump.map((j) => ({ spec: j, host: jumpHost(j) }));
+        const missing = jumps.filter((j) => !j.host).map((j) => j.spec);
         out.push({
           key: 'quick',
           group: 'Quick connect',
           label: `Connect to ${quick.user ? quick.user + '@' : ''}${quick.address}${quick.port !== 22 ? ':' + quick.port : ''}`,
-          detail: 'Saves it as a new host',
+          detail: missing.length
+            ? `Saves it as a new host · jump host ${missing.join(', ')} isn't saved: add it first`
+            : jumps.length
+              ? `Saves it as a new host · via ${jumps.map((j) => j.host!.label).join(' → ')}`
+              : 'Saves it as a new host',
           icon: 'bolt',
           score: 1000,
           run: async () => {
+            if (missing.length) {
+              store.toast('warning', 'Add the jump host first', `${missing.join(', ')} is not in your hosts. Save it, then paste the command again.`);
+              return;
+            }
             try {
-              const h = await api.hostSave({ ...blankHost(store.settings), label: quick.address, address: quick.address, user: quick.user, port: quick.port, tags: ['quick'] });
+              const h = await api.hostSave({ ...blankHost(store.settings), label: quick.address, address: quick.address, user: quick.user, port: quick.port, jumpChain: jumps.map((j) => j.host!.id), tags: ['quick'] });
               await store.loadAll();
               store.connect(h.id);
             } catch (e) {
@@ -290,7 +329,7 @@
         { label: light ? 'Switch to dark theme' : 'Switch to light theme', detail: 'Toggle light/dark', icon: 'palette', run: () => store.patchSettings((s) => (s.appearance = light ? 'dark' : 'light')) },
         { label: store.settings?.sidebarCollapsed ? 'Expand the sidebar' : 'Compact sidebar', icon: 'sidebar', run: () => store.patchSettings((s) => (s.sidebarCollapsed = !s.sidebarCollapsed)) },
         ...SECTIONS.map((s) => ({ label: `Open ${s.label}`, icon: s.icon, run: () => store.openSection(s.id) })),
-        { label: 'Save open tabs as a workspace…', icon: 'grid', run: async () => { const name = await store.ask({ title: 'Save the open tabs as a workspace', input: 'My workspace', confirm: 'Save' }); if (name?.trim()) store.saveWorkspace(name.trim()); } },
+        { label: 'Save open tabs as a workspace…', icon: 'grid', detail: 'Workspace layout', run: () => store.saveWorkspaceAs() },
         { label: 'Lock Watermelon', icon: 'lock', meta: meta('lock'), run: () => store.lock() },
         { label: 'Keyboard shortcuts', icon: 'keyboard', meta: meta('shortcuts'), run: () => store.openSection('settings', { path: 'keyboard' }) },
       ];
@@ -311,9 +350,20 @@
       }
 
       for (const w of workspaces) {
-        const s = score(w.name, text);
+        const s = Math.max(score(w.name, text), score(`workspace ${w.name}`, text, false) * 0.8);
         const layout = (w.layout as { tabs?: unknown[] } | null)?.tabs ?? [];
-        if (s > 0) out.push({ key: `w:${w.id}`, group: 'Workspaces', label: `Open workspace “${w.name}”`, detail: `${layout.length} tabs`, icon: 'grid', score: s, run: () => store.openLayout(layout as never[]) });
+        if (s > 0) {
+          out.push({
+            key: `w:${w.id}`,
+            group: 'Workspaces',
+            label: `Open workspace “${w.name}”`,
+            detail: `${layout.length} tab${layout.length === 1 ? '' : 's'}`,
+            icon: 'grid',
+            score: s,
+            sub: { title: w.name, icon: 'grid', items: () => workspaceActions(w) },
+            run: () => store.openWorkspace(w),
+          });
+        }
       }
 
       if (text) {
@@ -368,7 +418,8 @@
   // ------------------------------------------------------------ keys
 
   function run(i: number, alt = false) {
-    const it = items[i];
+    // the list can shrink while open (a host goes away): the row shown as selected runs
+    const it = items[Math.min(i, items.length - 1)];
     if (!it) return;
     close();
     it.run(alt);

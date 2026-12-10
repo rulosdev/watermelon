@@ -1,5 +1,6 @@
 // Global application state (Svelte 5 runes). Sections read from `store` and call `api`.
 
+import { tick } from 'svelte';
 import { api, errorMessage, notify, onEvent } from './api';
 import type * as T from './types';
 
@@ -33,6 +34,10 @@ export interface Tab {
   statsHost?: string | null;
   /** restored from the last session: connect only when first shown */
   deferred?: boolean;
+  /** terminal: output arrived while another tab was in front (cleared when shown) */
+  unread?: boolean;
+  /** terminal: the bell rang while another tab was in front (cleared when shown) */
+  rang?: boolean;
 }
 
 /** Set by the desktop app before any script runs (lib.rs, `shell_plugin`); absent in the
@@ -206,13 +211,17 @@ class Store {
   exitedSessions = $state<Record<string, true>>({});
   /** Terminal sessions being logged to a file: session id → path. */
   terminalLogs = $state<Record<string, string>>({});
+  /** Terminal sessions running something that closing would end, by session id: the app
+   *  tab they live in and what runs (a command seen through shell integration, or a
+   *  full-screen program). */
+  busy = $state<Record<string, { tabId: string; what: string }>>({});
   private settingsQueue: Promise<void> = Promise.resolve();
   hostEditor = $state<{ host: T.Host; isNew: boolean } | null>(null);
   menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   askDialog = $state<(AskOptions & { resolve: (v: string | null) => void }) | null>(null);
   /** terminal session -> types text at its prompt through the paste path (sanitized,
    *  bracketed); false when that session is gone */
-  termInsert: Record<string, (text: string) => boolean> = {};
+  termInsert: Record<string, (text: string, submit?: boolean) => boolean> = {};
 
   private unlisten: (() => void) | null = null;
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
@@ -346,17 +355,28 @@ class Store {
     root.style.setProperty('--accent', accent);
     root.style.setProperty('--accent-fg', contrastFg(accent));
     const light = s.appearance === 'light' || (s.appearance === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches);
-    if (themeApplied && root.classList.contains('light') !== light) {
-      // cross-fade colors for a moment instead of flashing to the other theme
-      root.classList.add('wm-theme-fade');
-      clearTimeout(themeFadeTimer);
-      themeFadeTimer = setTimeout(() => root.classList.remove('wm-theme-fade'), 320);
-    }
-    themeApplied = true;
-    root.classList.toggle('light', light);
     const reduced = s.motion === 'reduced' || ((s.motion ?? 'system') === 'system' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     root.dataset.motion = reduced ? 'reduced' : 'full';
-    this.themeVersion++;
+    const flips = themeApplied && root.classList.contains('light') !== light;
+    themeApplied = true;
+    const swap = () => {
+      root.classList.toggle('light', light);
+      this.themeVersion++;
+    };
+    if (!flips || reduced) return swap();
+    // A cross-fade of two pictures of the window: fading every color at once would pass
+    // through a moment where text and background are the same grey.
+    if (typeof document.startViewTransition === 'function') {
+      document.startViewTransition(async () => {
+        swap();
+        await tick();
+      });
+      return;
+    }
+    root.classList.add('wm-theme-fade');
+    clearTimeout(themeFadeTimer);
+    themeFadeTimer = setTimeout(() => root.classList.remove('wm-theme-fade'), 320);
+    swap();
   }
 
   async saveSettings(next: T.Settings): Promise<void> {
@@ -388,9 +408,12 @@ class Store {
       case 'connectionState': {
         this.conn[e.hostId] = { state: e.state, message: e.message };
         if (e.state === 'connected') {
-          api.connectionsList().then((list) => {
-            for (const d of list) this.details[d.hostId] = d;
-          });
+          api
+            .connectionsList()
+            .then((list) => {
+              for (const d of list) this.details[d.hostId] = d;
+            })
+            .catch(() => {});
         }
         if (e.state === 'failed' && e.message && !/cancelled/i.test(e.message)) {
           const h = this.hostById(e.hostId);
@@ -657,22 +680,106 @@ class Store {
     }
   }
 
-  /** Opens tabs from a saved layout; terminals wait until they are shown. */
+  /** Opens tabs from a saved layout; terminals wait until they are shown. A section that
+   *  is already open is reused rather than opened twice. */
   openLayout(tabs: Omit<Tab, 'id'>[], active = 0): void {
-    const ok = tabs.filter((t) => !t.hostId || this.hostById(t.hostId));
-    // nothing connects until its tab is shown (no burst of prompts at launch)
-    const created = ok.map((t) => ({ ...t, id: this.newTabId(), deferred: t.kind !== 'section' }));
+    /** The tab each saved one became (null: its host is gone), by position in `tabs`. */
+    const became: (Tab | null)[] = [];
+    const created: Tab[] = [];
+    for (const t of tabs) {
+      if (t.hostId && !this.hostById(t.hostId)) {
+        became.push(null);
+        continue;
+      }
+      const open = t.kind === 'section' ? [...this.tabs, ...created].find((x) => x.kind === 'section' && x.section === t.section) : undefined;
+      if (open) {
+        became.push(open);
+        continue;
+      }
+      // nothing connects until its tab is shown (no burst of prompts at launch)
+      const tab = { ...t, id: this.newTabId(), deferred: t.kind !== 'section' } as Tab;
+      created.push(tab);
+      became.push(tab);
+    }
     this.tabs = [...this.tabs, ...created];
-    const pick = created[Math.min(Math.max(active, 0), created.length - 1)];
+    // the tab that was in front, else the nearest one that still exists
+    const at = Math.min(Math.max(active, 0), became.length - 1);
+    const pick = became[at] ?? became.slice(at + 1).find(Boolean) ?? [...became.slice(0, at)].reverse().find(Boolean);
     if (pick) this.activate(pick.id);
   }
 
+  /** The open tabs as a workspace layout. */
+  private currentLayout(): { tabs: ReturnType<typeof persistable>[]; active: number } {
+    return { tabs: this.tabs.map(persistable), active: this.tabs.findIndex((t) => t.id === this.activeTabId) };
+  }
+
+  /** Saves the open tabs under a name. Saving under a name that exists replaces it, after
+   *  asking. */
   async saveWorkspace(name: string): Promise<void> {
+    if (!this.tabs.length) {
+      this.toast('info', 'Nothing to save yet', 'Open the tabs you want in the workspace first.');
+      return;
+    }
     try {
-      await api.workspaceSave({ id: '', name, layout: { tabs: this.tabs.map(persistable) }, updatedAt: 0 });
-      this.toast('success', `Workspace “${name}” saved`, `${this.tabs.length} tabs`);
+      const same = (await api.workspacesList()).find((w) => w.name.trim().toLowerCase() === name.trim().toLowerCase());
+      if (same && !(await this.confirm(`Replace “${same.name}”?`, `A workspace with this name exists. It will hold the ${this.tabs.length} tabs open now.`, 'Replace'))) return;
+      await api.workspaceSave({ id: same?.id ?? '', name, layout: this.currentLayout(), updatedAt: 0 });
+      this.toast('success', `Workspace “${name}” ${same ? 'updated' : 'saved'}`, `${this.tabs.length} tabs · open it from the + menu or the command palette`);
     } catch (e) {
       this.error('Could not save the workspace', e);
+    }
+  }
+
+  /** Asks for a name, then saves the open tabs under it. */
+  async saveWorkspaceAs(): Promise<void> {
+    if (!this.tabs.length) return this.saveWorkspace('');
+    const name = (await this.ask({ title: 'Save the open tabs as a workspace', message: `${this.tabs.length} tabs. Terminals reconnect when you open the workspace again.`, input: 'My workspace', confirm: 'Save' }))?.trim();
+    if (name) await this.saveWorkspace(name);
+  }
+
+  /** Puts the open tabs in a saved workspace, after asking. */
+  async replaceWorkspace(w: T.Workspace): Promise<void> {
+    if (!this.tabs.length) return this.saveWorkspace(w.name);
+    if (!(await this.confirm(`Replace “${w.name}”?`, `It will hold the ${this.tabs.length} tabs open now.`, 'Replace'))) return;
+    try {
+      await api.workspaceSave({ ...w, layout: this.currentLayout() });
+      this.toast('success', `Workspace “${w.name}” updated`, `${this.tabs.length} tabs`);
+    } catch (e) {
+      this.error('Could not update the workspace', e);
+    }
+  }
+
+  /** Opens a saved workspace next to the tabs already open. */
+  openWorkspace(w: T.Workspace): void {
+    const layout = (w.layout ?? {}) as { tabs?: Omit<Tab, 'id'>[]; active?: number };
+    const tabs = Array.isArray(layout.tabs) ? layout.tabs : [];
+    if (!tabs.length) {
+      this.toast('info', `“${w.name}” is empty`);
+      return;
+    }
+    this.openLayout(tabs, typeof layout.active === 'number' ? layout.active : 0);
+  }
+
+  async renameWorkspace(w: T.Workspace): Promise<void> {
+    const name = (await this.ask({ title: 'Rename the workspace', input: w.name, confirm: 'Rename' }))?.trim();
+    if (!name || name === w.name) return;
+    try {
+      await api.workspaceSave({ ...w, name });
+    } catch (e) {
+      this.error('Could not rename the workspace', e);
+    }
+  }
+
+  async deleteWorkspace(w: T.Workspace): Promise<void> {
+    try {
+      await api.workspaceDelete(w.id);
+      this.toast('info', `Workspace “${w.name}” deleted`, undefined, {
+        label: 'Undo',
+        // a new id: the old one is remembered as deleted for sync
+        run: () => api.workspaceSave({ ...w, id: '' }).catch((e) => this.error('Could not restore the workspace', e)),
+      });
+    } catch (e) {
+      this.error('Could not delete the workspace', e);
     }
   }
 
@@ -702,8 +809,34 @@ class Store {
       );
       if (!ok) return false;
     }
+    const running = this.runningIn(tabs);
+    if (running.length) {
+      const one = running.length === 1;
+      const ok = await this.confirm(
+        one ? 'Close while it is still running?' : `Close ${running.length} running programs?`,
+        `${running.slice(0, 4).join('\n')}${running.length > 4 ? `\n…and ${running.length - 4} more` : ''}\n\nClosing ends ${one ? 'it' : 'them'}.`,
+        'Close anyway',
+        true,
+      );
+      if (!ok) return false;
+    }
     for (const t of tabs) this.closeTab(t.id);
     return true;
+  }
+
+  /** What closing these tabs would stop: commands, full-screen programs and working AI
+   *  agents, one line each ("npm run build · in prod-api-01"). */
+  runningIn(tabs: Tab[]): string[] {
+    const ids = new Set(tabs.map((t) => t.id));
+    const title = (id: string) => this.tabs.find((t) => t.id === id)?.title ?? 'a terminal';
+    const out = Object.values(this.busy)
+      .filter((b) => ids.has(b.tabId))
+      .map((b) => `${b.what.length > 60 ? b.what.slice(0, 59) + '…' : b.what} · in ${title(b.tabId)}`);
+    for (const t of tabs) {
+      const a = t.sessionId ? this.agents.find((x) => x.sessionId === t.sessionId && x.state === 'working') : undefined;
+      if (a && !Object.values(this.busy).some((b) => b.tabId === t.id)) out.push(`${a.displayName} is working · in ${t.title}`);
+    }
+    return out;
   }
 
   /** Recently closed tabs (layout only), newest last, for "Reopen closed tab". */
@@ -713,6 +846,8 @@ class Store {
     const t = this.closedTabs.pop();
     if (!t) return;
     if (t.hostId && !this.hostById(t.hostId)) return this.reopenTab();
+    // a section that is open again already: show that one instead of a second copy
+    if (t.kind === 'section' && t.section) return this.openSection(t.section, { ...(t.path ? { path: t.path } : {}), ...(t.statsHost ? { statsHost: t.statsHost } : {}) });
     this.addTab({ ...t, members: t.members ?? undefined } as Omit<Tab, 'id'>);
   }
 
@@ -724,8 +859,10 @@ class Store {
     if (tab.sessionId) api.terminalClose(tab.sessionId).catch(() => {});
     this.tabs = this.tabs.filter((t) => t.id !== id);
     if (this.activeTabId === id) {
+      // through activate(): a restored neighbour connects once it is shown
       const next = this.tabs[i] ?? this.tabs[i - 1] ?? null;
-      this.activeTabId = next?.id ?? null;
+      if (next) this.activate(next.id);
+      else this.activeTabId = null;
     }
   }
 
@@ -733,7 +870,7 @@ class Store {
     const existing = this.tabs.find((t) => t.kind === 'section' && t.section === section);
     if (existing) {
       Object.assign(existing, extra);
-      this.activeTabId = existing.id;
+      this.activate(existing.id);
       return;
     }
     const label = SECTIONS.find((s) => s.id === section)?.label ?? section;
@@ -768,7 +905,7 @@ class Store {
   openEditor(hostId: string, path: string): void {
     const existing = this.tabs.find((t) => t.kind === 'editor' && t.hostId === hostId && t.path === path);
     if (existing) {
-      this.activeTabId = existing.id;
+      this.activate(existing.id);
       return;
     }
     this.addTab({ kind: 'editor', hostId, path, title: path.split('/').pop() || path });

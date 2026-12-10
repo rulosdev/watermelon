@@ -15,7 +15,8 @@
   import HostEditor from './sections/HostEditor.svelte';
   import Hosts from './sections/Hosts.svelte';
   import Sftp from './sections/Sftp.svelte';
-  import Editor from './sections/Editor.svelte';
+  // CodeMirror is most of the bundle: loaded the first time a file is opened.
+  const loadEditor = () => import('./sections/Editor.svelte');
   import Transfers from './sections/Transfers.svelte';
   import Tunnels from './sections/Tunnels.svelte';
   import Keys from './sections/Keys.svelte';
@@ -40,11 +41,16 @@
         const win = getCurrentWindow();
         unlistenClose = await win.onCloseRequested(async (event) => {
           const dirty = store.tabs.filter((t) => store.isDirty(t));
-          if (!dirty.length) return;
+          const running = store.runningIn(store.tabs);
+          if (!dirty.length && !running.length) return;
           event.preventDefault();
+          const lines = [
+            ...(dirty.length ? [`${dirty.map((t) => t.title.slice(2)).join(', ')} ${dirty.length === 1 ? 'has' : 'have'} unsaved changes.`] : []),
+            ...(running.length ? [`Still running:\n${running.slice(0, 4).join('\n')}${running.length > 4 ? `\n…and ${running.length - 4} more` : ''}`] : []),
+          ];
           const ok = await store.confirm(
-            dirty.length === 1 ? 'Quit without saving?' : `Quit with ${dirty.length} unsaved files?`,
-            `${dirty.map((t) => t.title.slice(2)).join(', ')} ${dirty.length === 1 ? 'has' : 'have'} unsaved changes.`,
+            dirty.length ? (dirty.length === 1 ? 'Quit without saving?' : `Quit with ${dirty.length} unsaved files?`) : 'Quit while programs are running?',
+            lines.join('\n\n'),
             'Quit anyway',
             true,
           );
@@ -109,6 +115,9 @@
 
   function onKey(e: KeyboardEvent) {
     if (!live) return;
+    // already handled where it was typed (the code editor's own keys: Ctrl+Shift+L selects
+    // matches there, Ctrl+/ comments a line) — not an app shortcut as well
+    if (e.defaultPrevented) return;
     // Ctrl+1…8: that tab; Ctrl+9: the last one
     if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && /^[1-9]$/.test(e.key) && !store.paletteOpen && !anyModalOpen()) {
       const tabs = store.tabs;
@@ -160,6 +169,13 @@
     }
   }
 
+  // saved workspaces for the home screen (read again each time it shows)
+  let workspaces = $state<import('./lib/types').Workspace[]>([]);
+  $effect(() => {
+    if (!live || store.tabs.length) return;
+    api.workspacesList().then((w) => (workspaces = [...w].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6))).catch(() => {});
+  });
+
   const recent = $derived([...store.library.hosts].filter((h) => h.lastUsed && !h.archived).sort((a, b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0)).slice(0, 6));
 </script>
 
@@ -201,7 +217,13 @@
               {:else if tab.kind === 'sftp'}
                 <Sftp {tab} />
               {:else if tab.kind === 'editor'}
-                <Editor {tab} />
+                {#await loadEditor()}
+                  <div class="lazy"><span class="spinner"></span></div>
+                {:then { default: Editor }}
+                  <Editor {tab} />
+                {:catch e}
+                  <div class="lazy mut">The editor could not load: {String(e?.message ?? e)}</div>
+                {/await}
               {:else if tab.section === 'hosts'}
                 <Hosts />
               {:else if tab.section === 'files'}
@@ -236,6 +258,19 @@
                 <button class="btn" onclick={() => store.openSection('hosts')}><Icon name="server" size={15} />All hosts</button>
                 <button class="btn" onclick={() => store.openSection('files')}><Icon name="folder" size={15} />Files</button>
               </div>
+              {#if workspaces.length}
+                <div class="recent">
+                  <div class="label">Workspaces</div>
+                  <div class="wss">
+                    {#each workspaces as w (w.id)}
+                      {@const n = ((w.layout as { tabs?: unknown[] } | null)?.tabs ?? []).length}
+                      <button class="ws" onclick={() => store.openWorkspace(w)} title="Open {n} tab{n === 1 ? '' : 's'}">
+                        <Icon name="grid" size={14} /><span class="ellipsis">{w.name}</span><span class="mut">{n}</span>
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+              {/if}
               {#if recent.length}
                 <div class="recent">
                   <div class="label">Recent</div>
@@ -282,6 +317,7 @@
   .content { flex: 1; min-height: 0; position: relative; }
   /* fades in every time it is shown (display:none → flex restarts the animation) */
   .view { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; animation: wm-fade var(--t-base) var(--ease-out); }
+  .lazy { flex: 1; display: grid; place-items: center; }
   .home { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 30px; }
   .home > :global(*) { animation: wm-rise var(--t-slow) var(--ease-out) backwards; }
   .home > :global(:nth-child(2)) { animation-delay: var(--stagger); }
@@ -295,4 +331,8 @@
   .rh { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; background: none; border: none; cursor: pointer; color: var(--fg); font-size: 13px; text-align: left; transition: background-color var(--t-fast) var(--ease-out); }
   .rh:hover { background: var(--soft2); }
   .rh .mono { font-size: 11.5px; }
+  .wss { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 4px; }
+  .ws { display: inline-flex; align-items: center; gap: 7px; max-width: 220px; height: 30px; padding: 0 11px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); color: var(--fg); font-size: 12.5px; cursor: pointer; transition: border-color var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out); }
+  .ws:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); background: var(--soft2); }
+  .ws .mut { font-size: 11px; font-variant-numeric: tabular-nums; }
 </style>

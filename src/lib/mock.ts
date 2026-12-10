@@ -53,6 +53,8 @@ const hosts: T.Host[] = [
 ];
 for (const k of keys) k.usedByHosts = hosts.filter((h) => h.auth.keyId === k.id).map((h) => h.id);
 
+let mockWorkspaces: T.Workspace[] = [];
+
 const db = {
   unlocked: false,
   vaultExists: true,
@@ -141,7 +143,7 @@ const files: Record<string, string> = {
 
 // ------------------------------------------------------------------ terminals
 
-interface MockTerm { onData: (d: Uint8Array) => void; host: string; line: string; user: string; home: string; cwd: string }
+interface MockTerm { onData: (d: Uint8Array) => void; host: string; line: string; user: string; home: string; cwd: string; fullscreen?: boolean }
 const terms = new Map<string, MockTerm>();
 const enc = new TextEncoder();
 type OnData = (d: Uint8Array) => void;
@@ -162,6 +164,7 @@ function prompt(t: MockTerm) {
 }
 
 function resolveCd(t: MockTerm, arg: string): string {
+  arg = arg.replace(/^--\s*/, '').replace(/^'(.*)'$/, '$1');
   if (!arg || arg === '~') return t.home;
   const start = arg.startsWith('/') ? [] : (arg.startsWith('~/') ? t.home : t.cwd).split('/');
   const parts = start.filter(Boolean);
@@ -188,8 +191,22 @@ function termInput(sid: string, data: string) {
   const t = terms.get(sid);
   if (!t) return;
   for (const ch of data) {
+    // a pretend full-screen program: `htop` until q
+    if (t.fullscreen) {
+      if (ch === 'q') {
+        t.fullscreen = false;
+        t.onData(enc.encode('\x1b[?1049l' + prompt(t)));
+      }
+      continue;
+    }
     if (ch === '\r') {
       const cmd = t.line.trim();
+      if (cmd === 'htop' || cmd === 'top' || cmd.startsWith('vim') || cmd.startsWith('less')) {
+        t.line = '';
+        t.fullscreen = true;
+        t.onData(enc.encode(`\r\n\x1b[?1049h\x1b[H\x1b[2J ${cmd} (simulated full-screen program) — press q to quit\r\n`));
+        continue;
+      }
       t.line = '';
       let out = '';
       if (cmd === 'ls') out = 'releases  shared  logs  config  docker-compose.yml  deploy.sh  README.md\r\n';
@@ -400,10 +417,16 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
           : { hostId: hid, label: h?.label ?? hid, exitCode: 0, stdout: 'active\n', stderr: '', durationMs: 800 + i * 90, error: null };
       }));
     case 'workspaces_list':
-      return r([]);
-    case 'workspace_save':
-      return r({ ...a.workspace, id: a.workspace.id || id() });
+      return r(structuredClone(mockWorkspaces));
+    case 'workspace_save': {
+      const w = { ...a.workspace, id: a.workspace.id || id(), updatedAt: Date.now() };
+      const i = mockWorkspaces.findIndex((x) => x.id === w.id);
+      if (i >= 0) mockWorkspaces[i] = w;
+      else mockWorkspaces.push(w);
+      return r(structuredClone(w));
+    }
     case 'workspace_delete':
+      mockWorkspaces = mockWorkspaces.filter((w) => w.id !== a.id);
       return r(undefined);
     case 'known_hosts_list':
       return r(structuredClone(db.knownHosts));

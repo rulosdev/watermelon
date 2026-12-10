@@ -339,3 +339,6 @@ table.tbl tr.sel:hover td { background: var(--soft); }
 
 /* ---------- prompt window ---------- */
 body.prompt-window { background: var(--card); overflow: auto; }
+
+/* Theme switch (store.applyTheme): one quick cross-fade of the whole window. */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--t-slow); animation-timing-function: var(--ease-in-out); }

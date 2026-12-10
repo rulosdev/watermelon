@@ -36,6 +36,21 @@
     return out;
   });
 
+  /** Keys that work everywhere they apply and can't be rebound, for reference. */
+  const FIXED: { group: string; keys: [string, string][] }[] = [
+    { group: 'Tabs', keys: [['Ctrl+1 … Ctrl+8', 'Go to that tab'], ['Ctrl+9', 'Go to the last tab'], ['Middle-click a tab', 'Close it'], ['Mouse wheel on the tabs', 'Scroll through them when they don’t fit']] },
+    { group: 'Command palette', keys: [['↑ ↓', 'Move'], ['Enter', 'Open or connect'], ['Ctrl+Enter', 'Connect with files beside'], ['→ or Tab', 'More actions for the host, snippet or workspace'], ['Esc', 'Close or go back']] },
+    { group: 'Hosts', keys: [['/', 'Search the host list'], ['Double-click', 'Connect'], ['Ctrl+click or middle-click', 'Another session to the same host'], ['Delete', 'Delete the selected hosts (with undo)']] },
+    { group: 'Files', keys: [['Enter', 'Open the file or folder'], ['Backspace or Alt+↑', 'Up one folder'], ['Alt+← / Alt+→', 'Back and forward (also the mouse’s side buttons)'], ['F2', 'Rename'], ['Delete', 'Delete (asks first)'], ['F5', 'Refresh'], ['Type a name', 'Jump to the file that starts with it']] },
+    { group: 'Terminal', keys: [['Shift+Enter', 'New line in an AI agent’s prompt (Claude Code, Codex…)'], ['Enter', 'Reconnect when the session has ended'], ['Drop a file', 'Upload it here and type its path']] },
+    { group: 'Editor', keys: [['Ctrl+S', 'Save to the server'], ['Ctrl+F', 'Find and replace']] },
+  ];
+
+  const fixed = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    return FIXED.map((g) => ({ group: g.group, keys: g.keys.filter(([k, what]) => !q || `${g.group} ${k} ${what}`.toLowerCase().includes(q)) })).filter((g) => g.keys.length);
+  });
+
   const customized = $derived(Object.keys(store.settings?.keybindings ?? {}).filter((k) => store.settings!.keybindings[k]).length);
 
   function startRecording(id: string) {
@@ -164,8 +179,24 @@
     {/each}
   </div>
 {:else}
-  <p class="mut">No shortcut matches “{query}”.</p>
+  {#if !fixed.length}<p class="mut">No shortcut matches “{query}”.</p>{/if}
 {/each}
+
+{#if fixed.length}
+  <div class="card">
+    <div class="hd">Other keys<span class="mut">· always on, not rebindable</span></div>
+    <div class="fixed">
+      {#each fixed as g (g.group)}
+        <div class="fg">
+          <div class="label">{g.group}</div>
+          {#each g.keys as [k, what] (k)}
+            <div class="fk"><span class="kbd">{k}</span><span class="mut">{what}</span></div>
+          {/each}
+        </div>
+      {/each}
+    </div>
+  </div>
+{/if}
 
 {#if recording && hint}<div class="banner warn"><Icon name="info" />{hint}</div>{/if}
 
@@ -178,4 +209,8 @@
   .rec { display: inline-flex; gap: 8px; align-items: center; padding: 4px 10px; border-radius: var(--rad-s); border: 1px solid var(--accent); background: var(--soft2); color: var(--fg); cursor: pointer; font-size: 12px; }
   .warnc { color: var(--warn) !important; }
   .iconbtn:disabled { opacity: 0.3; cursor: default; }
+  .fixed { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px 24px; padding: 12px 14px 14px; }
+  .fg { display: flex; flex-direction: column; gap: 6px; }
+  .fk { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: baseline; font-size: 12.5px; }
+  .fk .kbd { justify-self: start; white-space: nowrap; }
 </style>

@@ -573,7 +573,8 @@
   <div class="foot">
     {#each SECTIONS as s (s.id)}
       {@const badge = s.id === 'transfers' ? store.transfers.filter((t) => t.state === 'running' || t.state === 'queued').length : s.id === 'tunnels' ? Object.values(store.tunnelStatus).filter((t) => t.status === 'running').length : s.id === 'agents' ? store.agents.filter((a) => a.state === 'waiting').length : 0}
-      <button class="nav" class:on={store.activeTab?.kind === 'section' && store.activeTab.section === s.id} title={s.label} aria-label={s.label} onclick={() => store.openSection(s.id)}>
+      {@const key = s.id === 'hosts' || s.id === 'transfers' || s.id === 'settings' ? pretty(binding(store.settings, s.id)) : ''}
+      <button class="nav" class:on={store.activeTab?.kind === 'section' && store.activeTab.section === s.id} title={key ? `${s.label} (${key})` : s.label} aria-label={s.label} onclick={() => store.openSection(s.id)}>
         <Icon name={s.icon} size={16} />
         {#if badge}<i class:warn={s.id === 'agents'}>{badge}</i>{/if}
       </button>

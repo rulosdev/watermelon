@@ -297,7 +297,10 @@
             <Icon name="chev" size={14} />
           </button>
         {:else}
-          <div class="empty"><p>{pickQuery ? 'No hosts match.' : 'No hosts yet. Add one from the Hosts page.'}</p></div>
+          <div class="empty">
+            <p>{pickQuery ? 'No hosts match.' : 'No hosts yet. Add one to see its stats.'}</p>
+            {#if !pickQuery}<button class="btn sm" onclick={() => store.newHost()}><Icon name="plus" size={13} />New host</button>{/if}
+          </div>
         {/each}
       </div>
     </div>

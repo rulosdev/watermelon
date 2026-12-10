@@ -29,6 +29,8 @@
   let folderId = $state<string | null>(null);
   let picking = $state(false);
   let running = $state(false);
+  /** Which run the results on screen belong to. */
+  let runSeq = 0;
   let runError = $state<string | null>(null);
   let results = $state<T.RunResult[] | null>(null);
   let lastRunAt = $state<number | null>(null);
@@ -131,6 +133,9 @@
     error = null;
     results = null;
     runError = null;
+    // a run still going belongs to the snippet it started from
+    runSeq++;
+    running = false;
   }
 
   async function newSnippet() {
@@ -235,6 +240,9 @@
     try {
       await api.snippetDelete(snap.id);
       confirmDelete = false;
+      // gone from the list now, not when the store reloads: "select the first one" must not
+      // reopen it in the meantime
+      store.snippets = store.snippets.filter((x) => x.id !== snap.id);
       selId = null;
       draft = null;
       store.toast('success', `Deleted “${snap.name}”`, undefined, {
@@ -280,17 +288,27 @@
   }
 
   async function runOn(command: string, v: Record<string, string>, ids: string[], confirmed: boolean) {
+    const seq = ++runSeq;
+    const name = draft?.name ?? 'Snippet';
     running = true;
     results = null;
     try {
-      results = await api.snippetRun(command, v, ids, confirmed);
+      const got = await api.snippetRun(command, v, ids, confirmed);
+      if (seq !== runSeq) {
+        // another snippet is open now: say how it went instead of showing it there
+        const failed = got.filter((r) => outcome(r) !== 'ok').length;
+        store.toast(failed ? 'warning' : 'success', `“${name}” finished`, `${got.length - failed} ok${failed ? ` · ${failed} failed` : ''}`);
+        return;
+      }
+      results = got;
       lastRunAt = Date.now();
     } catch (e) {
+      if (seq !== runSeq) return;
       runError = errorMessage(e);
       if (!/^cancelled$/i.test(runError)) store.error('Run failed', e);
       else runError = null;
     } finally {
-      running = false;
+      if (seq === runSeq) running = false;
     }
   }
 

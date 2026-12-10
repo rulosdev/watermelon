@@ -4,6 +4,7 @@
   import { store } from '../../lib/state.svelte';
   import type * as T from '../../lib/types';
   import { safeColor } from './HostsUtil';
+  import { TERM_THEMES, termColors, termThemeById } from '../../lib/termThemes';
 
   const term = $derived(store.settings!.terminal);
   /** Settings can come from another device: only a known shape becomes a class name. */
@@ -54,6 +55,17 @@
     ruleErrors = {};
     store.patchSettings((s) => s.highlightRules.splice(i, 1));
   }
+
+  /** Every theme's colors as drawn now ("Watermelon" follows the app's look). */
+  const swatches = $derived.by(() => {
+    void store.themeVersion;
+    const root = document.documentElement;
+    const css = getComputedStyle(root);
+    const app = { light: root.classList.contains('light'), accent: css.getPropertyValue('--accent').trim() || '#C41E3A', tbg: css.getPropertyValue('--tbg').trim() || undefined };
+    return TERM_THEMES.map((t) => ({ ...t, c: termColors(t.id, app) }));
+  });
+  const current = $derived(termThemeById(term.theme).id);
+  const preview = $derived(swatches.find((t) => t.id === current)?.c);
 
   const SAMPLE = [
     '$ journalctl -u api -n 4',
@@ -108,11 +120,29 @@
     <div class="t"><b>Ligatures</b><small>Join characters like -> and != in fonts that support it</small></div>
     <button class="toggle" class:on={term.ligatures} role="switch" aria-checked={term.ligatures} aria-label="Ligatures" onclick={() => setTerm('ligatures', !term.ligatures)}></button>
   </div>
-  <div class="pvw">
+  <div class="pvw" style:background={preview?.background} style:color={preview?.foreground}>
     {#each SAMPLE as line, i (i)}
       <div class="ln" style:font-family={term.fontFamily} style:font-size="{term.fontSize}px" style:line-height={term.lineHeight}>
         {#each highlight(line) as s, j (j)}{#if s.color}<span style="color:{s.color}">{s.text}</span>{:else}{s.text}{/if}{/each}{#if i === SAMPLE.length - 1}<span class="cur {cursorClass}" class:blink={term.cursorBlink}></span>{/if}
       </div>
+    {/each}
+  </div>
+</div>
+
+<div class="card">
+  <div class="hd">Colors<span class="mut">· a host can use its own (Host → Terminal)</span></div>
+  <div class="themes" role="radiogroup" aria-label="Terminal theme">
+    {#each swatches as t (t.id)}
+      <button class="th" class:on={current === t.id} role="radio" aria-checked={current === t.id} title={t.id === 'watermelon' ? 'Follows the app: dark or light, with your accent' : t.name} onclick={() => setTerm('theme', t.id)}>
+        <span class="tpv mono" style:background={t.c.background} style:color={t.c.foreground}>
+          <span><b style:color={t.c.green}>~</b> <b style:color={t.c.blue}>ls</b></span>
+          <span class="dots">
+            {#each [t.c.red, t.c.green, t.c.yellow, t.c.blue, t.c.magenta, t.c.cyan] as c, i (i)}<i style:background={c}></i>{/each}
+          </span>
+          <span class="tcur" style:background={t.c.cursor}></span>
+        </span>
+        <span class="tn">{t.name}{#if t.id === 'watermelon'}<small class="mut">&nbsp;· auto</small>{/if}</span>
+      </button>
     {/each}
   </div>
 </div>
@@ -188,6 +218,17 @@
   .cur.bar { width: 2px; height: 1.1em; }
   .cur.underline { width: 0.6em; height: 2px; }
   .cur.blink { animation: blink 1s step-end infinite; }
+  .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; padding: 12px 14px 14px; }
+  .th { display: flex; flex-direction: column; gap: 6px; padding: 0; background: none; border: none; cursor: pointer; color: var(--fg); text-align: left; }
+  .tpv { position: relative; display: flex; flex-direction: column; gap: 6px; height: 62px; padding: 8px 10px; border-radius: var(--rad-s); border: 1px solid var(--line); font-size: 11px; overflow: hidden; transition: box-shadow var(--t-fast) var(--ease-out), transform var(--t-fast) var(--ease-out); }
+  .th:hover .tpv { transform: translateY(-1px); box-shadow: var(--elev-2); }
+  .th.on .tpv { border-color: var(--accent); box-shadow: 0 0 0 2px var(--soft), 0 0 0 1px var(--accent); }
+  .tpv b { font-weight: 600; }
+  .dots { display: flex; gap: 4px; margin-top: auto; }
+  .dots i { width: 10px; height: 10px; border-radius: 3px; }
+  .tcur { position: absolute; top: 9px; left: 44px; width: 6px; height: 12px; border-radius: 1px; }
+  .tn { font-size: 12px; padding-left: 2px; }
+  .th.on .tn { color: var(--accent); font-weight: 600; }
   .rules { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
   .rule { display: grid; grid-template-columns: minmax(0, 1fr) 30px auto auto; gap: 8px; align-items: center; }
   .rerr { grid-column: 1 / -1; color: var(--danger); font-size: 11.5px; }

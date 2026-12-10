@@ -84,6 +84,7 @@
   import { dropIn, fadeOut, liftOut } from '../lib/motion';
   import { WM_MIME, baseName, drag, joinPath, parsePayload, shellQuote } from '../sections/parts/SftpFiles';
   import { safeColor } from '../sections/parts/HostsUtil';
+  import { termColors } from '../lib/termThemes';
 
   let {
     tab,
@@ -216,20 +217,12 @@
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
   }
 
+  /** The host's own theme, else the one from Settings → Terminal. */
+  const themeId = $derived(store.hostById(tab.hostId)?.termTheme || settings?.terminal.theme || 'watermelon');
+
   function theme() {
     const light = document.documentElement.classList.contains('light');
-    const accent = cssVar('--accent', '#C41E3A');
-    return light
-      ? {
-          background: '#ffffff', foreground: '#2b2b33', cursor: accent, cursorAccent: '#ffffff', selectionBackground: '#c41e3a33',
-          black: '#24292f', red: '#cf222e', green: '#1a7f37', yellow: '#9a6700', blue: '#0b5bd3', magenta: '#8250df', cyan: '#0b7b8a', white: '#6e7781',
-          brightBlack: '#57606a', brightRed: '#a40e26', brightGreen: '#2da44e', brightYellow: '#bf8700', brightBlue: '#218bff', brightMagenta: '#a475f9', brightCyan: '#3192aa', brightWhite: '#8c959f',
-        }
-      : {
-          background: cssVar('--tbg', '#111215'), foreground: '#d6d8de', cursor: accent, cursorAccent: '#111215', selectionBackground: '#ffffff30',
-          black: '#1b1d22', red: '#ff7b72', green: '#7ee787', yellow: '#e3b341', blue: '#79b8ff', magenta: '#d2a8ff', cyan: '#56d4dd', white: '#c9d1d9',
-          brightBlack: '#6e7681', brightRed: '#ffa198', brightGreen: '#a5f0b0', brightYellow: '#f2cc60', brightBlue: '#a5d6ff', brightMagenta: '#e2c5ff', brightCyan: '#8ae4ea', brightWhite: '#ffffff',
-        };
+    return termColors(themeId, { light, accent: cssVar('--accent', '#C41E3A'), tbg: light ? undefined : cssVar('--tbg', '#111215') });
   }
 
   function refit() {
@@ -268,11 +261,16 @@
     untrack(refit);
   });
 
-  // colors follow the accent, dark/light and the OS theme
-  $effect(() => {
+  // colors follow the theme picked, the accent, dark/light and the OS theme
+  const termBg = $derived.by(() => {
     void store.themeVersion;
     void settings?.accent;
     void settings?.appearance;
+    return theme().background;
+  });
+  $effect(() => {
+    void termBg;
+    void themeId;
     if (!ready || !term) return;
     term.options.theme = theme();
   });
@@ -337,10 +335,15 @@
 
   /** Pastes into this terminal only (sanitized, bracketed when the shell asks for it),
    *  without asking: for text the app put together. Returns whether it was sent. */
-  export function pasteDirect(text: string): boolean {
+  /** `submit` presses Enter once the text is in (after it, never racing it). */
+  export function pasteDirect(text: string, submit = false): boolean {
     if (!sid || !term || exited) return false;
+    const id = sid;
     markDirty();
-    api.terminalPaste(sid, text, term.modes.bracketedPasteMode).catch((e) => store.error('Paste failed', e));
+    api
+      .terminalPaste(id, text, term.modes.bracketedPasteMode)
+      .then(() => (submit && sid === id ? api.terminalWrite(id, '\r', true) : undefined))
+      .catch((e) => store.error('Paste failed', e));
     return true;
   }
 
@@ -578,6 +581,50 @@
     return true;
   }
 
+  /** Paths printed in a line: absolute, `~/…`, and relative ones (`./x`, `src/main.rs:12`)
+   *  once the shell's folder is known. `at` is the 0-based column, `path` absolute. */
+  function pathsIn(line: string): { at: number; text: string; path: string }[] {
+    const out: { at: number; text: string; path: string }[] = [];
+    const cwd = lastCwd || tab.cwd || '';
+    for (const m of line.matchAll(/(?:^|[\s'"(=[])((?:~|\.{1,2})?\/?[\w.@+-]*(?:\/[\w.@+-]*)*)/g)) {
+      let text = m[1];
+      // a bare word or a lone slash is not a path (a URL stops at its ":" and has none)
+      if (!text.includes('/') || text === '/') continue;
+      text = text.replace(/[.]+$/, '');
+      let path: string;
+      if (text.startsWith('/')) path = text;
+      else if (text.startsWith('~/')) {
+        if (!home) continue;
+        path = joinPath(home, text.slice(2));
+      } else {
+        if (!cwd.startsWith('/')) continue;
+        path = joinPath(cwd, text.replace(/^\.\//, ''));
+      }
+      path = normalize(path);
+      out.push({ at: (m.index ?? 0) + m[0].length - m[1].length, text, path });
+    }
+    return out;
+  }
+
+  /** `/a/./b/../c` → `/a/c` (a trailing slash is kept: it marks a folder). */
+  function normalize(p: string): string {
+    const parts: string[] = [];
+    for (const seg of p.split('/')) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') parts.pop();
+      else parts.push(seg);
+    }
+    return '/' + parts.join('/') + (p.endsWith('/') && parts.length ? '/' : '');
+  }
+
+  /** The files beside the terminal go to `dir`; without a pane for that, a full SFTP tab. */
+  function showInFiles(dir: string) {
+    if (oncwd && splittable) {
+      store.updateTab(app.id, { companion: true });
+      oncwd(dir);
+    } else if (tab.hostId) store.openSftp(tab.hostId, dir);
+  }
+
   function setCwd(p: string) {
     if (!p || p === lastCwd) return;
     lastCwd = p;
@@ -794,6 +841,7 @@
         integration = true;
         atPrompt = true;
         resetInput();
+        setBusy(null);
         break;
       case 'B':
         integration = true;
@@ -805,12 +853,23 @@
       case 'C':
         atPrompt = false;
         cmdStartedAt = Date.now();
+        setBusy(lastCommand || 'A command');
         break;
       case 'D':
         finished(code !== undefined && code !== '' && Number.isFinite(Number(code)) ? Number(code) : null);
+        setBusy(null);
         break;
     }
     return true;
+  }
+
+  const FULLSCREEN = 'A full-screen program';
+
+  /** Tells the store what runs here, so closing the tab asks first. */
+  function setBusy(what: string | null) {
+    if (!sid) return;
+    if (what) store.busy[sid] = { tabId: app.id, what };
+    else if (store.busy[sid]) delete store.busy[sid];
   }
 
   function finished(code: number | null) {
@@ -848,12 +907,21 @@
     }, 120);
   }
 
+  /** A dot on the tab when output comes in behind another tab. */
+  function markUnread() {
+    const a = app;
+    if (!a.unread && store.activeTabId !== a.id) a.unread = true;
+  }
+
   async function start() {
     error = null;
     connecting = true;
     tab.exited = false;
     const t = term!;
-    const onData = (d: Uint8Array) => t.write(d, afterWrite);
+    const onData = (d: Uint8Array) => {
+      t.write(d, afterWrite);
+      markUnread();
+    };
     const cols = t.cols;
     const rows = t.rows;
     try {
@@ -872,7 +940,7 @@
       sid = id;
       tab.sessionId = id;
       // through the paste path: sanitized, and bracketed when the program asks for it
-      store.termInsert[id] = (text: string) => sid === id && pasteDirect(text);
+      store.termInsert[id] = (text: string, submit?: boolean) => sid === id && pasteDirect(text, submit);
       // the window may have changed size while the session was opening
       if (t.cols !== cols || t.rows !== rows) api.terminalResize(id, t.cols, t.rows).catch(() => {});
     } catch (e) {
@@ -886,6 +954,7 @@
     if (sid) {
       delete store.termInsert[sid];
       delete store.terminalLogs[sid];
+      delete store.busy[sid];
       api.terminalClose(sid).catch(() => {});
     }
     sid = null;
@@ -898,6 +967,9 @@
     cmdStartedAt = null;
     enterAt = null;
     osc7Seen = false;
+    // the new session reports its own folder; until then drops go to the start folder
+    lastCwd = '';
+    home = '';
     hlLines = [];
     hlCount = 0;
     clipTimes = [];
@@ -918,6 +990,17 @@
     }
     // Ctrl+1…9 switch tabs: let them reach the window
     if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && /^[1-9]$/.test(e.key)) return false;
+    // Shift+Enter in an AI coding agent: a new line in its prompt instead of sending it.
+    // Ctrl+J (line feed) is the newline key for Claude Code, Codex, Gemini CLI and
+    // OpenCode; Aider takes Alt+Enter. Plain shells keep Shift+Enter as Enter.
+    if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && sid) {
+      const agent = store.agents.find((a) => a.sessionId === sid && a.state !== 'finished');
+      if (agent) {
+        e.preventDefault();
+        send(agent.kind.toLowerCase() === 'aider' ? '\x1b\r' : '\n');
+        return false;
+      }
+    }
     const action = actionFor(e, settings);
     if (!action) return true;
     // the terminal's own actions follow whatever the user bound them to; app actions only
@@ -1148,6 +1231,13 @@
     term.parser.registerOscHandler(52, osc52);
     term.parser.registerOscHandler(7, osc7);
     term.parser.registerOscHandler(133, osc133);
+    // a full-screen program (vim, htop, less) counts as running, unless shell integration
+    // already named the command
+    term.buffer.onBufferChange((b) => {
+      const mine = sid ? store.busy[sid] : undefined;
+      if (b.type === 'alternate' && !mine) setBusy(FULLSCREEN);
+      else if (b.type === 'normal' && mine?.what === FULLSCREEN) setBusy(null);
+    });
     term.registerLinkProvider({
       provideLinks: (y, cb) => {
         const line = term!.buffer.active.getLine(y - 1)?.translateToString(true) ?? '';
@@ -1158,20 +1248,15 @@
           links.push({ range: { start: { x, y }, end: { x: x + m[0].length - 1, y } }, text: m[0], activate: () => openLink(m[0]) });
         }
         if (tab.kind === 'terminal' && tab.hostId) {
-          const pre = /(?:^|\s)(\/(?:[\w.@+-]+\/)*[\w.@+-]+\/?)/g;
-          for (const m of line.matchAll(pre)) {
-            const p = m[1];
-            const x = (m.index ?? 0) + m[0].indexOf(p) + 1;
+          for (const { at, text, path } of pathsIn(line)) {
+            const x = at + 1;
             links.push({
-              range: { start: { x, y }, end: { x: x + p.length - 1, y } },
-              text: p,
+              range: { start: { x, y }, end: { x: x + text.length - 1, y } },
+              text,
               decorations: { underline: true, pointerCursor: true },
               activate: (ev: MouseEvent) => {
-                if (ev.ctrlKey || ev.metaKey) store.openEditor(tab.hostId!, p);
-                else {
-                  if (splittable) store.updateTab(app.id, { companion: true });
-                  setCwd(p.endsWith('/') ? p : p.replace(/\/[^/]*$/, '') || '/');
-                }
+                if (ev.ctrlKey || ev.metaKey) store.openEditor(tab.hostId!, path);
+                else showInFiles(path.endsWith('/') ? path : path.replace(/\/[^/]*$/, '') || '/');
               },
             });
           }
@@ -1198,6 +1283,7 @@
     term.onBell(() => {
       const mode = settings?.terminal.bell ?? 'visual';
       if (mode === 'none') return;
+      if (store.activeTabId !== app.id) app.rang = true;
       if (mode === 'sound') {
         beep();
         return;
@@ -1248,13 +1334,14 @@
     if (sid) {
       delete store.termInsert[sid];
       delete store.terminalLogs[sid];
+      delete store.busy[sid];
       api.terminalClose(sid).catch(() => {});
     }
     term?.dispose();
   });
 </script>
 
-<div class="wrap" class:bell class:dropping={!!dropHint}>
+<div class="wrap" class:bell class:dropping={!!dropHint} style:--tbg={termBg}>
   <div class="term-host" bind:this={host} role="presentation" ondragover={(e) => e.preventDefault()} ondrop={onDrop} oncontextmenu={contextMenu}></div>
 
   {#if logPath}

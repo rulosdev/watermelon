@@ -7,6 +7,7 @@
   import { api, errorMessage } from '../../lib/api';
   import { store } from '../../lib/state.svelte';
   import type * as T from '../../lib/types';
+  import { TERM_THEMES, termThemeById } from '../../lib/termThemes';
   import HostsConfirm from './HostsConfirm.svelte';
   import HostsPicker from './HostsPicker.svelte';
   import HostsTagInput from './HostsTagInput.svelte';
@@ -128,7 +129,9 @@
   }
 
   function validate(): string | null {
-    addrError = validateAddress();
+    // a pasted user@host:port or ssh command is split up even without leaving the field
+    // (Ctrl+S, Ctrl+Enter)
+    addressBlur();
     if (addrError) {
       tab = 'general';
       return addrError;
@@ -503,6 +506,14 @@
           <select class="input" bind:value={h.encoding} aria-label="Text encoding">
             {#each ENCODINGS as [v, label] (v)}<option value={v}>{label}</option>{/each}
             {#if !ENCODINGS.some(([v]) => v === h.encoding)}<option value={h.encoding}>{h.encoding}</option>{/if}
+          </select>
+        </div>
+        <div class="opt">
+          <div class="t"><b>Color theme</b><small>A different look for this host helps tell servers apart</small></div>
+          <select class="input" value={h.termTheme ?? ''} onchange={(e) => (h.termTheme = e.currentTarget.value || null)} aria-label="Terminal color theme">
+            <option value="">Same as Settings ({termThemeById(store.settings?.terminal.theme).name})</option>
+            {#each TERM_THEMES as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+            {#if h.termTheme && !TERM_THEMES.some((t) => t.id === h.termTheme)}<option value={h.termTheme}>{h.termTheme}</option>{/if}
           </select>
         </div>
       </div>

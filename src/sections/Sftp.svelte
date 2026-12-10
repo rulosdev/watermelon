@@ -103,6 +103,11 @@
     if (live.kind === 'sftp' && h) live.title = h.label;
   }
 
+  function addHost() {
+    picking = null; // the host editor opens over the picker otherwise
+    store.newHost();
+  }
+
   function focusedPane(): PaneApi | undefined {
     return focused === 'left' ? leftPane : rightPane;
   }
@@ -217,7 +222,10 @@
           <span class="mut when">{c === 'connected' ? 'connected' : h.lastUsed ? fmtAgo(h.lastUsed) : ''}</span>
         </button>
       {:else}
-        <div class="empty"><p>{pickQuery ? 'No hosts match.' : 'No hosts yet. Add one from the Hosts page.'}</p></div>
+        <div class="empty">
+          <p>{pickQuery ? 'No hosts match.' : 'No hosts yet. Add one to browse its files.'}</p>
+          {#if !pickQuery}<button class="btn sm" onclick={addHost}><Icon name="plus" size={13} />New host</button>{/if}
+        </div>
       {/each}
     </div>
   </div>
@@ -254,13 +262,14 @@
       <button class="btn ghost" onclick={() => focusedPane()?.newFolder()}><Icon name="folder" size={14} />New folder</button>
       <button class="btn ghost" onclick={permissions}><Icon name="perm" size={14} />Permissions</button>
       <button class="btn ghost" onclick={refreshAll}><Icon name="refresh" size={14} />Refresh</button>
-      <span class="grow"></span>
-      <div class="fbox">
-        <Icon name="filter" size={14} />
-        <input placeholder="Filter files" value={filter} oninput={(e) => setFilter(e.currentTarget.value)} aria-label="Filter both panes" spellcheck="false" />
-        {#if filter}<button class="iconbtn" title="Clear" onclick={() => setFilter('')}><Icon name="x" size={12} /></button>{/if}
+      <div class="tright">
+        <div class="fbox">
+          <Icon name="filter" size={14} />
+          <input placeholder="Filter files" value={filter} oninput={(e) => setFilter(e.currentTarget.value)} aria-label="Filter both panes" spellcheck="false" />
+          {#if filter}<button class="iconbtn" title="Clear" onclick={() => setFilter('')}><Icon name="x" size={12} /></button>{/if}
+        </div>
+        <button class="btn ghost" onclick={openSearch} title="Find files by name on the server"><Icon name="search" size={14} />Search on server</button>
       </div>
-      <button class="btn ghost" onclick={openSearch} title="Find files by name on the server"><Icon name="search" size={14} />Search on server</button>
     </div>
 
     <div class="dual">
@@ -376,8 +385,10 @@
   .sftp { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .deferred { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--muted); padding: 24px; text-align: center; }
   .deferred b { color: var(--fg); font-size: 15px; }
-  .tool { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex: none; min-width: 0; overflow: hidden; }
+  .tool { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex: none; min-width: 0; }
   .tool .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; flex: none; }
+  /* stays on the right, also when narrow windows wrap it to a second row */
+  .tright { display: flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; }
   .fbox { display: flex; align-items: center; gap: 7px; height: 30px; width: 200px; flex: 0 1 200px; min-width: 110px; padding: 0 6px 0 10px; border-radius: var(--rad-s); background: var(--inp); border: 1px solid var(--line); color: var(--muted); }
   .fbox:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--soft); }
   .fbox input { flex: 1; min-width: 0; background: none; border: none; outline: none; color: var(--fg); font-size: 12.5px; user-select: text; -webkit-user-select: text; }

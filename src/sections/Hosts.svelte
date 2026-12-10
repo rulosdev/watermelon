@@ -672,7 +672,7 @@
                 <td><span class="row" class:inh={a.inherited}><Icon name={a.icon} size={13} /><span class="ellipsis">{a.text}</span></span></td>
                 <td>{folderPath(lib, h.folderId) || '—'}</td>
                 <td>{fmtAgo(h.lastUsed)}</td>
-                <td>
+                <td title={h.tags.length ? h.tags.join(', ') : undefined}>
                   <span class="tags">
                     {#each h.tags.slice(0, 3) as t (t)}<span class="tagc">{t}</span>{/each}
                     {#if h.tags.length > 3}<span class="mut">+{h.tags.length - 3}</span>{/if}

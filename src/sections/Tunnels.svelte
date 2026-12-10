@@ -256,7 +256,9 @@
 
   function browserUrl(t: T.Tunnel, s: T.TunnelStatus | undefined): string {
     const addr = ['0.0.0.0', '::', ''].includes(t.bindAddress) ? '127.0.0.1' : t.bindAddress;
-    return `http://${hostPort(addr, s?.boundPort ?? t.bindPort)}/`;
+    // the tunnel only forwards bytes: a TLS port on the far side needs the browser to speak TLS
+    const scheme = t.destPort === 443 || t.destPort === 8443 ? 'https' : 'http';
+    return `${scheme}://${hostPort(addr, s?.boundPort ?? t.bindPort)}/`;
   }
 
   async function openBrowser(t: T.Tunnel) {
