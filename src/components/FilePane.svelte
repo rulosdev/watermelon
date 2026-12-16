@@ -275,7 +275,8 @@
     } catch {
       /* ignore */
     }
-    const start = follow || path || remembered || (h ? store.hostById(h)?.sftpStartDir : null) || null;
+    // A host's start folder beats the last folder: it is where its owner asked it to open.
+    const start = follow || path || (h ? store.hostById(h)?.sftpStartDir : null) || remembered || null;
     // A newer navigation (the terminal reporting its folder, a click) wins: falling back to
     // the home folder after being superseded would undo it.
     let mark = loadSeq;
