@@ -134,8 +134,15 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          path: release
+          path: bundles
           merge-multiple: true
+
+      # the artifacts keep their bundle folders (nsis/, appimage/…): one flat folder to publish
+      - name: Gather the bundles
+        run: |
+          mkdir release
+          find bundles -type f -exec mv -t release {} +
+          ls -l release
 
       - name: Release notes
         run: |
