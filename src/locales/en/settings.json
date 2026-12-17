@@ -47,8 +47,8 @@
     },
     "about": {
       "label": "About",
-      "sub": "Version, license and privacy",
-      "keywords": "version license privacy"
+      "sub": "Version, updates, license and privacy",
+      "keywords": "version updates update upgrade license privacy"
     }
   },
   "general": {
@@ -117,7 +117,19 @@
     "platform": "Platform",
     "license": "License",
     "licenseValue": "MIT, open source",
-    "privacy": "No account and no telemetry. Your hosts, keys and passwords stay in an encrypted vault on this computer. Nothing leaves it unless you turn on sync, which is end-to-end encrypted, or the update check, which sends only the version and platform."
+    "privacy": "No account and no telemetry. Your hosts, keys and passwords stay in an encrypted vault on this computer, and nothing leaves it unless you turn on sync, which is end-to-end encrypted. The only request Watermelon makes by itself asks GitHub for a newer version; you can switch it off in Security.",
+    "updates": "Updates",
+    "checkNow": "Check now",
+    "checking": "Checking for updates…",
+    "notChecked": "Not checked yet",
+    "upToDate": "Up to date, checked {ago}",
+    "downloading": "Downloading Watermelon {version}…",
+    "ready": "Watermelon {version} is ready: it installs when you close Watermelon",
+    "available": "Watermelon {version} is out: get it from its page",
+    "failed": "Could not check: {error}",
+    "restart": "Restart to update",
+    "openPage": "Open the release page",
+    "whatsNew": "What's new"
   },
   "appearance": {
     "accent": "Accent color",
@@ -279,7 +291,7 @@
     "crashAsk": "Ask every time",
     "crashNever": "Never send",
     "updates": "Check for updates",
-    "updatesHint": "Sends only the app version and platform"
+    "updatesHint": "Every few hours, asks GitHub for a newer version and downloads it. It installs when you close Watermelon."
   },
   "keyboard": {
     "search": "Search shortcuts",

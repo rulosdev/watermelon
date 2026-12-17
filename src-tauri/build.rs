@@ -144,6 +144,9 @@ const COMMANDS: &[&str] = &[
     "local_write_text",
     "snippets_export_file",
     "snippets_import_file",
+    "update_status",
+    "update_check",
+    "update_install",
 ];
 
 fn main() {

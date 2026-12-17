@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Watermelon",
-  "version": "0.1.0",
   "identifier": "dev.watermelon.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -76,5 +75,13 @@
       "icons/icon.png",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdCMjA1NEYzRTRBRTBCRTgKUldUb0M2N2s4MVFnZTRqMklmN0pUS01oRUMwdThKUjdveS9Hb1JKd1czYm1oOFdGdGFMd2VzRzUK",
+      "endpoints": ["https://github.com/rulosdev/watermelon/releases/latest/download/latest.json"],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
+    }
   }
 }

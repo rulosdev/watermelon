@@ -22,6 +22,9 @@ tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
+# Signed updates from the GitHub releases (src/updates.rs). No "zip": the bundles are
+# downloaded as they are, not zipped.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
 tauri-plugin-window-state = "2"
 tokio = { version = "1.54.1", features = ["full"] }
 wm-core = { path = "../crates/wm-core" }

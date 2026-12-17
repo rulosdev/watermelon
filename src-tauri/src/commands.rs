@@ -162,6 +162,7 @@ pub async fn profile_switch(app: tauri::AppHandle, s: S<'_>, id: String) -> Resu
     let _ = tokio::time::timeout(std::time::Duration::from_secs(3), s.core.close_everything()).await;
     #[cfg(all(debug_assertions, unix))]
     restart_in_place(&app);
+    crate::updates::quitting_to_restart();
     app.request_restart();
     Ok(())
 }

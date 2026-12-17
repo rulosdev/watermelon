@@ -91,6 +91,23 @@
     "agentWorking": "{agent} está trabajando · en {tab}",
     "aTerminal": "una terminal"
   },
+  "update": {
+    "ready": "Watermelon {version} está listo",
+    "readyBody": "Se instala cuando cierras Watermelon. Reinicia ahora para tenerlo ya.",
+    "restart": "Reiniciar ahora",
+    "available": "Salió Watermelon {version}",
+    "availableBody": "Esta copia se instaló desde un paquete: descarga el nuevo desde su página.",
+    "openPage": "Abrir la página de la versión",
+    "openFailed": "No se pudo abrir la página de la versión",
+    "checkFailed": "No se pudo buscar actualizaciones",
+    "installFailed": "No se pudo instalar la actualización",
+    "restartTitle": "¿Reiniciar para instalar Watermelon {version}?",
+    "restartMessage": "Watermelon se cierra, instala la actualización y se vuelve a abrir.",
+    "unsaved": {
+      "one": "{count} archivo tiene cambios sin guardar.",
+      "other": "{count} archivos tienen cambios sin guardar."
+    }
+  },
   "toasts": {
     "refreshFailed": "No se pudo actualizar",
     "settingsNotSaved": "No se guardó la configuración",

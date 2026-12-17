@@ -91,6 +91,23 @@
     "agentWorking": "{agent} is working · in {tab}",
     "aTerminal": "a terminal"
   },
+  "update": {
+    "ready": "Watermelon {version} is ready",
+    "readyBody": "It installs when you close Watermelon. Restart now to get it right away.",
+    "restart": "Restart now",
+    "available": "Watermelon {version} is out",
+    "availableBody": "This copy was installed from a package: get the new one from its page.",
+    "openPage": "Open the release page",
+    "openFailed": "Could not open the release page",
+    "checkFailed": "Could not check for updates",
+    "installFailed": "Could not install the update",
+    "restartTitle": "Restart to install Watermelon {version}?",
+    "restartMessage": "Watermelon closes, installs the update and opens again.",
+    "unsaved": {
+      "one": "{count} file has unsaved changes.",
+      "other": "{count} files have unsaved changes."
+    }
+  },
   "toasts": {
     "refreshFailed": "Could not refresh",
     "settingsNotSaved": "Settings not saved",

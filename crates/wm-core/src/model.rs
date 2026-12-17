@@ -555,6 +555,8 @@ pub struct SecuritySettings {
     pub pq_kex_first: bool,
     pub legacy_algorithms: bool,
     pub agent_forwarding_default: bool,
+    /// Ask GitHub for a newer version every few hours and download it (src-tauri's
+    /// updates.rs). The only request the app makes by itself.
     pub check_updates: bool,
     /// "ask" | "never"
     pub crash_reports: String,
@@ -573,7 +575,7 @@ impl Default for SecuritySettings {
             pq_kex_first: true,
             legacy_algorithms: false,
             agent_forwarding_default: false,
-            check_updates: false,
+            check_updates: true,
             crash_reports: "ask".into(),
             clear_clipboard_seconds: 30,
         }

@@ -65,9 +65,21 @@ export async function onEvent(handler: (e: T.WmEvent) => void): Promise<() => vo
   return listen<T.WmEvent>('wm-event', (ev) => handler(ev.payload));
 }
 
+/** Update status changes: checks, downloads, an update ready to install. */
+export async function onUpdate(handler: (s: T.UpdateStatus) => void): Promise<() => void> {
+  if (!isTauri) return () => {};
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<T.UpdateStatus>('wm-update', (ev) => handler(ev.payload));
+}
+
 export const api = {
   // app & vault
   appState: () => call<T.AppState>('app_state'),
+  updateStatus: () => call<T.UpdateStatus>('update_status'),
+  /** Asks for a newer version now, and downloads it; resolves when that is done. */
+  updateCheck: () => call<T.UpdateStatus>('update_check'),
+  /** Installs the downloaded update and restarts into it: on success the app goes away. */
+  updateInstall: () => call<void>('update_install'),
   // The vault's secrets are typed (or shown) in the secure prompt window, never here.
   // Each call opens it and resolves when that is done; it rejects with kind 'cancelled'
   // when the user closes the window.

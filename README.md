@@ -36,6 +36,7 @@ A fast, private SSH and SFTP client. Terminals and files side by side, an encryp
 - **Sync** (optional): end-to-end encrypted through a folder you already sync. Devices pair with a code or QR and can be revoked; the others switch keys by themselves.
 - **Import** from `~/.ssh/config`, `known_hosts`, PuTTY, FileZilla, CSV and Watermelon JSON. Encrypted backups.
 - **Profiles:** separate vaults side by side (say, Personal and Work), each with its own master password, hosts and settings. Switching restarts the app, so nothing from one vault stays in memory next to the other.
+- **Updates:** every push to `main` is released. The Windows installer and the AppImage download a new version in the background and install it when you close Watermelon, or right away if you restart for it (a toast, or Settings → About). Copies installed from a `.deb` or `.rpm` say that a version is out and link to it.
 
 ## Security
 
@@ -84,6 +85,10 @@ A fast, private SSH and SFTP client. Terminals and files side by side, an encryp
   - Every imported, restored or synced record is checked first: hex colors only, no control or invisible characters, and no user or address that ssh would read as an option.
   - Host files and other people's backups don't bring startup commands, environment variables, agent forwarding or tunnels that start by themselves. A backup's server keys come in only when you confirm the backup is yours, and never for a server that already has a trusted key.
   - Hosts that reach their server through a proxy that wasn't imported are archived instead of connecting directly. CSV exports are safe to open in a spreadsheet.
+- **Updates:**
+  - Checking is the only request the app makes by itself: every few hours it fetches `latest.json` from the GitHub releases over HTTPS. Settings → Security switches it off, and development builds never check.
+  - Every bundle is signed (minisign, Ed25519) with a key that only the release workflow holds. The app checks the signature against the public key built into it, and that the signature was made for the version announced, once after downloading and again before installing.
+  - Nothing installs while you work: a downloaded update waits until you close Watermelon, or until you restart for it, which first asks about open terminals, tunnels, transfers and unsaved files. A `.deb` or `.rpm` install is never updated from the app, because that would mean asking for your system password outside the system's own dialogs.
 - **Tauri:** a strict CSP, the isolation pattern, an allowlist of IPC commands per window, and no navigation away from the app's own pages. (`freezePrototype` is off: xterm.js isn't compatible with a frozen `Object.prototype`.)
 
 See [`../FEATURES.md`](../FEATURES.md) for the full specification.
@@ -127,13 +132,31 @@ npm run tauri build -- --bundles deb,rpm
 
 On Windows, `npm run tauri build` makes an installer that installs for the current user, without administrator rights (`target/release/bundle/nsis/`). The Tauri CLI downloads NSIS the first time.
 
+These builds are unsigned for the updater: only releases are signed.
+
+### Releases
+
+[`.github/workflows/release.yml`](.github/workflows/release.yml) runs on every push to `main` (except pushes that only touch docs):
+
+1. It runs the tests on Windows and Linux, and checks the UI on Linux.
+2. It builds the Windows installer, the AppImage, the `.deb` and the `.rpm`, and signs them for the updater.
+3. It publishes them as one GitHub release with its `latest.json`, the file installed copies ask for.
+
+The version is the major and minor version in the workspace `Cargo.toml` plus the workflow's run number, such as `0.1.57`. Raise the minor version there to start a new series. `Cargo.toml` is the only place that holds the version: `tauri.conf.json` has none.
+
+The updater key:
+
+- Its public half is `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`.
+- The private key and its password are repository secrets: `TAURI_SIGNING_PRIVATE_KEY` holds the key file's contents and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` its password.
+- Keep a copy of both offline. Without them no new release can reach the copies already installed: they would have to be reinstalled by hand.
+
 ## Layout
 
 - `crates/wm-core`: everything that is not UI. It covers vault, SSH, SFTP, transfers, tunnels, keys, imports, sync and stats, and has no Tauri dependency.
 - `src-tauri`: the desktop shell: IPC commands, capabilities, the event bridge and the secure prompt window.
 - `src`: the Svelte 5 UI ("Rind" layout).
 - `isolation`: the Tauri isolation hook.
-- `scripts`: development helpers.
+- `scripts`: development and release helpers.
 
 ## License
 

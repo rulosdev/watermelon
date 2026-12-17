@@ -5,12 +5,20 @@
   import { fmtDay, t } from '../../lib/i18n.svelte';
   import { store } from '../../lib/state.svelte';
   import { SecureFlow } from '../../lib/secureFlow.svelte';
+  import { checkForUpdates } from '../../lib/updates';
   import type * as T from '../../lib/types';
 
   const sec = $derived(store.settings!.security);
 
   function setSec<K extends keyof T.SecuritySettings>(k: K, v: T.SecuritySettings[K]) {
     store.patchSettings((s) => (s.security[k] = v));
+  }
+
+  function toggleUpdates() {
+    const on = !sec.checkUpdates;
+    setSec('checkUpdates', on);
+    // switched on: the first check now, not at the next background round
+    if (on && (store.update?.state === 'idle' || store.update?.state === 'failed')) void checkForUpdates();
   }
 
   const LOCK = [1, 5, 10, 15, 30, 60, 240, 0] as const;
@@ -198,7 +206,7 @@
       </div>
       <div class="opt">
         <div class="t"><b>{t('settings.security.updates')}</b><small>{t('settings.security.updatesHint')}</small></div>
-        <button class="toggle" class:on={sec.checkUpdates} role="switch" aria-checked={sec.checkUpdates} aria-label={t('settings.security.updates')} onclick={() => setSec('checkUpdates', !sec.checkUpdates)}></button>
+        <button class="toggle" class:on={sec.checkUpdates} role="switch" aria-checked={sec.checkUpdates} aria-label={t('settings.security.updates')} onclick={toggleUpdates}></button>
       </div>
     </div>
   </div>

@@ -4,7 +4,8 @@
   import Logo from '../components/Logo.svelte';
   import { api } from '../lib/api';
   import { i18n, LOCALE_NAMES, t } from '../lib/i18n.svelte';
-  import { store } from '../lib/state.svelte';
+  import { fmtAgo, store } from '../lib/state.svelte';
+  import { checkForUpdates, openReleasePage, restartToUpdate } from '../lib/updates';
   import { rise } from '../lib/motion';
   import ProfilesPanel from '../components/ProfilesPanel.svelte';
   import { tick } from 'svelte';
@@ -84,6 +85,23 @@
     const n = Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : min;
     el.value = String(n);
     return n;
+  }
+
+  // ------------------------------------------------------------ about
+
+  const upd = $derived(store.update);
+
+  function updateLine(u: T.UpdateStatus): string {
+    const version = u.version ?? '';
+    switch (u.state) {
+      case 'checking': return t('settings.about.checking');
+      case 'current': return t('settings.about.upToDate', { ago: fmtAgo(u.checkedAt) });
+      case 'downloading': return t('settings.about.downloading', { version });
+      case 'ready': return t('settings.about.ready', { version });
+      case 'available': return t('settings.about.available', { version });
+      case 'failed': return t('settings.about.failed', { error: u.error ?? '' });
+      default: return t('settings.about.notChecked');
+    }
   }
 
   // label and sub are getters, so they follow the UI language
@@ -230,6 +248,27 @@
           </div>
         </div>
       </div>
+      <!-- development builds don't update themselves: no card -->
+      {#if upd && upd.state !== 'off'}
+        <div class="card narrow">
+          <div class="hd">{t('settings.about.updates')}</div>
+          <div class="opt">
+            <div class="t" aria-live="polite">
+              <b>{updateLine(upd)}</b>
+              {#if upd.notes && (upd.state === 'ready' || upd.state === 'available')}<small class="notes selectable" title={t('settings.about.whatsNew')}>{upd.notes}</small>{/if}
+            </div>
+            {#if upd.state === 'ready'}
+              <button class="btn sm pri" onclick={() => restartToUpdate()}><Icon name="refresh" size={13} />{t('settings.about.restart')}</button>
+            {:else if upd.state === 'available' && upd.url}
+              <button class="btn sm" onclick={() => openReleasePage(upd.url!)}><Icon name="external" size={13} />{t('settings.about.openPage')}</button>
+            {:else}
+              <button class="btn sm" disabled={upd.state === 'checking' || upd.state === 'downloading'} onclick={() => checkForUpdates()}>
+                {#if upd.state === 'checking' || upd.state === 'downloading'}<span class="spinner"></span>{:else}<Icon name="refresh" size={13} />{/if}{t('settings.about.checkNow')}
+              </button>
+            {/if}
+          </div>
+        </div>
+      {/if}
     {/if}
   </div>
 </div>
@@ -252,4 +291,5 @@
   .about { gap: 16px; }
   .about h2 { font-size: 18px; letter-spacing: -0.015em; }
   .about .row { gap: 14px; }
+  .notes { white-space: pre-line; max-height: 7.5em; overflow: auto; }
 </style>

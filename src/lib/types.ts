@@ -270,6 +270,20 @@ export interface AppState {
   recoveryLegacy?: boolean;
 }
 
+/** Where updates stand (src-tauri/src/updates.rs). */
+export interface UpdateStatus {
+  /** off: this copy isn't updated from here (a development build); ready: downloaded and
+   *  verified, quitting or a restart installs it; available: a newer version to get from
+   *  its page (installed from a .deb or .rpm). */
+  state: 'off' | 'idle' | 'checking' | 'current' | 'downloading' | 'ready' | 'available' | 'failed';
+  current: string;
+  version: string | null;
+  notes: string | null;
+  url: string | null;
+  error: string | null;
+  checkedAt: number | null;
+}
+
 export interface ProfileInfo {
   id: string;
   name: string;

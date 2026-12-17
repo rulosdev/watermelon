@@ -1,0 +1,162 @@
+# Every push to main becomes a release, and installed copies update to it
+# (src-tauri/src/updates.rs). The version is the workspace version's major.minor with this
+# workflow's run number as the patch: 0.1.57. To start a new minor, change the version in
+# Cargo.toml.
+#
+# The bundles are signed with the updater key, kept in two repository secrets:
+# TAURI_SIGNING_PRIVATE_KEY (the key file's contents) and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
+# Its public half is plugins.updater.pubkey in src-tauri/tauri.conf.json.
+#
+# Everything is published by one step at the end: a release appears complete, with its
+# latest.json, or not at all.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# one release at a time, in push order
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: v
+        run: echo "version=$(node scripts/release.mjs version "$GITHUB_RUN_NUMBER")" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            bundles: nsis
+          - os: ubuntu-24.04
+            bundles: appimage,deb,rpm
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libssl-dev librsvg2-dev libxdo-dev patchelf file xdg-utils
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - run: npm ci
+
+      - name: Check the UI
+        if: runner.os == 'Linux'
+        run: |
+          npm run check
+          node scripts/i18n-check.mjs
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Set the version
+        run: node scripts/release.mjs set "$VERSION"
+
+      - name: Build and sign
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        # a file, not inline JSON: npm on Windows hands the arguments to cmd.exe
+        run: |
+          echo '{"bundle":{"createUpdaterArtifacts":true}}' > "$RUNNER_TEMP/updater.json"
+          npm run tauri build -- --bundles "${{ matrix.bundles }}" --config "$RUNNER_TEMP/updater.json"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundles-${{ runner.os }}
+          if-no-files-found: error
+          retention-days: 3
+          path: |
+            target/release/bundle/nsis/*-setup.exe
+            target/release/bundle/nsis/*-setup.exe.sig
+            target/release/bundle/appimage/*.AppImage
+            target/release/bundle/appimage/*.AppImage.sig
+            target/release/bundle/deb/*.deb
+            target/release/bundle/deb/*.deb.sig
+            target/release/bundle/rpm/*.rpm
+            target/release/bundle/rpm/*.rpm.sig
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Release notes
+        run: |
+          prev=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          if [ -n "$prev" ]; then
+            git log --no-merges --format='- %s' "$prev..HEAD" > notes.md
+          else
+            git log --no-merges --format='- %s' -1 > notes.md
+          fi
+          cat notes.md
+
+      - name: latest.json
+        run: node scripts/release.mjs latest-json "$VERSION" release notes.md > release/latest.json
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Watermelon $VERSION" \
+            --notes-file notes.md \
+            --latest

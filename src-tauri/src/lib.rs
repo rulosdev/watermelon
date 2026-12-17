@@ -4,6 +4,7 @@ mod clipboard;
 mod commands;
 #[cfg(debug_assertions)]
 mod smoke;
+mod updates;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -613,6 +614,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(shell_plugin(&profile.id))
         .setup(move |app| {
             restrict_webview_dirs(app);
@@ -622,7 +624,9 @@ pub fn run() {
             // copies left by "Open with local app" when the app last quit or crashed:
             // deleted, or kept in the recovery folder when they hold unsaved edits
             wm_core::ops::clean_open_copies_at_startup(&core);
+            app.manage(updates::Updates::new(app.package_info().version.to_string(), &base.data_dir));
             app.manage(commands::App { core: core.clone(), agents_prev: Default::default(), base, profile_id: profile.id });
+            updates::spawn(app.handle().clone(), core.clone());
             spawn_background(core, app.handle().clone());
             Ok(())
         })
@@ -637,6 +641,7 @@ pub fn run() {
                 tauri::async_runtime::block_on(async move {
                     let _ = tokio::time::timeout(Duration::from_secs(3), core.close_everything()).await;
                 });
+                updates::install_on_quit(window.app_handle());
                 window.app_handle().exit(0);
             }
         })
@@ -783,7 +788,10 @@ pub fn run() {
             commands::hosts_export_file,
             commands::backup_export,
             commands::backup_import,
-            commands::onboarding_done
+            commands::onboarding_done,
+            updates::update_status,
+            updates::update_check,
+            updates::update_install
         ])
         .run(tauri::generate_context!())
         .expect("error while running Watermelon");

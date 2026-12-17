@@ -28,6 +28,7 @@
   import { store } from './lib/state.svelte';
   import { actionFor, binding, comboFromEvent, pretty, terminalTakes } from './lib/keys';
   import { api, isTauri } from './lib/api';
+  import { watchUpdates } from './lib/updates';
   import { fresh } from './lib/motion';
   import { anyModalOpen } from './lib/modalStack';
   import { fmtList, t, tParts } from './lib/i18n.svelte';
@@ -63,6 +64,7 @@
     store
       .init()
       .then(async () => {
+        watchUpdates().catch(() => {});
         if (!isTauri) return;
         const cfg = await api.devSmoke();
         if (cfg) (await import('./lib/smoke')).runSmoke(cfg);

@@ -47,8 +47,8 @@
     },
     "about": {
       "label": "Acerca de",
-      "sub": "Versión, licencia y privacidad",
-      "keywords": "versión licencia privacidad"
+      "sub": "Versión, actualizaciones, licencia y privacidad",
+      "keywords": "versión actualizaciones actualizar licencia privacidad"
     }
   },
   "general": {
@@ -117,7 +117,19 @@
     "platform": "Plataforma",
     "license": "Licencia",
     "licenseValue": "MIT, código abierto",
-    "privacy": "Sin cuenta y sin telemetría. Tus hosts, claves y contraseñas se quedan en una bóveda cifrada en esta computadora. Nada sale de ella a menos que actives la sincronización, que está cifrada de extremo a extremo, o la búsqueda de actualizaciones, que solo envía la versión y la plataforma."
+    "privacy": "Sin cuenta y sin telemetría. Tus hosts, claves y contraseñas se quedan en una bóveda cifrada en esta computadora, y nada sale de ella a menos que actives la sincronización, que está cifrada de extremo a extremo. Lo único que Watermelon pide por su cuenta es buscar una versión nueva en GitHub; puedes desactivarlo en Seguridad.",
+    "updates": "Actualizaciones",
+    "checkNow": "Buscar ahora",
+    "checking": "Buscando actualizaciones…",
+    "notChecked": "Todavía no se buscaron",
+    "upToDate": "Al día, revisado {ago}",
+    "downloading": "Descargando Watermelon {version}…",
+    "ready": "Watermelon {version} está listo: se instala cuando cierras Watermelon",
+    "available": "Salió Watermelon {version}: descárgalo desde su página",
+    "failed": "No se pudo buscar: {error}",
+    "restart": "Reiniciar para actualizar",
+    "openPage": "Abrir la página de la versión",
+    "whatsNew": "Novedades"
   },
   "appearance": {
     "accent": "Color de acento",
@@ -279,7 +291,7 @@
     "crashAsk": "Preguntar cada vez",
     "crashNever": "No enviar nunca",
     "updates": "Buscar actualizaciones",
-    "updatesHint": "Solo envía la versión de la app y la plataforma"
+    "updatesHint": "Cada pocas horas busca una versión nueva en GitHub y la descarga. Se instala cuando cierras Watermelon."
   },
   "keyboard": {
     "search": "Buscar atajos",

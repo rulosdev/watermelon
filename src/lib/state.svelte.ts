@@ -197,6 +197,8 @@ let toastSeq = 0;
 class Store {
   booted = $state(false);
   app = $state<T.AppState | null>(null);
+  /** Where updates stand (lib/updates.ts keeps it current). */
+  update = $state<T.UpdateStatus | null>(null);
   settings = $state<T.Settings | null>(null);
   library = $state<T.Library>({ hosts: [], folders: [], identities: [], savedPasswords: [] });
   keys = $state<T.KeyInfo[]>([]);

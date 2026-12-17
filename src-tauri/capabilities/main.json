@@ -162,6 +162,9 @@
     "allow-terminal-log-stop",
     "allow-local-write-text",
     "allow-snippets-export-file",
-    "allow-snippets-import-file"
+    "allow-snippets-import-file",
+    "allow-update-status",
+    "allow-update-check",
+    "allow-update-install"
   ]
 }

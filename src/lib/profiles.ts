@@ -12,8 +12,9 @@ function fail(title: string, e: unknown): void {
   else store.toastNow('error', title, errorMessage(e));
 }
 
-/** What a restart would interrupt, for the confirmation text. */
-function openWork(): string {
+/** What a restart would interrupt, for the confirmation text (switching profiles,
+ *  installing an update). */
+export function openWork(): string {
   const terminals = store.tabs.filter((t) => t.kind === 'terminal' || t.kind === 'local' || t.kind === 'grid').length;
   const tunnels = Object.values(store.tunnelStatus).filter((t) => t.status === 'running').length;
   const transfers = store.transfers.filter((t) => t.state === 'running' || t.state === 'queued').length;

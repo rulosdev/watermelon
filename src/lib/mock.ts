@@ -107,7 +107,7 @@ function defaultSettings(): T.Settings {
   return {
     accent: '#C41E3A', appearance: 'dark', motion: 'system', language: 'system',
     terminal: { fontFamily: 'JetBrains Mono, Cascadia Code, Fira Code, DejaVu Sans Mono, monospace', fontSize: 13, lineHeight: 1.25, cursorStyle: 'block', cursorBlink: true, scrollback: 10000, copyOnSelect: false, theme: 'watermelon', bell: 'visual', ligatures: false, renderer: 'auto' },
-    security: { autoLockMinutes: 15, lockOnSleep: true, lockOnScreenLock: true, pasteWarning: 'always', osc52Write: 'ask', linkOpen: 'ask', pqKexFirst: true, legacyAlgorithms: false, agentForwardingDefault: false, checkUpdates: false, crashReports: 'ask', clearClipboardSeconds: 30 },
+    security: { autoLockMinutes: 15, lockOnSleep: true, lockOnScreenLock: true, pasteWarning: 'always', osc52Write: 'ask', linkOpen: 'ask', pqKexFirst: true, legacyAlgorithms: false, agentForwardingDefault: false, checkUpdates: true, crashReports: 'ask', clearClipboardSeconds: 30 },
     transfers: { parallelFiles: 4, verifyChecksum: false, conflictDefault: 'ask', bandwidthLimitKbps: 0, keepAwake: true, exclude: ['.git', 'node_modules'], keepExec: false },
     notifications: { transferDone: true, disconnect: true, agentInput: true, agentDone: true, commandDone: false },
     sync: { enabled: true, backend: 'folder', folderPath: '/home/you/Syncthing/watermelon', what: { hosts: true, identities: true, keys: ['k-work'], snippets: true, settings: true, history: false }, lastSync: now - 120000 },
@@ -325,6 +325,12 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
     case 'vault_change_password':
     case 'activity':
     case 'onboarding_done':
+      return r(undefined);
+    case 'update_status':
+      return r({ state: 'idle', current: '0.1.0', version: null, notes: null, url: null, error: null, checkedAt: null });
+    case 'update_check':
+      return r({ state: 'ready', current: '0.1.0', version: '0.1.1', notes: 'feat(sftp): faster listings', url: 'https://github.com/rulosdev/watermelon/releases/tag/v0.1.1', error: null, checkedAt: Date.now() });
+    case 'update_install':
       return r(undefined);
     case 'settings_get':
       return r(structuredClone(db.settings));
