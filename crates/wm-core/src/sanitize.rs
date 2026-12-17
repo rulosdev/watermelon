@@ -71,6 +71,12 @@ pub fn is_safe_component(name: &str) -> bool {
     if name.chars().any(is_unsafe_char) {
         return false;
     }
+    // Windows drops trailing dots and spaces ("a.bat." is saved as "a.bat") and refuses
+    // these characters.
+    #[cfg(windows)]
+    if name.ends_with(['.', ' ']) || name.contains(['<', '>', '"', '|', '?', '*']) {
+        return false;
+    }
     let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
     const RESERVED: [&str; 22] = [
         "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4",
@@ -201,12 +207,14 @@ mod tests {
     use super::*;
 
     /// Runs `script` with `shell -c` and returns stdout (None when the shell isn't installed).
+    #[cfg(unix)]
     fn run(shell: &str, script: &str) -> Option<Vec<u8>> {
         let out = std::process::Command::new(shell).arg("-c").arg(script).output().ok()?;
         assert!(out.status.success(), "{shell} -c {script:?}: {}", String::from_utf8_lossy(&out.stderr));
         Some(out.stdout)
     }
 
+    #[cfg(unix)]
     #[test]
     fn quoting_is_exact_in_sh_and_fish_at_every_layer() {
         let names = [

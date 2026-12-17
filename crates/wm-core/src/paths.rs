@@ -124,6 +124,52 @@ pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// `path` as people write it. On Windows, `canonicalize` gives `\\?\C:\…` and
+/// `\\?\UNC\server\…`: the prefix goes when the plain form names the same file (short
+/// enough, plain names only). Anything else comes back as it is.
+#[cfg(windows)]
+pub fn plain(path: &Path) -> PathBuf {
+    use std::path::{Component, Prefix};
+    let Some(rest) = path.to_str().and_then(|s| s.strip_prefix(r"\\?\")) else { return path.to_path_buf() };
+    let candidate = PathBuf::from(match rest.strip_prefix(r"UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => rest.to_string(),
+    });
+    let mut parts = candidate.components();
+    let drive_or_share = matches!(parts.next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::UNC(..)));
+    let names_ok = parts.all(|c| match c {
+        Component::RootDir => true,
+        Component::Normal(n) => n.to_str().is_some_and(crate::sanitize::is_safe_component),
+        _ => false,
+    });
+    if drive_or_share && names_ok && candidate.as_os_str().len() < 260 { candidate } else { path.to_path_buf() }
+}
+
+#[cfg(not(windows))]
+pub fn plain(path: &Path) -> PathBuf {
+    path.to_path_buf()
+}
+
 pub fn home_dir() -> PathBuf {
     directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf()).unwrap_or_else(|| PathBuf::from("/"))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::path::Path;
+
+    use super::plain;
+
+    #[test]
+    fn plain_paths_lose_the_verbatim_prefix_only_when_they_mean_the_same() {
+        assert_eq!(plain(Path::new(r"\\?\C:\Users\me\file.txt")), Path::new(r"C:\Users\me\file.txt"));
+        assert_eq!(plain(Path::new(r"\\?\UNC\server\share\dir")), Path::new(r"\\server\share\dir"));
+        assert_eq!(plain(Path::new(r"C:\already\plain")), Path::new(r"C:\already\plain"));
+        // without the prefix Windows would read these as another file (or a device)
+        for kept in [r"\\?\C:\dir\con", r"\\?\C:\dir\trailing.", r"\\?\C:\a\..\b", r"\\?\GLOBALROOT\Device\x"] {
+            assert_eq!(plain(Path::new(kept)), Path::new(kept), "{kept}");
+        }
+        let long = format!(r"\\?\C:\{}", "a".repeat(300));
+        assert_eq!(plain(Path::new(&long)), Path::new(&long));
+    }
 }

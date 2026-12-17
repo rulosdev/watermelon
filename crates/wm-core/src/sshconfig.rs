@@ -1070,10 +1070,10 @@ Host *
         assert_eq!(
             db.identity_files,
             vec![
-                format!("{}/.ssh/id_db", home()),
+                Path::new(&home()).join(".ssh/id_db").to_string_lossy().into_owned(),
                 "/path with spaces/key".to_string(),
                 format!("{}/.ssh/globaluser@db.internal", home()),
-                format!("{}/.ssh/id_default", home()),
+                Path::new(&home()).join(".ssh/id_default").to_string_lossy().into_owned(),
             ]
         );
     }

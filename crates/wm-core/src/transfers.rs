@@ -184,7 +184,7 @@ pub struct Engine {
     jobs: Mutex<Vec<Arc<Job>>>,
     slots: Arc<Semaphore>,
     limiter: Mutex<(Instant, f64)>,
-    inhibitor: Mutex<Option<std::process::Child>>,
+    inhibitor: Mutex<Option<Inhibitor>>,
 }
 
 impl Drop for Engine {
@@ -193,8 +193,50 @@ impl Drop for Engine {
     }
 }
 
+/// What keeps the machine awake while transfers run.
+enum Inhibitor {
+    /// A helper process (see [`spawn_inhibitor`]).
+    #[cfg(not(windows))]
+    Process(std::process::Child),
+    /// Windows: a thread holding the system awake.
+    #[cfg(windows)]
+    Thread(crate::win::KeepAwake),
+}
+
+impl Inhibitor {
+    fn start() -> Option<Inhibitor> {
+        #[cfg(not(windows))]
+        return spawn_inhibitor().map(Inhibitor::Process);
+        #[cfg(windows)]
+        return crate::win::KeepAwake::start().map(Inhibitor::Thread);
+    }
+
+    /// Still holding: a helper process killed from outside isn't.
+    fn alive(&mut self) -> bool {
+        match self {
+            #[cfg(not(windows))]
+            Inhibitor::Process(c) => matches!(c.try_wait(), Ok(None)),
+            #[cfg(windows)]
+            Inhibitor::Thread(_) => true,
+        }
+    }
+
+    fn release(self) {
+        match self {
+            #[cfg(not(windows))]
+            Inhibitor::Process(mut c) => {
+                let _ = c.kill();
+                let _ = c.wait();
+            }
+            #[cfg(windows)]
+            Inhibitor::Thread(t) => drop(t),
+        }
+    }
+}
+
 /// `systemd-inhibit … sleep infinity`, which holds a sleep/idle inhibitor lock while it
 /// lives. On Linux it also gets SIGTERM if Watermelon dies without cleaning up.
+#[cfg(not(windows))]
 fn spawn_inhibitor() -> Option<std::process::Child> {
     let mut cmd = std::process::Command::new("systemd-inhibit");
     cmd.args(["--what=sleep:idle", "--who=Watermelon", "--why=File transfers in progress", "--mode=block", "sleep", "infinity"])
@@ -340,18 +382,15 @@ impl Engine {
     fn update_inhibitor(&self, keep_awake: bool) {
         let mut g = self.inhibitor.lock().unwrap();
         // One that died (killed from outside) is started again while still needed.
-        if let Some(c) = g.as_mut()
-            && !matches!(c.try_wait(), Ok(None))
-        {
+        if g.as_mut().is_some_and(|i| !i.alive()) {
             *g = None;
         }
         let want = keep_awake && self.active_count() > 0;
         match (want, g.is_some()) {
-            (true, false) => *g = spawn_inhibitor(),
+            (true, false) => *g = Inhibitor::start(),
             (false, true) => {
-                if let Some(mut c) = g.take() {
-                    let _ = c.kill();
-                    let _ = c.wait();
+                if let Some(i) = g.take() {
+                    i.release();
                 }
             }
             _ => {}
@@ -360,9 +399,8 @@ impl Engine {
 
     /// Ends the keep-awake helper (closing the app, switching profiles).
     pub fn release_inhibitor(&self) {
-        if let Some(mut c) = self.inhibitor.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
-            let _ = c.kill();
-            let _ = c.wait();
+        if let Some(i) = self.inhibitor.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+            i.release();
         }
     }
 
@@ -582,7 +620,7 @@ async fn execute(core: &Arc<Core>, job: &Arc<Job>) -> Result<()> {
 fn expand_local(path: &str) -> String {
     match path.strip_prefix('~') {
         Some("") => crate::paths::home_dir().display().to_string(),
-        Some(rest) if rest.starts_with('/') => crate::paths::home_dir().join(rest.trim_start_matches('/')).display().to_string(),
+        Some(rest) if rest.starts_with(['/', '\\']) => crate::paths::home_dir().join(rest.trim_start_matches(['/', '\\'])).display().to_string(),
         _ => path.to_string(),
     }
 }
@@ -1172,19 +1210,35 @@ async fn discard_local(dst: &str, marker: &str) {
 
 /// Opens an upload source: only the very file that was planned (same device and inode,
 /// so neither the file nor a folder above it was swapped for a link since), inside
-/// folders never through a link in the last component either (O_NOFOLLOW), and only
+/// folders never through a link in the last component either (O_NOFOLLOW, on Windows
+/// FILE_FLAG_OPEN_REPARSE_POINT), and only
 /// regular files: a FIFO would hang the transfer and a device would stream forever.
 async fn open_source(t: &FileTask) -> Result<tokio::fs::File> {
     let mut o = tokio::fs::OpenOptions::new();
     o.read(true);
     #[cfg(unix)]
     o.custom_flags(if t.top { libc::O_NONBLOCK } else { libc::O_NOFOLLOW | libc::O_NONBLOCK });
+    // FILE_FLAG_OPEN_REPARSE_POINT: a link (or junction) opens as itself, which is no
+    // regular file and so is refused below.
+    #[cfg(windows)]
+    if !t.top {
+        o.custom_flags(0x0020_0000);
+    }
     let shown = || display_name(&t.src).0;
     let f = match o.open(&t.src).await {
         Ok(f) => f,
         #[cfg(unix)]
         Err(e) if e.raw_os_error() == Some(libc::ELOOP) => return Err(invalid(format!("{} became a link, so it wasn't uploaded", shown()))),
         Err(e) => return Err(e.into()),
+    };
+    // Other reparse points (cloud and deduplicated files) are files: those open again,
+    // normally, so their content is read rather than the reparse point.
+    #[cfg(windows)]
+    let f = {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        let m = f.metadata().await?;
+        if !t.top && !m.file_type().is_symlink() && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 { tokio::fs::File::open(&t.src).await? } else { f }
     };
     let m = f.metadata().await?;
     if !m.is_file() {
@@ -1744,6 +1798,26 @@ mod tests {
         std::os::unix::fs::symlink(d.path(), tree.join("sub")).unwrap();
         let err = open_source(&planned).await.unwrap_err();
         assert!(err.to_string().contains("changed after it was listed"), "{err}");
+    }
+
+    /// Windows: files inside folders open, links inside folders don't. Making a link needs
+    /// Developer Mode or an administrator, so without it only the first half runs.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_upload_sources_inside_folders_are_never_links() {
+        let d = tempfile::tempdir().unwrap();
+        let secret = d.path().join("id_ed25519");
+        std::fs::write(&secret, "PRIVATE KEY").unwrap();
+        let task = |p: &Path, top: bool| FileTask { src: p.display().to_string(), dst: "/x".into(), size: 0, mtime: None, mode: None, top, ident: None };
+        let mut f = open_source(&task(&secret, false)).await.unwrap();
+        let mut text = String::new();
+        f.read_to_string(&mut text).await.unwrap();
+        assert_eq!(text, "PRIVATE KEY");
+        let link = d.path().join("link");
+        if std::os::windows::fs::symlink_file(&secret, &link).is_ok() {
+            assert!(open_source(&task(&link, false)).await.is_err(), "a link inside a folder is never read");
+            assert!(open_source(&task(&link, true)).await.is_ok(), "the item the user picked may be a link");
+        }
     }
 
     #[test]

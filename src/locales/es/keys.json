@@ -97,7 +97,7 @@
     "title": "Agente SSH",
     "reading": "leyendo…",
     "emptyTitle": "No hay claves en el agente",
-    "emptyBody": "No hay ningún agente en ejecución o no tiene claves. Watermelon se comunica con el agente que indica SSH_AUTH_SOCK, incluidos los agentes de 1Password, Bitwarden, KeePassXC y Secretive.",
+    "emptyBody": "No hay ningún agente en ejecución o no tiene claves. Watermelon se comunica con el agente que indica SSH_AUTH_SOCK (en Windows también con el agente de OpenSSH o Pageant), incluidos los agentes de 1Password, Bitwarden, KeePassXC y Secretive.",
     "noComment": "sin comentario",
     "inVault": "bóveda: {name}",
     "inVaultTitle": "La misma clave está en tu bóveda",

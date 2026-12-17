@@ -632,7 +632,7 @@ fn same_destination(a: &ResolvedHost, b: &ResolvedHost) -> bool {
 }
 
 pub async fn agent_identities() -> Vec<BTreeMap<String, String>> {
-    let Ok(mut agent) = russh::keys::agent::client::AgentClient::connect_env().await else { return vec![] };
+    let Ok(mut agent) = crate::sysagent::client().await else { return vec![] };
     agent
         .request_identities()
         .await
@@ -659,7 +659,7 @@ pub fn local_home() -> String {
 
 pub fn local_list(path: &str) -> Result<DirListing> {
     let p = if path.trim().is_empty() { crate::paths::home_dir() } else { PathBuf::from(path) };
-    let p = std::fs::canonicalize(&p).unwrap_or(p);
+    let p = std::fs::canonicalize(&p).map(|c| crate::paths::plain(&c)).unwrap_or(p);
     let mut entries = Vec::new();
     for e in std::fs::read_dir(&p)? {
         let Ok(e) = e else { continue };
@@ -725,15 +725,7 @@ pub fn local_rename(from: &str, to: &str) -> Result<()> {
 /// is set — the UI asks first when the trash isn't available.
 pub fn local_trash(paths: &[String], permanent: bool) -> Result<bool> {
     if !permanent {
-        let ok = std::process::Command::new("gio")
-            .arg("trash")
-            .arg("--")
-            .args(paths)
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if ok {
+        if to_trash(paths) {
             return Ok(true);
         }
         return Err(Error::Other("The trash isn't available here, so nothing was deleted.".into()));
@@ -743,6 +735,25 @@ pub fn local_trash(paths: &[String], permanent: bool) -> Result<bool> {
         if m.is_dir() { std::fs::remove_dir_all(p)? } else { std::fs::remove_file(p)? }
     }
     Ok(false)
+}
+
+/// Moves to the desktop's trash (gio), on Windows the Recycle Bin. False when these
+/// paths have none.
+#[cfg(not(windows))]
+fn to_trash(paths: &[String]) -> bool {
+    std::process::Command::new("gio")
+        .arg("trash")
+        .arg("--")
+        .args(paths)
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn to_trash(paths: &[String]) -> bool {
+    crate::win::recycle(paths).inspect_err(|e| log::info!("not moved to the Recycle Bin: {e}")).is_ok()
 }
 
 pub fn local_create_file(path: &str) -> Result<()> {
@@ -2371,8 +2382,12 @@ impl Drop for Watching {
 
 /// In each copy's folder: the copy's modification time when it last matched the server
 /// (just downloaded, or uploaded), and its name. A copy's name never has a `:` in it
-/// (`is_safe_component`), so this can't be the copy.
+/// (`is_safe_component`), so this can't be the copy. Windows refuses `:` in any name, so
+/// there the record has a plain name, which `edit_locally` refuses for server files.
+#[cfg(not(windows))]
 const SYNCED: &str = ":synced";
+#[cfg(windows)]
+const SYNCED: &str = ".watermelon-synced";
 
 fn nanos(t: std::time::SystemTime) -> u128 {
     t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
@@ -2561,7 +2576,7 @@ enum WatchEnd {
 pub async fn edit_locally(core: &Arc<Core>, host_id: &str, path: &str) -> Result<OpenLocal> {
     let path = &crate::sftp::expand(core, host_id, path).await?;
     let name = crate::sanitize::file_name_remote(path).to_string();
-    if !crate::sanitize::is_safe_component(&name) {
+    if !crate::sanitize::is_safe_component(&name) || name.eq_ignore_ascii_case(SYNCED) {
         return Err(Error::UnsafePath(crate::sanitize::display_name(&name).0));
     }
     let (_, s) = crate::sftp::session(core, host_id).await?;
@@ -2758,9 +2773,6 @@ mod tests {
         assert_eq!(snippet_placeholders("a {{x}} b {{ y }} {{x}}"), vec!["x".to_string(), "y".to_string()]);
     }
 
-    /// Runs the "Extract here" script on real archives (made with tar here; zip isn't
-    /// always installed): existing files are kept, members outside the folder refused.
-    #[cfg(unix)]
     /// A copy as edit_locally leaves it: the file, and the record that it matches the server.
     fn fresh_copy(base: &Path, id: &str, name: &str) -> PathBuf {
         let dir = base.join(id);
@@ -2839,6 +2851,9 @@ mod tests {
         assert!(!dir.exists());
     }
 
+    /// Runs the "Extract here" script on real archives (made with tar here; zip isn't
+    /// always installed): existing files are kept, members outside the folder refused.
+    #[cfg(unix)]
     #[test]
     fn extracting_keeps_existing_files_and_refuses_escapes() {
         let d = tempfile::tempdir().unwrap();

@@ -97,7 +97,7 @@
     "title": "SSH agent",
     "reading": "reading…",
     "emptyTitle": "No keys in the agent",
-    "emptyBody": "No agent is running, or it holds no keys. Watermelon talks to the agent named by SSH_AUTH_SOCK, including 1Password, Bitwarden, KeePassXC and Secretive agents.",
+    "emptyBody": "No agent is running, or it holds no keys. Watermelon talks to the agent named by SSH_AUTH_SOCK (on Windows also OpenSSH's agent or Pageant), including 1Password, Bitwarden, KeePassXC and Secretive agents.",
     "noComment": "no comment",
     "inVault": "vault: {name}",
     "inVaultTitle": "The same key is in your vault",

@@ -104,7 +104,14 @@ export async function runSmoke(cfg: Record<string, string>): Promise<void> {
   await step('local terminal', async () => {
     let out = '';
     const dec = new TextDecoder();
-    const sid = await api.terminalOpenLocal({ cols: 80, rows: 24, shell: '/bin/sh', command: 'echo local-$((2+3))-ok' }, (d) => (out += dec.decode(d)));
+    const cmd = (await api.shellsList()).find((s) => /\\cmd\.exe$/i.test(s));
+    const [shell, command] = cmd ? [cmd, "for /f %i in ('set /a 2+3') do @echo local-%i-ok"] : ['/bin/sh', 'echo local-$((2+3))-ok'];
+    const sid = await api.terminalOpenLocal({ cols: 80, rows: 24, shell, command }, (d) => (out += dec.decode(d)));
+    if (cmd) {
+      // the Windows console asks where the cursor is and waits for the answer (xterm gives it in the app)
+      await waitFor(() => out.includes('\x1b[6n'), 10000);
+      await api.terminalWrite(sid, '\x1b[1;1R', false);
+    }
     await waitFor(() => out.includes('local-5-ok'), 10000);
     await api.terminalClose(sid);
   });
@@ -188,7 +195,7 @@ export async function runSmoke(cfg: Record<string, string>): Promise<void> {
     try {
       const text = await api.clipboardReadText();
       if (typeof text !== 'string') throw new Error('no text came back');
-      return 'read through GTK';
+      return 'read natively';
     } catch (e) {
       // Without the focus (another window in front) the read is refused on purpose.
       if (errorKind(e) === 'invalid' && /focus/.test(errorMessage(e))) return 'refused without the focus, as designed';

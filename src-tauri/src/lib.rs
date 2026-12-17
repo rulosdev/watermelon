@@ -265,13 +265,89 @@ fn prompt_window_gone(app: &AppHandle, label: &str) {
 }
 
 /// No core dumps and no ptrace by other processes of the same user: secrets live in
-/// this process' memory.
+/// this process' memory. On Windows, crash reports leave the heap out.
 fn harden_process() {
     #[cfg(target_os = "linux")]
     unsafe {
         libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
         let zero = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
         libc::setrlimit(libc::RLIMIT_CORE, &zero);
+    }
+    #[cfg(windows)]
+    // SAFETY: only sets this process' error-reporting flags.
+    unsafe {
+        use windows_sys::Win32::System::ErrorReporting::{WER_FAULT_REPORTING_FLAG_NOHEAP, WerSetFlags};
+        WerSetFlags(WER_FAULT_REPORTING_FLAG_NOHEAP);
+    }
+}
+
+/// Locks the vault when Windows is about to sleep (WM_POWERBROADCAST, PBT_APMSUSPEND) or
+/// the session locks (WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK). Both are sent to windows,
+/// so a hidden one, never shown, listens on a thread of its own.
+#[cfg(windows)]
+fn watch_sleep_and_lock(core: Arc<Core>) {
+    use std::ptr::{null, null_mut};
+
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PBT_APMSUSPEND, RegisterClassW, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSW,
+        WS_OVERLAPPED, WTS_SESSION_LOCK,
+    };
+
+    static CORE: std::sync::OnceLock<Arc<Core>> = std::sync::OnceLock::new();
+
+    unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        let sleeping = msg == WM_POWERBROADCAST && wparam as u32 == PBT_APMSUSPEND;
+        let locked = msg == WM_WTSSESSION_CHANGE && wparam as u32 == WTS_SESSION_LOCK;
+        if (sleeping || locked)
+            && let Some(core) = CORE.get()
+        {
+            let wanted = {
+                let s = core.settings();
+                (sleeping && s.security.lock_on_sleep) || (locked && s.security.lock_on_screen_lock)
+            };
+            // Only an open vault: locking again would also cancel an unlock window open on
+            // the lock screen.
+            if wanted && core.is_unlocked() {
+                core.vault_lock();
+            }
+        }
+        // SAFETY: the arguments this window procedure was called with.
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+
+    if CORE.set(core).is_err() {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("wm-sleep-watch".into()).spawn(|| {
+        let class: Vec<u16> = "WatermelonSleepWatch\0".encode_utf16().collect();
+        // SAFETY: a window of this thread's own; `class` outlives it (both live as long
+        // as the thread), and the message loop only dispatches to it.
+        unsafe {
+            let instance = GetModuleHandleW(null());
+            let wc = WNDCLASSW { lpfnWndProc: Some(on_message), hInstance: instance, lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
+            if RegisterClassW(&wc) == 0 {
+                log::info!("not watching for sleep and the screen lock: no window class");
+                return;
+            }
+            let hwnd = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), WS_OVERLAPPED, 0, 0, 0, 0, null_mut(), null_mut(), instance, null());
+            if hwnd.is_null() {
+                log::info!("not watching for sleep and the screen lock: no window");
+                return;
+            }
+            if WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) == 0 {
+                log::info!("not watching for the screen lock");
+            }
+            let mut msg: MSG = std::mem::zeroed();
+            while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                DispatchMessageW(&msg);
+            }
+        }
+    });
+    if let Err(e) = spawned {
+        log::info!("not watching for sleep and the screen lock: {e}");
     }
 }
 
@@ -429,6 +505,8 @@ fn spawn_background(core: Arc<Core>, app: AppHandle) {
         watch_sleep(core.clone());
         watch_screen_lock(core.clone());
     }
+    #[cfg(windows)]
+    watch_sleep_and_lock(core.clone());
     // auto-lock, and lock after sleep when logind isn't there to tell us
     {
         let core = core.clone();

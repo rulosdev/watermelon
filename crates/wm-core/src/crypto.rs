@@ -290,10 +290,11 @@ const PAGE: usize = 4096;
 #[repr(C, align(4096))]
 struct Page([u8; PAGE]);
 
-/// A 32-byte key on a page of its own, kept out of swap (`mlock`) and out of core dumps
-/// (`MADV_DONTDUMP`), and wiped when dropped. Best effort: if the kernel refuses (a small
-/// `RLIMIT_MEMLOCK`, other page sizes), the key still works and is still wiped. For the
-/// few long-lived keys (the vault's data key and key-encryption key), not for data.
+/// A 32-byte key on a page of its own, kept out of swap (`mlock`, `VirtualLock` on
+/// Windows) and out of core dumps (`MADV_DONTDUMP`), and wiped when dropped. Best effort:
+/// if the kernel refuses (a small `RLIMIT_MEMLOCK` or working set, other page sizes), the
+/// key still works and is still wiped. For the few long-lived keys (the vault's data key
+/// and key-encryption key), not for data.
 pub struct LockedKey(Box<Page>);
 
 impl LockedKey {
@@ -307,6 +308,11 @@ impl LockedKey {
             libc::mlock(p, PAGE);
             #[cfg(target_os = "linux")]
             libc::madvise(p, PAGE, libc::MADV_DONTDUMP);
+        }
+        #[cfg(windows)]
+        // SAFETY: as above; VirtualLock only pins pages of this process.
+        unsafe {
+            windows_sys::Win32::System::Memory::VirtualLock(page.0.as_ptr().cast(), PAGE);
         }
         page.0[..KEY_LEN].copy_from_slice(key);
         LockedKey(page)
@@ -337,6 +343,11 @@ impl Drop for LockedKey {
         // SAFETY: the same page `new` locked, still owned by this Box.
         unsafe {
             libc::munlock(self.0.0.as_ptr().cast::<libc::c_void>(), PAGE);
+        }
+        #[cfg(windows)]
+        // SAFETY: the same page `new` locked, still owned by this Box.
+        unsafe {
+            windows_sys::Win32::System::Memory::VirtualUnlock(self.0.0.as_ptr().cast(), PAGE);
         }
     }
 }

@@ -1146,6 +1146,7 @@ mod tests {
         assert_eq!(rows[9], "|                 |");
     }
 
+    #[cfg(unix)]
     #[test]
     fn install_and_remove_commands_work_in_sh() {
         let key = ed25519();

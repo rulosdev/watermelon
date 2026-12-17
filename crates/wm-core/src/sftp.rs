@@ -1374,6 +1374,7 @@ mod tests {
 
     /// Only a real shell prints the marker; a server that echoes the command it got
     /// (`command="echo $SSH_ORIGINAL_COMMAND"`) or runs sftp-server prints nothing like it.
+    #[cfg(unix)]
     #[test]
     fn the_marker_proves_a_shell_ran_the_command() {
         let (print, whole) = sentinel();

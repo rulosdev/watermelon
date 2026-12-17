@@ -21,6 +21,7 @@ pub mod ssh;
 pub mod sshconfig;
 pub mod stats;
 pub mod sync;
+pub(crate) mod sysagent;
 pub mod terminal;
 pub mod termlog;
 pub mod texts;
@@ -29,6 +30,8 @@ pub mod tunnels;
 pub mod validate;
 pub mod vault;
 pub mod vault_flows;
+#[cfg(windows)]
+pub(crate) mod win;
 
 pub use crate::core::Core;
 pub use error::{Error, Result};

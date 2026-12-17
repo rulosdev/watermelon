@@ -124,6 +124,7 @@
   let sid = $state<string | null>(null);
   let error = $state<string | null>(null);
   let connecting = $state(true);
+  let earlyReplies: string[] = [];
   let zoom = $state(0);
   let searchOpen = $state(false);
   let searchText = $state('');
@@ -921,7 +922,11 @@
   async function start() {
     error = null;
     connecting = true;
+    earlyReplies = [];
     tab.exited = false;
+    // no session until the new one's id comes back: the end of the old one (closed by a
+    // restart, or by the instance this one replaced) must not mark the new one as ended
+    tab.sessionId = null;
     const t = term!;
     const onData = (d: Uint8Array) => {
       t.write(d, afterWrite);
@@ -944,6 +949,7 @@
       }
       sid = id;
       tab.sessionId = id;
+      for (const d of earlyReplies.splice(0)) send(d, false);
       // through the paste path: sanitized, and bracketed when the program asks for it
       store.termInsert[id] = (text: string, submit?: boolean) => sid === id && pasteDirect(text, submit);
       // the window may have changed size while the session was opening
@@ -1277,6 +1283,12 @@
     term.onData((d) => {
       const typedKey = keyData !== null && d === keyData;
       keyData = null;
+      // the Windows console asks where the cursor is before the shell starts, and waits for
+      // the answer: replies to output that came before the session's id go out once it's known
+      if (!sid && connecting && !typedKey && d.includes('\x1b')) {
+        if (earlyReplies.length < 16) earlyReplies.push(d);
+        return;
+      }
       if (!sid || exited || asking) return;
       track(d);
       send(d, typedKey || !d.includes('\x1b'));
@@ -1297,8 +1309,12 @@
       setTimeout(() => (bell = false), 180);
     });
     term.onTitleChange((t) => {
-      // whatever runs in the terminal sets this: nothing hidden or reordering in a tab title
-      const title = t.replace(UNSAFE, '').trim();
+      // whatever runs in the terminal sets this: nothing hidden or reordering in a tab title.
+      // The Windows console titles a program by its whole path: the name is enough.
+      const title = t
+        .replace(UNSAFE, '')
+        .trim()
+        .replace(/^[a-z]:\\(?:[^\\]+\\)*([^\\]+?)\.exe\b/i, '$1');
       if (title && tab.kind === 'local' && !owner) tab.title = title.slice(0, 40);
     });
     term.onSelectionChange(() => {

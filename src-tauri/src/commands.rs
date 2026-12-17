@@ -193,6 +193,15 @@ fn local_date() -> String {
             return format!("{:04}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
         }
     }
+    #[cfg(windows)]
+    {
+        // SAFETY: GetLocalTime only writes into `t`, which we own.
+        let mut t: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
+        unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t) };
+        if t.wYear != 0 {
+            return format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay);
+        }
+    }
     // UTC from the Unix day count (civil-from-days)
     let days = wm_core::model::now_ms().div_euclid(86_400_000);
     let z = days + 719_468;

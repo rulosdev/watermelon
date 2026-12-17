@@ -625,6 +625,7 @@ async fn run_remote(
 
 /// The login shell ($SHELL) and the shells of /etc/shells that exist (what chsh
 /// accepts), every path once.
+#[cfg(unix)]
 fn listed_shells() -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     if let Ok(s) = std::env::var("SHELL") {
@@ -643,6 +644,63 @@ fn listed_shells() -> Vec<String> {
     out
 }
 
+/// The shells Windows has, each only if it is there: PowerShell 7, Windows PowerShell,
+/// the Command Prompt, Git Bash, and WSL when it has a distribution. Looked for where
+/// they install, never through PATH or the current folder, so a program that is merely
+/// named like a shell is never one of them. The first is the default.
+#[cfg(windows)]
+fn listed_shells() -> Vec<String> {
+    use std::path::PathBuf;
+    let dir = |var: &str| std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let system = dir("SystemRoot").unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("System32");
+    let mut programs: Vec<PathBuf> = ["ProgramW6432", "ProgramFiles"].iter().filter_map(|v| dir(v)).collect();
+    programs.dedup();
+    let mut found: Vec<PathBuf> = programs.iter().map(|p| p.join(r"PowerShell\7\pwsh.exe")).collect();
+    found.push(system.join(r"WindowsPowerShell\v1.0\powershell.exe"));
+    found.push(system.join("cmd.exe"));
+    found.extend(programs.iter().map(|p| p.join(r"Git\bin\bash.exe")));
+    if crate::win::wsl_installed() {
+        found.push(system.join("wsl.exe"));
+    }
+    let mut out: Vec<String> = Vec::new();
+    for p in found.into_iter().filter(|p| p.is_file()) {
+        let s = p.display().to_string();
+        if !out.contains(&s) {
+            out.push(s);
+        }
+    }
+    if out.is_empty() {
+        out.push(system.join("cmd.exe").display().to_string());
+    }
+    out
+}
+
+/// The shell a local terminal starts when none is chosen.
+#[cfg(unix)]
+fn default_shell() -> String {
+    std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
+}
+
+#[cfg(windows)]
+fn default_shell() -> String {
+    listed_shells().into_iter().next().unwrap_or_else(|| "cmd.exe".into())
+}
+
+/// Arguments for an interactive shell: Git Bash reads its login files, as its own
+/// shortcut does.
+fn shell_args(shell: &str) -> &'static [&'static str] {
+    if cfg!(windows) && shell_name(shell).eq_ignore_ascii_case("bash") { &["-i", "-l"] } else { &[] }
+}
+
+/// A shell's name from its path: `zsh`, `pwsh` (Windows' `.exe` left out).
+pub fn shell_name(path: &str) -> &str {
+    let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    match file.len().checked_sub(4) {
+        Some(i) if file.get(i..).is_some_and(|ext| ext.eq_ignore_ascii_case(".exe")) => &file[..i],
+        _ => file,
+    }
+}
+
 /// Whether a local terminal may start `shell`.
 fn is_listed_shell(shell: &str) -> bool {
     listed_shells().iter().any(|s| s == shell)
@@ -653,7 +711,7 @@ pub fn available_shells() -> Vec<String> {
     let mut out = listed_shells();
     // one entry per shell name, keeping the first path
     let mut seen = std::collections::HashSet::new();
-    out.retain(|p| seen.insert(p.rsplit('/').next().unwrap_or(p).to_string()));
+    out.retain(|p| seen.insert(shell_name(p).to_string()));
     out
 }
 
@@ -691,18 +749,19 @@ pub fn open_local(
     // just any program.
     let shell = match shell.filter(|s| !s.trim().is_empty()) {
         Some(s) if is_listed_shell(&s) => s,
-        Some(s) => return Err(Error::Invalid(format!("{s} is not one of this computer's shells (see /etc/shells)"))),
-        None => std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()),
+        Some(s) => return Err(Error::Invalid(format!("{s} is not one of this computer's shells{}", if cfg!(unix) { " (see /etc/shells)" } else { "" }))),
+        None => default_shell(),
     };
     let pty = native_pty_system()
         .openpty(PtySize { rows: rows.max(1) as u16, cols: cols.max(2) as u16, pixel_width: 0, pixel_height: 0 })
         .map_err(|e| Error::Other(format!("could not open a terminal: {e}")))?;
     let home = crate::paths::home_dir();
     let dir = cwd
-        .map(|c| if let Some(rest) = c.strip_prefix("~") { home.join(rest.trim_start_matches('/')) } else { std::path::PathBuf::from(c) })
+        .map(|c| if let Some(rest) = c.strip_prefix("~") { home.join(rest.trim_start_matches(['/', '\\'])) } else { std::path::PathBuf::from(c) })
         .filter(|p| p.is_dir())
         .unwrap_or(home);
     let mut cmd = CommandBuilder::new(&shell);
+    cmd.args(shell_args(&shell));
     cmd.cwd(&dir);
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
@@ -720,12 +779,24 @@ pub fn open_local(
     let last_output = Arc::new(Mutex::new(Instant::now()));
     let log = LogSlot::default();
     let out = spawn_pump(&rt, core.clone(), id.clone(), output, log.clone());
+    // ConPTY keeps the output open after the shell exits, until the pseudo console is
+    // closed: on Windows the shell itself is watched, and its exit closes the terminal.
+    #[cfg(windows)]
+    {
+        let (child, tx) = (child.clone(), tx.clone());
+        std::thread::spawn(move || {
+            while matches!(child.lock().unwrap().try_wait(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            let _ = tx.send(Input::Close);
+        });
+    }
     core.terminals.insert(Session {
         info: SessionInfo {
             id: id.clone(),
             kind: "local".into(),
             host_id: None,
-            title: shell.rsplit('/').next().unwrap_or(&shell).to_string(),
+            title: shell_name(&shell).to_string(),
             cwd: Some(dir.display().to_string()),
             pid,
             shell: Some(shell.clone()),
@@ -738,8 +809,10 @@ pub fn open_local(
 
     if let Some(c) = command.filter(|c| !c.trim().is_empty()) {
         // Typed into the shell so the user's aliases and functions apply, and the shell
-        // stays open after the command ends.
-        let _ = writer.write_all(format!("{c}\n").as_bytes());
+        // stays open after the command ends. Enter is a carriage return in a Windows
+        // console.
+        let enter = if cfg!(windows) { "\r" } else { "\n" };
+        let _ = writer.write_all(format!("{c}{enter}").as_bytes());
     }
 
     // reader thread
@@ -972,5 +1045,75 @@ mod tests {
             assert!(ours.ends_with("\x1b]133;C\x07"), "{shell}: a command start mark: {ours:?}");
         }
         assert!(ran > 0, "no shell to test with");
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::shell_name;
+
+    #[test]
+    fn shell_names() {
+        assert_eq!(shell_name("/usr/bin/zsh"), "zsh");
+        assert_eq!(shell_name(r"C:\Program Files\PowerShell\7\pwsh.exe"), "pwsh");
+        assert_eq!(shell_name(r"C:\Windows\System32\CMD.EXE"), "CMD");
+        assert_eq!(shell_name("fish"), "fish");
+        assert_eq!(shell_name(".exe"), "");
+    }
+
+    /// The shells Windows offers are files at their install places, and only those start.
+    #[cfg(windows)]
+    #[test]
+    fn windows_shells() {
+        use super::{available_shells, is_listed_shell};
+        let shells = available_shells();
+        assert!(shells.iter().all(|s| std::path::Path::new(s).is_file() && is_listed_shell(s)), "{shells:?}");
+        assert!(shells.iter().any(|s| shell_name(s).eq_ignore_ascii_case("cmd")), "{shells:?}");
+        for s in ["cmd.exe", "pwsh", r"C:\Windows\System32\notepad.exe", ""] {
+            assert!(!is_listed_shell(s), "{s}");
+        }
+    }
+
+    /// Windows: a local shell runs in a pseudo console and shows what it prints, and its
+    /// exit ends the session by itself, with its exit code.
+    #[cfg(windows)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn windows_local_shell_runs_and_ends() {
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+
+        use crate::events::{Event, EventSink};
+
+        struct Exits(Mutex<Vec<(Option<u32>, String)>>);
+        impl EventSink for Exits {
+            fn emit(&self, e: Event) {
+                if let Event::TerminalExit { code, reason, .. } = e {
+                    self.0.lock().unwrap().push((code, reason));
+                }
+            }
+        }
+        let d = tempfile::tempdir().unwrap();
+        let exits = Arc::new(Exits(Mutex::new(Vec::new())));
+        let core = crate::Core::new(crate::paths::Paths::at(d.path()), exits.clone()).unwrap();
+        let cmd = super::listed_shells().into_iter().find(|s| shell_name(s).eq_ignore_ascii_case("cmd")).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let into = seen.clone();
+        // The empty substring makes the printed line differ from the typed one.
+        let typed = "echo wm-%COMSPEC:~0,0%ok & exit 7";
+        let id = super::open_local(&core, 80, 24, Some(cmd), None, Some(typed.into()), Arc::new(move |b| into.lock().unwrap().extend(b))).unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        let mut answered = false;
+        while exits.0.lock().unwrap().is_empty() && Instant::now() < until {
+            // The console asks where the cursor is and waits for the answer, which xterm.js
+            // gives in the app.
+            if !answered && seen.lock().unwrap().windows(4).any(|w| w == b"\x1b[6n") {
+                core.terminals.write(&id, b"\x1b[1;1R".to_vec()).unwrap();
+                answered = true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let shown = String::from_utf8_lossy(&seen.lock().unwrap()).into_owned();
+        assert!(shown.contains("wm-ok"), "{shown:?}");
+        assert_eq!(*exits.0.lock().unwrap(), [(Some(7), "exited".to_string())]);
     }
 }

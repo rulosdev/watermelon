@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use russh::client::{self, AuthResult, KeyboardInteractiveAuthResponse};
 use russh::keys::agent::AgentIdentity;
-use russh::keys::agent::client::AgentClient;
 use russh::keys::{Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
 use russh::{ChannelMsg, Disconnect, MethodKind, MethodSet, Preferred, cipher, compression, kex};
 use russh_sftp::client::SftpSession;
@@ -327,7 +326,7 @@ impl AgentState {
 
 /// The comment the local agent has for a key, to name it in the prompt.
 async fn agent_key_comment(blob: &[u8]) -> Option<String> {
-    let mut agent = AgentClient::connect_env().await.ok()?;
+    let mut agent = crate::sysagent::client().await.ok()?;
     let ids = tokio::time::timeout(Duration::from_secs(5), agent.request_identities()).await.ok()?.ok()?;
     ids.into_iter().find_map(|id| match id {
         AgentIdentity::PublicKey { key, comment } if key.to_bytes().ok().as_deref() == Some(blob) => Some(comment),
@@ -416,7 +415,6 @@ impl client::Handler for Client {
         if !self.agent_forwarding {
             return Ok(());
         }
-        let Ok(sock) = std::env::var("SSH_AUTH_SOCK") else { return Ok(()) };
         if self.agent.channels.fetch_add(1, Ordering::SeqCst) >= MAX_AGENT_CHANNELS {
             self.agent.channels.fetch_sub(1, Ordering::SeqCst);
             return Ok(());
@@ -429,7 +427,7 @@ impl client::Handler for Client {
         // connection (terminals, transfers) never waits for the user.
         tokio::spawn(async move {
             let _slot = slot;
-            let Ok(local) = tokio::net::UnixStream::connect(sock).await else {
+            let Ok(local) = crate::sysagent::connect().await else {
                 drop(reply);
                 return;
             };
@@ -1458,7 +1456,7 @@ async fn authenticate(core: &Arc<Core>, handle: &mut client::Handle<Client>, r: 
     if r.use_agent
         && allows(&methods, MethodKind::PublicKey)
         && publickey_tries < max_tries
-        && let Ok(mut agent) = AgentClient::connect_env().await
+        && let Ok(mut agent) = crate::sysagent::client().await
     {
         let mut ids: Vec<(PublicKey, String)> = agent
             .request_identities()

@@ -6038,6 +6038,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
  "tokio",
+ "windows-sys 0.61.2",
  "wm-core",
  "zbus 5.19.0",
  "zeroize",
@@ -6539,6 +6540,7 @@ dependencies = [
  "hmac",
  "libc",
  "log",
+ "pageant",
  "portable-pty",
  "qrcode",
  "russh",
@@ -6553,6 +6555,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "uuid",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

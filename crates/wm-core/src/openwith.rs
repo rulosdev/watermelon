@@ -17,11 +17,16 @@
 //! file opens only when no view of it is executable-capable, the desktop's type is a
 //! document, image, audio or video type, and the other views agree with it. Everything
 //! else is refused, and the UI offers to download the file instead.
+//!
+//! Windows picks the app from the extension alone, so there the desktop's type comes from
+//! a fixed list of extensions (`WINDOWS_TYPES`), and the content is still sniffed.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+#[cfg(not(windows))]
 use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
 use std::time::Duration;
 
 use serde::Serialize;
@@ -315,6 +320,7 @@ pub fn decide(db: &MimeDb, desktop: Option<&str>, others: &[&str]) -> Verdict {
 
 /// Classifies a local file (`sniffed` is [`sniff`] on its bytes). Never runs or opens
 /// the file: the tools only read it.
+#[cfg(not(windows))]
 pub async fn classify(path: &Path, sniffed: Option<&str>) -> Verdict {
     // An absolute path never starts with '-', so no tool reads it as an option.
     let Ok(abs) = std::path::absolute(path) else {
@@ -340,7 +346,122 @@ pub async fn classify(path: &Path, sniffed: Option<&str>) -> Verdict {
     decide(&db, desktop.as_deref(), &others)
 }
 
+/// Classifies a local file (`sniffed` is [`sniff`] on its bytes) by its extension, the
+/// way Windows picks the app. Never runs or opens the file.
+#[cfg(windows)]
+pub async fn classify(path: &Path, sniffed: Option<&str>) -> Verdict {
+    decide(&MimeDb::default(), windows_type(path), &sniffed.into_iter().collect::<Vec<_>>())
+}
+
+/// The types Windows' default apps get, by extension: documents, images, audio, video and
+/// text that open in a viewer or an editor. Some extensions that are text elsewhere run
+/// as programs on Windows (.js, .vbs, .wsf, .ps1, .bat, .cmd, .py with Python
+/// installed): none of those is here, and neither are macro-enabled Office files.
+#[cfg(any(windows, test))]
+const WINDOWS_TYPES: &[(&str, &str)] = &[
+    ("txt", "text/plain"),
+    ("log", "text/plain"),
+    ("ini", "text/plain"),
+    ("conf", "text/plain"),
+    ("cfg", "text/plain"),
+    ("md", "text/markdown"),
+    ("markdown", "text/markdown"),
+    ("csv", "text/csv"),
+    ("tsv", "text/tab-separated-values"),
+    ("diff", "text/x-patch"),
+    ("patch", "text/x-patch"),
+    ("html", "text/html"),
+    ("htm", "text/html"),
+    ("css", "text/css"),
+    ("svg", "image/svg+xml"),
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("jfif", "image/jpeg"),
+    ("gif", "image/gif"),
+    ("bmp", "image/bmp"),
+    ("webp", "image/webp"),
+    ("ico", "image/vnd.microsoft.icon"),
+    ("tif", "image/tiff"),
+    ("tiff", "image/tiff"),
+    ("heic", "image/heic"),
+    ("heif", "image/heif"),
+    ("avif", "image/avif"),
+    ("mp3", "audio/mpeg"),
+    ("wav", "audio/wav"),
+    ("flac", "audio/flac"),
+    ("ogg", "audio/ogg"),
+    ("oga", "audio/ogg"),
+    ("opus", "audio/opus"),
+    ("m4a", "audio/mp4"),
+    ("aac", "audio/aac"),
+    ("wma", "audio/x-ms-wma"),
+    ("mid", "audio/midi"),
+    ("midi", "audio/midi"),
+    ("mp4", "video/mp4"),
+    ("m4v", "video/x-m4v"),
+    ("mkv", "video/x-matroska"),
+    ("webm", "video/webm"),
+    ("mov", "video/quicktime"),
+    ("avi", "video/x-msvideo"),
+    ("wmv", "video/x-ms-wmv"),
+    ("mpg", "video/mpeg"),
+    ("mpeg", "video/mpeg"),
+    ("3gp", "video/3gpp"),
+    ("pdf", "application/pdf"),
+    ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    ("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    ("pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+    ("odt", "application/vnd.oasis.opendocument.text"),
+    ("ods", "application/vnd.oasis.opendocument.spreadsheet"),
+    ("odp", "application/vnd.oasis.opendocument.presentation"),
+];
+
+/// Extensions Windows runs, installs or follows instead of opening, named by a type of
+/// [`DENY`] so the refusal says why. Any other extension missing from [`WINDOWS_TYPES`]
+/// is refused too.
+#[cfg(any(windows, test))]
+const WINDOWS_RUNS: &[(&str, &str)] = &[
+    ("exe", "application/x-msdownload"),
+    ("com", "application/x-msdownload"),
+    ("scr", "application/x-msdownload"),
+    ("pif", "application/x-msdownload"),
+    ("cpl", "application/x-msdownload"),
+    ("msi", "application/x-msi"),
+    ("msp", "application/x-msi"),
+    ("msix", "application/x-ms-application"),
+    ("appx", "application/x-ms-application"),
+    ("appinstaller", "application/x-ms-application"),
+    ("application", "application/x-ms-application"),
+    ("appref-ms", "application/x-ms-application"),
+    ("bat", "application/x-bat"),
+    ("cmd", "application/x-bat"),
+    ("ps1", "application/x-powershell"),
+    ("psm1", "application/x-powershell"),
+    ("vbs", "text/vbscript"),
+    ("vbe", "text/vbscript"),
+    ("js", "text/jscript"),
+    ("jse", "text/jscript"),
+    ("wsf", "text/jscript"),
+    ("wsh", "text/jscript"),
+    ("hta", "application/hta"),
+    ("lnk", "application/x-ms-shortcut"),
+    ("url", "application/x-mswinurl"),
+    ("reg", "text/x-ms-regedit"),
+    ("jar", "application/java-archive"),
+    ("py", "text/x-python"),
+    ("pyw", "text/x-python"),
+];
+
+/// The type Windows goes by for `path`: its extension's, case ignored.
+#[cfg(any(windows, test))]
+fn windows_type(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    WINDOWS_RUNS.iter().chain(WINDOWS_TYPES).find(|(e, _)| *e == ext).map(|(_, t)| *t)
+}
+
 /// gio's type by name alone and its combined type.
+#[cfg(not(windows))]
 async fn gio_types(file: &OsStr) -> (Option<String>, Option<String>) {
     let Some(out) = run("gio", &[OsStr::new("info"), OsStr::new("-a"), OsStr::new("standard::fast-content-type,standard::content-type"), file]).await else {
         return (None, None);
@@ -349,12 +470,14 @@ async fn gio_types(file: &OsStr) -> (Option<String>, Option<String>) {
     (attr("standard::fast-content-type:"), attr("standard::content-type:"))
 }
 
+#[cfg(not(windows))]
 async fn first_line(program: &str, args: &[&OsStr]) -> Option<String> {
     run(program, args).await.and_then(|o| o.lines().next().and_then(mime_like))
 }
 
 /// Runs a query tool with a deadline and a small output cap. None when it is missing,
 /// fails or hangs.
+#[cfg(not(windows))]
 async fn run(program: &str, args: &[&OsStr]) -> Option<String> {
     use tokio::io::AsyncReadExt;
     let mut child = tokio::process::Command::new(program)
@@ -375,6 +498,7 @@ async fn run(program: &str, args: &[&OsStr]) -> Option<String> {
 }
 
 /// `type/subtype` in lower case, or None for anything else (errors, empty output).
+#[cfg(any(not(windows), test))]
 fn mime_like(s: &str) -> Option<String> {
     let s = s.trim();
     let ok = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || "!#$&^_.+-".contains(c));
@@ -498,6 +622,37 @@ mod tests {
         assert_eq!(mime_like("error: no such file"), None);
         assert_eq!(mime_like(""), None);
         assert_eq!(mime_like("a/b c"), None);
+    }
+
+    /// Windows goes by the extension: documents and media open, programs, scripts and
+    /// unknown types don't, and content that is a program is refused whatever its name.
+    #[test]
+    fn windows_opens_by_extension() {
+        let pe: &[u8] = b"MZ\x90\x00\x03\x00\x00\x00";
+        let cases: [(&str, Option<&str>, bool); 13] = [
+            ("report.PDF", None, true),
+            ("notes.txt", None, true),
+            ("photo.jpeg", None, true),
+            ("song.mp3", None, true),
+            ("sheet.xlsx", None, true),
+            ("notes.txt", sniff(pe), false),
+            ("setup.exe", None, false),
+            ("run.bat", None, false),
+            ("tool.js", None, false),
+            ("macro.docm", None, false),
+            ("script.ps1", None, false),
+            ("no-extension", None, false),
+            ("archive.zip", None, false),
+        ];
+        let db = MimeDb::default();
+        for (name, sniffed, want) in cases {
+            let v = decide(&db, windows_type(Path::new(name)), &sniffed.into_iter().collect::<Vec<_>>());
+            assert_eq!(v.refused.is_none(), want, "{name}: {v:?}");
+        }
+        assert!(decide(&db, windows_type(Path::new("run.cmd")), &[]).refused.unwrap().contains("can run code"));
+        // every type the list opens is one the policy allows
+        assert!(WINDOWS_TYPES.iter().all(|(_, t)| is_allowed(t) && !is_denied(t)));
+        assert!(WINDOWS_RUNS.iter().all(|(_, t)| is_denied(t)));
     }
 
     /// Asks this machine's real tools about harmless files. The files are only queried,

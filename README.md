@@ -2,8 +2,6 @@
 
 A fast, private SSH and SFTP client. Terminals and files side by side, an encrypted vault, strict host keys, tunnels and a pipelined transfer engine. No account, no telemetry.
 
-Linux first; built with Rust and [Tauri 2](https://v2.tauri.app) so macOS, Windows and mobile can follow.
-
 ## Features
 
 - **Terminals**
@@ -44,7 +42,7 @@ Linux first; built with Rust and [Tauri 2](https://v2.tauri.app) so macOS, Windo
 - **Isolation:** the Rust core owns every secret. The webview gets IDs and display data only.
 - **The secure prompt window:** secrets and trust decisions never go through the main window.
   - Typed there: the master password (unlock, setup, change, and before exporting a private key or removing the recovery key), the recovery key, SSH passwords, passphrases and one-time codes.
-  - Shown there, once: the recovery key, with a Copy button that marks the copy as a password (clipboard managers like Klipper skip it) and clears it later if it is still ours.
+  - Shown there, once: the recovery key, with a Copy button that marks the copy as a password (clipboard managers like Klipper skip it; on Windows it stays out of the clipboard history and the cloud clipboard) and clears it later if it is still ours.
   - Decided there: host keys and other trust questions such as agent use. The core checks every answer itself.
   - Each prompt window can read and answer its own prompt and nothing else: its capability allows only that, and every command checks the caller's window against the prompt.
 - **Vault:** Argon2id (t=3, p=4, 64 MiB) → XChaCha20-Poly1305, with the header (KDF parameters, salts, the recovery public key) bound into the encryption, so an edited header doesn't open. Changing the password, recovering, and replacing or removing the recovery key make a new data key: an old copy of the file with an old password or recovery key opens only that old copy (one exception, below). Each save binds the vault's two parts (data and sync membership) together, so they can't be mixed with older ones. The vault's keys stay out of swap, and saved passwords and keys are wiped from memory when the vault locks. Files are written atomically with mode 0600. Auto-lock after idle time (only your own input counts), before the computer sleeps and when the screen locks. No core dumps.
@@ -79,7 +77,7 @@ Linux first; built with Rust and [Tauri 2](https://v2.tauri.app) so macOS, Windo
   - Linked folders are never followed. Uploads skip links inside folders, and anything that isn't a regular file.
   - Every write goes through a temp file and a rename. Temp files are created exclusively under unguessable names, owner-only and never through a link, and get their mode on the open file.
   - Downloads lose execute bits unless "Keep executable permission" is on.
-  - "Open with local app" opens only documents, images, audio and video. It checks the type by name and by content, as the desktop sees it, and refuses programs and scripts. Copies are deleted at the next lock or start once nothing watches them for saves. Edits that never reached the server are never deleted: they are kept in "Watermelon recovered edits" in Downloads.
+  - "Open with local app" opens only documents, images, audio and video. It checks the type by name and by content, as the desktop sees it (on Windows, which picks the app by extension, against a fixed list of document and media extensions), and refuses programs and scripts. Copies are deleted at the next lock or start once nothing watches them for saves. Edits that never reached the server are never deleted: they are kept in "Watermelon recovered edits" in Downloads.
   - Saving with sudo writes the file a link points to, never through a link, and refuses folders that other users can change.
   - Recursive delete and permission changes use the server's GNU `rm` and `chmod` when they are there, so swapping a folder for a link mid-way can't redirect them.
 - **Imports and backups:**
@@ -92,7 +90,7 @@ See [`../FEATURES.md`](../FEATURES.md) for the full specification.
 
 ## Development
 
-Requirements: Rust (stable), Node.js, and the Tauri Linux prerequisites (`webkit2gtk-4.1`, `libsoup3`, `librsvg`).
+Requirements: Rust (stable), Node.js, and the Tauri prerequisites: on Linux `webkit2gtk-4.1`, `libsoup3` and `librsvg`; on Windows the Visual Studio C++ Build Tools and WebView2 (built into Windows 10 and 11).
 
 ```sh
 npm ci --ignore-scripts
@@ -126,6 +124,8 @@ npm run tauri build -- --bundles deb,rpm
 ```
 
 `npm run tauri build` with no flag also makes an AppImage. For that, the Tauri CLI downloads `linuxdeploy` the first time.
+
+On Windows, `npm run tauri build` makes an installer that installs for the current user, without administrator rights (`target/release/bundle/nsis/`). The Tauri CLI downloads NSIS the first time.
 
 ## Layout
 

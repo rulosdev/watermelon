@@ -7,6 +7,9 @@
   import { tick } from 'svelte';
   import { fadeOut, flip } from '../lib/motion';
   import { binding, pretty } from '../lib/keys';
+  import { baseName } from '../sections/parts/SftpFiles';
+
+  const shellName = (path: string): string => baseName(path).replace(/\.exe$/i, '');
 
   let dragId = $state<string | null>(null);
   /** Tabs hidden past either edge of the strip: shows the edge fades and the list button. */
@@ -130,7 +133,7 @@
     store.openMenu(at, [
       { header: t('app.tabs.newTab') },
       { label: t('app.localTerminal'), icon: 'term', kbd: pretty(binding(store.settings, 'newLocal')), run: () => store.openLocal() },
-      ...shells.slice(0, 6).map((s) => ({ label: t('app.tabs.localShell', { shell: s.split('/').pop() }), icon: 'term', run: () => store.openLocal({ shell: s, title: s.split('/').pop() }) })),
+      ...shells.slice(0, 6).map((s) => ({ label: t('app.tabs.localShell', { shell: shellName(s) }), icon: 'term', run: () => store.openLocal({ shell: s, title: shellName(s) }) })),
       { separator: true },
       { label: t('app.tabs.connectHost'), icon: 'search', kbd: pretty(binding(store.settings, 'palette')), run: () => (store.paletteOpen = true) },
       { label: t('app.tabs.newHost'), icon: 'plus', run: () => store.newHost() },

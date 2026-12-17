@@ -2,7 +2,9 @@
 //!
 //! Start the throwaway server first: `scripts/e2e-sshd.sh` (127.0.0.1:2222, its own keys
 //! under target/e2e-sshd/), then run `WM_E2E=1 cargo test -p wm-core --test e2e_ssh`.
-//! Without WM_E2E=1 the test is skipped.
+//! Without WM_E2E=1 the test is skipped. Unix only, like the script, the local shell and
+//! the permission checks.
+#![cfg(unix)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

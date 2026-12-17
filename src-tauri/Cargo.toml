@@ -34,5 +34,22 @@ gtk = "0.18"
 # logind's PrepareForSleep signal (lock on sleep); already used by the single-instance plugin.
 zbus = "5.9"
 
+[target.'cfg(windows)'.dependencies]
+# The clipboard for secrets (kept out of the clipboard history), lock on sleep and on the
+# screen lock, the local date and crash reports without the heap; the same windows-sys
+# the rest of the tree uses.
+windows-sys = { version = "0.61.2", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_System_DataExchange",
+  "Win32_System_ErrorReporting",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_SystemInformation",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
 [build-dependencies]
 tauri-build = { version = "2", features = ["isolation"] }
