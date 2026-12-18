@@ -1582,22 +1582,25 @@ const MAX_BACKUP_FILE: u64 = 256 * 1024 * 1024;
 
 pub async fn import_apply(core: &Arc<Core>, sel: ImportSelection) -> Result<ImportReport> {
     let mut report = ImportReport::default();
-    // keys first, so imported hosts can point at them
+    // keys first, so imported hosts can point at them (by crate::paths::same_file_key)
     let mut key_by_path: HashMap<String, Id> = HashMap::new();
     for p in &sel.key_paths {
         match key_import_file(core, p, None).await {
             Ok(r) => {
                 report.keys_added += 1;
-                key_by_path.insert(p.clone(), r.id);
+                key_by_path.insert(crate::paths::same_file_key(p), r.id);
             }
             Err(Error::Invalid(m)) if m.contains("already in the vault") => {
-                if let Ok(Some(id)) = core.read(|d| d.keys.iter().find(|k| k.source_path.as_deref() == Some(p.as_str())).map(|k| k.id.clone())) {
-                    key_by_path.insert(p.clone(), id);
-                }
                 report.skipped.push(format!("{p}: already imported"));
             }
             Err(e) => report.skipped.push(format!("{p}: {e}")),
         }
+    }
+    // A key already in the vault, which the import offers unticked, still serves the hosts
+    // whose IdentityFile is the file it came from.
+    let in_vault = core.read(|d| d.keys.iter().filter_map(|k| Some((k.source_path.clone()?, k.id.clone()))).collect::<Vec<_>>())?;
+    for (path, id) in in_vault {
+        key_by_path.entry(crate::paths::same_file_key(&path)).or_insert(id);
     }
     let existing = core.read(|d| d.hosts.clone())?;
     // Reading and parsing the files is blocking work, and a large config takes a moment.
@@ -1623,18 +1626,7 @@ pub async fn import_apply(core: &Arc<Core>, sel: ImportSelection) -> Result<Impo
     })
     .await
     .map_err(|e| Error::Other(e.to_string()))?;
-    // link IdentityFile notes to imported keys
-    let home = crate::paths::home_dir();
-    for h in new_hosts.iter_mut() {
-        for line in h.notes.lines() {
-            if let Some(path) = line.strip_prefix("IdentityFile: ") {
-                let full = if let Some(rest) = path.strip_prefix("~/") { home.join(rest).display().to_string() } else { path.to_string() };
-                if let Some(id) = key_by_path.get(&full).or(key_by_path.get(path)) {
-                    h.auth.key_id = Some(id.clone());
-                }
-            }
-        }
-    }
+    link_identity_files(&mut new_hosts, &key_by_path);
     // These sources have no archived hosts of their own: every archived one is the
     // importer's doing (a proxy it couldn't bring along).
     let archived: HashSet<Id> = new_hosts.iter().filter(|h| h.archived).map(|h| h.id.clone()).collect();
@@ -1647,6 +1639,18 @@ pub async fn import_apply(core: &Arc<Core>, sel: ImportSelection) -> Result<Impo
     })?;
     core.update_settings(|s| s.onboarded = true)?;
     Ok(report)
+}
+
+/// Points each host at the vault key that its `IdentityFile` notes name, by the file the
+/// key was read from (`key_by_path` is keyed by [`crate::paths::same_file_key`]). With
+/// several, the last one found wins.
+fn link_identity_files(hosts: &mut [Host], key_by_path: &HashMap<String, Id>) {
+    for h in hosts.iter_mut() {
+        let found = h.notes.lines().rev().filter_map(|l| l.strip_prefix("IdentityFile: ")).find_map(|p| key_by_path.get(&crate::paths::same_file_key(p))).cloned();
+        if let Some(id) = found {
+            h.auth.key_id = Some(id);
+        }
+    }
 }
 
 /// Imports hosts from a file: Watermelon JSON export or CSV. The file may come from anyone,
@@ -2753,6 +2757,24 @@ fn read_local_bounded(p: &Path, max: u64) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ssh_config gives `~/.ssh/id` as home joined with ".ssh/id" (on Windows
+    /// `C:\Users\me\.ssh/id`), while the key scan reports the file as the system spells it.
+    #[test]
+    fn imported_hosts_get_the_key_their_identity_file_names() {
+        let on_disk = crate::paths::home_dir().join(".ssh").join("id_prisma").to_string_lossy().into_owned();
+        let from_config = crate::paths::home_dir().join(".ssh/id_prisma").to_string_lossy().into_owned();
+        let keys = HashMap::from([(crate::paths::same_file_key(&on_disk), "key-prisma".to_string())]);
+        let mut hosts = vec![
+            Host { id: "na1".into(), notes: format!("IdentityFile: {from_config}"), ..Default::default() },
+            Host { id: "na2".into(), notes: "IdentityFile: ~/.ssh/id_prisma\nIdentitiesOnly: yes".into(), ..Default::default() },
+            Host { id: "other".into(), notes: "IdentityFile: ~/.ssh/id_other".into(), ..Default::default() },
+        ];
+        link_identity_files(&mut hosts, &keys);
+        assert_eq!(hosts[0].auth.key_id.as_deref(), Some("key-prisma"));
+        assert_eq!(hosts[1].auth.key_id.as_deref(), Some("key-prisma"));
+        assert_eq!(hosts[2].auth.key_id, None);
+    }
 
     /// The same rule as `stripControls` in src/lib/run.ts: line breaks become LF, tab and
     /// LF stay, everything on the shared list goes.

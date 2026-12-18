@@ -154,6 +154,46 @@ pub fn home_dir() -> PathBuf {
     directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf()).unwrap_or_else(|| PathBuf::from("/"))
 }
 
+/// `path` in a form two spellings of one file share, to compare paths (never to open
+/// one): a leading `~/` is the home folder, and on Windows `/` and `\` are the same
+/// separator and letter case doesn't count. ssh_config's `IdentityFile ~/.ssh/id` reads
+/// as `C:\Users\me\.ssh/id` there, while the key found on disk is `C:\Users\me\.ssh\id`.
+pub fn same_file_key(path: &str) -> String {
+    let tilde = path.strip_prefix("~/").or_else(|| if cfg!(windows) { path.strip_prefix(r"~\") } else { None });
+    let full = match tilde {
+        Some(rest) => home_dir().join(rest),
+        None => PathBuf::from(path),
+    };
+    let normal: PathBuf = plain(&full).components().collect();
+    let key = normal.to_string_lossy().into_owned();
+    if cfg!(windows) { key.to_lowercase() } else { key }
+}
+
+#[cfg(test)]
+mod same_file_tests {
+    use super::{home_dir, same_file_key};
+
+    #[test]
+    fn tilde_and_separators_name_the_same_file() {
+        let on_disk = home_dir().join(".ssh").join("id_prisma");
+        assert_eq!(same_file_key("~/.ssh/id_prisma"), same_file_key(&on_disk.to_string_lossy()));
+        assert_eq!(same_file_key(&home_dir().join(".ssh/id_prisma").to_string_lossy()), same_file_key(&on_disk.to_string_lossy()));
+        assert_eq!(same_file_key("/keys//team/./id"), same_file_key("/keys/team/id"));
+        assert_ne!(same_file_key("~/.ssh/id_prisma"), same_file_key("~/.ssh/id_prisma.old"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_paths_match_whatever_the_slash_or_case() {
+        let key = same_file_key(r"C:\Users\me\.ssh\id_prisma");
+        for same in [r"C:\Users\me\.ssh/id_prisma", "C:/Users/me/.ssh/id_prisma", r"c:\users\ME\.ssh\ID_PRISMA", r"\\?\C:\Users\me\.ssh\id_prisma"] {
+            assert_eq!(same_file_key(same), key, "{same}");
+        }
+        assert_eq!(same_file_key(r"~\.ssh\id_prisma"), same_file_key("~/.ssh/id_prisma"));
+        assert_ne!(same_file_key(r"D:\Users\me\.ssh\id_prisma"), key);
+    }
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use std::path::Path;
