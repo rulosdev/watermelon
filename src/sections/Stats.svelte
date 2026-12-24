@@ -428,11 +428,11 @@
                 {#if busySvc === svc.name}
                   <span class="spinner"></span>
                 {:else if svc.state === 'active'}
-                  <button class="btn ghost sm" onclick={() => service(svc, 'restart')} disabled={!!busySvc}><Icon name="sync" size={12} />{t('stats.service.verb.restart')}</button>
+                  <button class="btn ghost sm act" onclick={() => service(svc, 'restart')} disabled={!!busySvc}><Icon name="sync" size={12} />{t('stats.service.verb.restart')}</button>
                 {:else}
-                  <button class="btn ghost sm" onclick={() => service(svc, 'start')} disabled={!!busySvc}><Icon name="play" size={12} />{t('stats.service.verb.start')}</button>
+                  <button class="btn ghost sm act" onclick={() => service(svc, 'start')} disabled={!!busySvc}><Icon name="play" size={12} />{t('stats.service.verb.start')}</button>
                 {/if}
-                <button class="btn ghost sm" onclick={() => showLogs(svc)}>{t('stats.service.logs')}</button>
+                <button class="btn ghost sm lg" onclick={() => showLogs(svc)}>{t('stats.service.logs')}</button>
                 <button class="iconbtn" title={t('stats.more')} onclick={(e) => svcMenu(e, svc)}><Icon name="more" size={14} /></button>
               </div>
             {:else}
@@ -529,7 +529,7 @@
   .tile .val small { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
   .r1 { display: flex; gap: 14px; height: 196px; flex: none; min-height: 0; }
   .chartc { flex: 1.45; }
-  .svcs { flex: 1; }
+  .svcs { flex: 1; container: services / inline-size; }
   .chart { flex: 1; min-height: 0; padding: 12px 12px 8px; display: flex; align-items: flex-end; }
   .wait { margin: auto; font-size: 12px; }
   .svcs .scroll { flex: 1; }
@@ -538,6 +538,13 @@
   .sn { min-width: 0; }
   .sn b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sn small { display: block; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* In a narrow card the name stays and the buttons go one by one: the ⋯ menu has them all. */
+  @container services (max-width: 400px) {
+    .svc .lg { display: none; }
+  }
+  @container services (max-width: 320px) {
+    .svc .act { display: none; }
+  }
   .r2 { display: flex; gap: 14px; flex: 1; min-height: 200px; }
   .disks { flex: 1; }
   .procs { flex: 1.6; }

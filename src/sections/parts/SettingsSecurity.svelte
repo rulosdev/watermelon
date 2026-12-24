@@ -198,13 +198,6 @@
         <span class="chip ok">{t('common.state.off')}</span>
       </div>
       <div class="opt">
-        <div class="t"><b>{t('settings.security.crashReports')}</b><small>{t('settings.security.crashReportsHint')}</small></div>
-        <select class="input" value={sec.crashReports} onchange={(e) => setSec('crashReports', e.currentTarget.value as T.SecuritySettings['crashReports'])} aria-label={t('settings.security.crashReports')}>
-          <option value="ask">{t('settings.security.crashAsk')}</option>
-          <option value="never">{t('settings.security.crashNever')}</option>
-        </select>
-      </div>
-      <div class="opt">
         <div class="t"><b>{t('settings.security.updates')}</b><small>{t('settings.security.updatesHint')}</small></div>
         <button class="toggle" class:on={sec.checkUpdates} role="switch" aria-checked={sec.checkUpdates} aria-label={t('settings.security.updates')} onclick={toggleUpdates}></button>
       </div>

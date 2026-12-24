@@ -116,7 +116,15 @@ export interface Toast {
   kind: 'info' | 'success' | 'warning' | 'error';
   title: string;
   body?: string;
-  action?: { label: string; run: () => void };
+  /** `undoesDelete`: the button is the only way back from a delete. */
+  action?: { label: string; run: () => void; undoesDelete?: boolean };
+}
+
+/** How long a toast stays up, in ms: longer with a button to reach, longest when it is the
+ *  only way back. The count stops while it is pointed at or focused (see Overlays.svelte). */
+export function toastTime(toast: Toast): number {
+  if (toast.action) return toast.action.undoesDelete ? 30_000 : 12_000;
+  return toast.kind === 'error' ? 9000 : 5000;
 }
 
 export interface AskOptions {
@@ -209,6 +217,8 @@ class Store {
   agents = $state<T.AgentSession[]>([]);
   conn = $state<Record<string, { state: T.ConnState; message: string | null }>>({});
   details = $state<Record<string, T.ConnectionDetails>>({});
+  /** Milliseconds to each connected host and back, as last measured. */
+  latency = $state<Record<string, number | null>>({});
   termState = $state<Record<string, T.ConnState>>({});
 
   tabs = $state<Tab[]>([]);
@@ -429,6 +439,7 @@ class Store {
     switch (e.type) {
       case 'connectionState': {
         this.conn[e.hostId] = { state: e.state, message: e.message };
+        if (e.state !== 'connected') delete this.latency[e.hostId];
         if (e.state === 'connected') {
           api
             .connectionsList()
@@ -447,6 +458,9 @@ class Store {
         }
         break;
       }
+      case 'latency':
+        this.latency[e.hostId] = e.latencyMs;
+        break;
       // Secure prompts are answered in their own window; asked again (a wrong password),
       // the same id comes back, so these replace by id instead of adding.
       case 'hostKeyPrompt':
@@ -545,6 +559,9 @@ class Store {
   /** The app stays mounted under the lock screen (sessions and unsaved edits survive);
    *  only data from the vault and floating UI go away. The host editor draft is kept. */
   onLocked(): void {
+    // A toast can name hosts, and its undo no longer works. Only on the way from open to
+    // locked: later ones are messages for the lock screen.
+    if (this.unlocked) this.toasts = [];
     if (this.app) this.app = { ...this.app, unlocked: false };
     this.setupRunning = false;
     this.library = { hosts: [], folders: [], identities: [], savedPasswords: [] };
@@ -577,14 +594,12 @@ class Store {
     }
     const id = ++toastSeq;
     this.toasts = [...this.toasts, { id, kind, title, body, action }];
-    setTimeout(() => this.dismissToast(id), kind === 'error' ? 9000 : 5000);
   }
 
   /** Lock-screen messages (profiles, start over) are shown right away. */
   toastNow(kind: Toast['kind'], title: string, body?: string): void {
     const id = ++toastSeq;
     this.toasts = [...this.toasts, { id, kind, title, body }];
-    setTimeout(() => this.dismissToast(id), kind === 'error' ? 9000 : 5000);
   }
 
   /** Forgets the open workspace (tabs, drafts) — after "start over", the next vault must
@@ -801,6 +816,7 @@ class Store {
       await api.workspaceDelete(w.id);
       this.toast('info', t('app.workspaces.deleted', { name: w.name }), undefined, {
         label: t('common.actions.undo'),
+        undoesDelete: true,
         // a new id: the old one is remembered as deleted for sync
         run: () => api.workspaceSave({ ...w, id: '' }).catch((e) => this.error(t('app.workspaces.restoreFailed'), e)),
       });

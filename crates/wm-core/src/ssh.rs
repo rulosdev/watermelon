@@ -45,6 +45,10 @@ const MAX_KI_INSTRUCTIONS_BYTES: usize = 1024;
 const MAX_AGENT_CHANNELS: usize = 4;
 /// "Allow for 10 minutes on this connection".
 const AGENT_ALLOW_WINDOW: Duration = Duration::from_secs(10 * 60);
+/// How often a live connection's latency is measured again.
+const LATENCY_INTERVAL: Duration = Duration::from_secs(30);
+/// A server that takes longer than this to answer a ping has no latency worth showing.
+const PING_TIMEOUT: Duration = Duration::from_secs(10);
 /// known_hosts files bigger than this are not read (a few hundred thousand entries).
 const MAX_KNOWN_HOSTS_FILE: u64 = 16 * 1024 * 1024;
 /// The system-wide known_hosts, read only for revocations.
@@ -95,6 +99,24 @@ impl ExecOutput {
 impl Connection {
     pub fn is_closed(&self) -> bool {
         self.handle.is_closed()
+    }
+
+    /// The time a message takes to the server and back, in milliseconds (at least 1), or
+    /// None when it doesn't answer. The better of two tries: right after a login the server
+    /// is still starting the session and answers the first one late.
+    pub async fn latency(&self) -> Option<u32> {
+        let mut best: Option<Duration> = None;
+        for _ in 0..2 {
+            let sent = Instant::now();
+            tokio::time::timeout(PING_TIMEOUT, self.handle.send_ping()).await.ok()?.ok()?;
+            // A connection that closes meanwhile ends the wait without an answer.
+            if self.is_closed() {
+                return None;
+            }
+            let took = sent.elapsed();
+            best = Some(best.map_or(took, |b| b.min(took)));
+        }
+        best.map(|d| (d.as_millis() as u32).max(1))
     }
 
     pub async fn disconnect(&self) {
@@ -935,6 +957,7 @@ impl Manager {
                 Ok((c, true)) => {
                     let (core2, id2) = (core.clone(), host_id.to_string());
                     tokio::spawn(async move { after_connect(core2, id2).await });
+                    tokio::spawn(watch_latency(Arc::downgrade(core), Arc::downgrade(&c)));
                     Ok(c)
                 }
                 Err(e) => {
@@ -982,6 +1005,21 @@ impl Manager {
 
     pub async fn connected(&self) -> Vec<ConnectionDetails> {
         self.conns.lock().await.values().filter(|c| !c.is_closed()).map(|c| c.details.lock().unwrap().clone()).collect()
+    }
+}
+
+/// Reports a connection's latency now and every `LATENCY_INTERVAL`, until it closes. It
+/// holds the connection only while a ping is on its way, so it never keeps one open.
+async fn watch_latency(core: Weak<Core>, conn: Weak<Connection>) {
+    loop {
+        {
+            let Some(c) = conn.upgrade().filter(|c| !c.is_closed()) else { return };
+            let latency_ms = c.latency().await;
+            let Some(core) = core.upgrade().filter(|_| !c.is_closed()) else { return };
+            c.details.lock().unwrap().latency_ms = latency_ms;
+            core.emit(Event::Latency { host_id: c.host_id.clone(), latency_ms });
+        }
+        tokio::time::sleep(LATENCY_INTERVAL).await;
     }
 }
 
@@ -1127,7 +1165,6 @@ async fn connect_over(core: &Arc<Core>, through: Option<Arc<Connection>>, r: &Re
         }),
         reached_host_key: reached_host_key.clone(),
     };
-    let started = Instant::now();
     let attempt = async {
         match &through {
             None => {
@@ -1176,7 +1213,6 @@ async fn connect_over(core: &Arc<Core>, through: Option<Arc<Connection>>, r: &Re
         }
         Some(Ok(h)) => h,
     };
-    let latency = started.elapsed();
     if announce {
         core.emit(Event::ConnectionState { host_id: host.id.clone(), state: ConnState::Authenticating, message: None });
     }
@@ -1197,7 +1233,7 @@ async fn connect_over(core: &Arc<Core>, through: Option<Arc<Connection>>, r: &Re
         host_key_algorithm: if n[3].is_empty() { fp.0 } else { n[3].clone() },
         host_key_fingerprint: fp.1,
         user: r.user.clone(),
-        latency_ms: Some((latency.as_millis() as u32 / 3).max(1)),
+        latency_ms: None,
         connected_at: now_ms(),
         via: via.iter().map(|c| c.label.clone()).collect(),
     };
@@ -1933,5 +1969,92 @@ mod tests {
         // Entries without an algorithm stay strict.
         let legacy = vec![known("", "SHA256:old")];
         assert!(matches!(check_saved_keys(&legacy, "ssh-ed25519", "SHA256:ed"), KeyCheck::Changed { .. }));
+    }
+
+    /// Takes its time to trust a host key, like someone reading the prompt.
+    #[derive(Default)]
+    struct SlowReader {
+        core: std::sync::OnceLock<Weak<Core>>,
+        events: Mutex<Vec<Event>>,
+    }
+
+    const READING: Duration = Duration::from_millis(1500);
+
+    impl crate::events::EventSink for SlowReader {
+        fn emit(&self, e: Event) {
+            if let Event::HostKeyPrompt(p) = &e {
+                let (core, id) = (self.core.get().unwrap().clone(), p.prompt_id.clone());
+                std::thread::spawn(move || {
+                    std::thread::sleep(READING);
+                    core.upgrade().unwrap().prompts.respond_host_key(&id, HostKeyDecision::Trust, None, true).unwrap();
+                });
+            }
+            self.events.lock().unwrap().push(e);
+        }
+    }
+
+    /// An SSH server that lets anyone in.
+    struct OpenDoor;
+
+    impl russh::server::Handler for OpenDoor {
+        type Error = russh::Error;
+        async fn auth_none(&mut self, _user: &str) -> std::result::Result<russh::server::Auth, Self::Error> {
+            Ok(russh::server::Auth::Accept)
+        }
+    }
+
+    async fn open_door_server() -> u16 {
+        let config = Arc::new(russh::server::Config { keys: vec![keys::generate("ed25519", "").unwrap()], ..Default::default() });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((sock, _)) = listener.accept().await {
+                let config = config.clone();
+                tokio::spawn(async move {
+                    if let Ok(session) = russh::server::run_stream(config, sock, OpenDoor).await {
+                        let _ = session.await;
+                    }
+                });
+            }
+        });
+        port
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn latency_leaves_out_the_time_spent_on_a_prompt() {
+        let dir = tempfile::tempdir().unwrap();
+        let sink = Arc::new(SlowReader::default());
+        let core = Core::new(crate::paths::Paths::at(dir.path()), sink.clone()).unwrap();
+        sink.core.set(Arc::downgrade(&core)).unwrap();
+        core.vault_create_fast_for_tests("a long password").unwrap();
+        let host = Host { label: "near".into(), address: "127.0.0.1".into(), port: open_door_server().await, user: "me".into(), ..Default::default() };
+        let host = core.host_save(host).unwrap();
+
+        let started = Instant::now();
+        let conn = core.ssh.get(&core, &host.id).await.unwrap();
+        assert!(started.elapsed() >= READING, "the prompt was waited on");
+
+        let reported = || {
+            sink.events.lock().unwrap().iter().find_map(|e| match e {
+                Event::Latency { host_id, latency_ms } if *host_id == host.id => Some(*latency_ms),
+                _ => None,
+            })
+        };
+        while reported().is_none() {
+            assert!(started.elapsed() < Duration::from_secs(20), "no latency was reported");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let ms = reported().unwrap().expect("the server answers pings");
+        // A third of the wait is what used to be shown.
+        assert!((1..READING.as_millis() as u32 / 3).contains(&ms), "{ms} ms to this same computer");
+        assert_eq!(conn.details.lock().unwrap().latency_ms, Some(ms));
+
+        // A closed connection has none.
+        core.ssh.close(&core, &host.id).await;
+        while !conn.is_closed() {
+            assert!(started.elapsed() < Duration::from_secs(20), "the connection didn't close");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(conn.latency().await, None);
     }
 }

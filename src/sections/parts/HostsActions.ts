@@ -133,6 +133,7 @@ export async function deleteHosts(ids: string[]): Promise<boolean> {
     const token = await api.hostsDeleteMany(hosts.map((h) => h.id));
     store.toast('success', t('hosts.delete.done', { count: hosts.length, name: hosts[0].label }), t('hosts.delete.doneBody'), {
       label: t('common.actions.undo'),
+      undoesDelete: true,
       run: async () => {
         try {
           const n = await api.hostsRestore(token);

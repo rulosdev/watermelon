@@ -18,7 +18,7 @@
     "terminal": {
       "label": "Terminal",
       "sub": "Font, cursor and highlight rules",
-      "keywords": "font size line height cursor blink scrollback copy select bell renderer webgl ligatures highlight regex"
+      "keywords": "font size line height cursor blink scrollback copy select bell renderer webgl highlight regex"
     },
     "keyboard": {
       "label": "Keyboard",
@@ -28,7 +28,7 @@
     "security": {
       "label": "Security & privacy",
       "sub": "Safe defaults; risky options are off",
-      "keywords": "lock vault master password recovery key forgot host key legacy agent forwarding paste clipboard osc 52 links telemetry crash updates post-quantum"
+      "keywords": "lock vault master password recovery key forgot host key legacy agent forwarding paste clipboard osc 52 links telemetry updates post-quantum"
     },
     "transfers": {
       "label": "Transfers",
@@ -286,10 +286,6 @@
     "privacy": "Privacy",
     "telemetry": "Telemetry",
     "telemetryHint": "Nothing is collected, ever",
-    "crashReports": "Crash reports",
-    "crashReportsHint": "Kept on this computer. You see the redacted report before anything is sent.",
-    "crashAsk": "Ask every time",
-    "crashNever": "Never send",
     "updates": "Check for updates",
     "updatesHint": "Every few hours, asks GitHub for a newer version and downloads it. It installs when you close Watermelon."
   },

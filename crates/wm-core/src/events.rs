@@ -82,6 +82,9 @@ pub struct AgentSession {
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Event {
     ConnectionState { host_id: Id, state: ConnState, message: Option<String> },
+    /// Measured after connecting and every so often while the connection lasts (None: the
+    /// server didn't answer in time).
+    Latency { host_id: Id, latency_ms: Option<u32> },
     HostKeyPrompt(HostKeyPrompt),
     AuthPrompt(AuthPrompt),
     ChoicePrompt(ChoicePrompt),

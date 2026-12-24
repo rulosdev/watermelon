@@ -31,33 +31,20 @@
   import { watchUpdates } from './lib/updates';
   import { fresh } from './lib/motion';
   import { anyModalOpen } from './lib/modalStack';
-  import { fmtList, t, tParts } from './lib/i18n.svelte';
+  import { confirmQuit } from './lib/profiles';
+  import { t, tParts } from './lib/i18n.svelte';
 
   let bootError = $state<string | null>(null);
 
   onMount(() => {
-    // Quitting with unsaved editor changes asks first.
+    // Quitting asks first when it would lose or cut something.
     let unlistenClose: (() => void) | undefined;
     if (isTauri) {
       import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
         const win = getCurrentWindow();
         unlistenClose = await win.onCloseRequested(async (event) => {
-          const dirty = store.tabs.filter((t) => store.isDirty(t));
-          const running = store.runningIn(store.tabs);
-          if (!dirty.length && !running.length) return;
           event.preventDefault();
-          const lines = [
-            ...(dirty.length ? [t('app.close.unsavedMessage', { count: dirty.length, names: fmtList(dirty.map((d) => d.title.slice(2))) })] : []),
-            // the commands stay out of t(): shown exactly as typed
-            ...(running.length ? [`${t('app.quit.stillRunning')}\n${running.slice(0, 4).join('\n')}${running.length > 4 ? `\n${t('app.close.more', { count: running.length - 4 })}` : ''}`] : []),
-          ];
-          const ok = await store.confirm(
-            dirty.length ? t('app.quit.unsavedTitle', { count: dirty.length }) : t('app.quit.runningTitle'),
-            lines.join('\n\n'),
-            t('app.quit.anyway'),
-            true,
-          );
-          if (ok) await win.destroy();
+          if (await confirmQuit()) await win.destroy();
         });
       });
     }

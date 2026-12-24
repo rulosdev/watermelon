@@ -8,6 +8,7 @@
   const host = $derived(store.hostById(tab?.hostId));
   const st = $derived(host ? store.conn[host.id]?.state : undefined);
   const d = $derived(host ? store.details[host.id] : undefined);
+  const lat = $derived(host ? store.latency[host.id] : undefined);
   const running = $derived(store.transfers.filter((t) => t.state === 'running'));
   const speed = $derived(running.reduce((n, t) => n + t.speedBps, 0));
   const tunnels = $derived(Object.values(store.tunnelStatus).filter((t) => t.status === 'running').length);
@@ -26,7 +27,7 @@
     {#if d && st === 'connected'}
       <span class="item" title={t('app.status.hostKey', { fingerprint: d.hostKeyFingerprint })}><Icon name="shield" size={13} />{d.user} · {d.hostKeyAlgorithm.replace('ssh-', '')}</span>
       <span class="item" title={t('app.status.kexCipher')}>{short(d.kex)} · {short(d.cipher)}</span>
-      {#if d.latencyMs}<span class="item">{d.latencyMs} ms</span>{/if}
+      {#if lat}<span class="item">{lat} ms</span>{/if}
       {#if d.via.length}<span class="item">{t('app.status.via', { chain: d.via.join(' → ') })}</span>{/if}
     {:else if st}
       <span class="item">{t(`common.conn.${st}`)}</span>

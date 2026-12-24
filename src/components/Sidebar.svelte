@@ -216,11 +216,6 @@
     store.connect(h.id, { fresh: true });
   }
 
-  function latency(h: Host): string {
-    const d = store.details[h.id];
-    return store.conn[h.id]?.state === 'connected' && d?.latencyMs ? `${d.latencyMs} ms` : '';
-  }
-
   function hostItems(id: string): MenuItem[] {
     const h = store.hostById(id);
     return h ? hostMenu(h) : [];
@@ -392,7 +387,7 @@
 {#snippet hostRow(h: Host, key: string, inset: number, parent: string | null)}
   {@const env = store.envOf(h)}
   {@const color = hostColor(lib, h)}
-  {@const lat = latency(h)}
+  {@const lat = store.latency[h.id]}
   <div
     class="host"
     class:on={store.activeTab?.hostId === h.id}
@@ -418,7 +413,8 @@
     <span class="dot {statusClass(store.conn[h.id]?.state)}"></span>
     {#if color}<span class="hc" style="background:{color}"></span>{/if}
     <span class="grow ellipsis">{h.label}</span>
-    {#if lat}<span class="lat">{lat}</span>{:else if env === 'production'}<span class="badge production">prod</span>{/if}
+    {#if lat}<span class="lat">{lat} ms</span>{/if}
+    {#if env === 'production'}<span class="badge production">prod</span>{/if}
   </div>
 {/snippet}
 
@@ -609,7 +605,7 @@
   .host.on { background: var(--soft); }
   .host:focus-visible, .fold:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
   .hc { width: 3px; height: 13px; border-radius: 2px; flex: none; margin-left: -3px; }
-  .lat { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .lat { flex: none; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
   .fblock { border-radius: 6px; transition: background-color var(--t-base) var(--ease-out), box-shadow var(--t-base) var(--ease-out); }
   .fblock.drop { background: var(--soft2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
   .fold { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 4px; border-radius: 6px; color: var(--muted); font-weight: 550; font-size: 12.5px; cursor: pointer; outline: none; transition: color var(--t-fast), opacity var(--t-fast); }

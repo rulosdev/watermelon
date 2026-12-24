@@ -64,6 +64,8 @@
     },
     "runningTitle": "¿Salir con programas en ejecución?",
     "stillRunning": "Aún en ejecución:",
+    "liveTitle": "¿Salir con túneles o transferencias en curso?",
+    "stops": "Esto detendrá {list}.",
     "anyway": "Salir de todos modos"
   },
   "close": {

@@ -120,10 +120,6 @@
     <div class="t"><b>{t('terminal.settings.lineHeight')}</b></div>
     <input class="input mono num" type="number" min="1" max="2" step="0.05" value={term.lineHeight} onchange={(e) => setTerm('lineHeight', num(e, 1, 2, 1.2))} aria-label={t('terminal.settings.lineHeight')} />
   </div>
-  <div class="opt">
-    <div class="t"><b>{t('terminal.settings.ligatures')}</b><small>{t('terminal.settings.ligaturesHint')}</small></div>
-    <button class="toggle" class:on={term.ligatures} role="switch" aria-checked={term.ligatures} aria-label={t('terminal.settings.ligatures')} onclick={() => setTerm('ligatures', !term.ligatures)}></button>
-  </div>
   <div class="pvw" style:background={preview?.background} style:color={preview?.foreground}>
     {#each SAMPLE as line, i (i)}
       <div class="ln" style:font-family={term.fontFamily} style:font-size="{term.fontSize}px" style:line-height={term.lineHeight}>

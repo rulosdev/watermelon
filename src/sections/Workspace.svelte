@@ -32,6 +32,8 @@
 
   const host = $derived(store.hostById(tab.hostId));
   const production = $derived(store.envOf(host) === 'production');
+  /** Production and split terminals get a bar on top for their tag and buttons. */
+  const headed = $derived(production || !!splitTab);
   const splitKey = $derived(pretty(binding(store.settings, 'splitTerminal')));
   const filesKey = $derived(pretty(binding(store.settings, 'toggleFiles')));
   /** The file pane follows the terminal you are typing in. */
@@ -126,13 +128,25 @@
 </script>
 
 {#snippet filesButton()}
-  <button class="filesbtn" title={t('app.withShortcut', { label: t('app.termView.filesBeside'), key: filesKey })} onclick={() => (tab.companion = true)}>
+  <button class="filesbtn" aria-label={t('app.termView.filesBeside')} title={t('app.withShortcut', { label: t('app.termView.filesBeside'), key: filesKey })} onclick={() => (tab.companion = true)}>
     <Icon name="folder" size={14} />
   </button>
 {/snippet}
 
+<!-- The name, the production tag and the pane's buttons sit above the terminal, never over its text. -->
+{#snippet paneHead(shown: Tab, second: boolean)}
+  <div class="phead">
+    {#if production}<span class="envtag">{t('app.termView.production')}</span>{/if}
+    <span class="grow ellipsis">{tabTitle(shown)}</span>
+    {#if !tab.companion && (second || !splitTab)}{@render filesButton()}{/if}
+    {#if second}
+      <button class="filesbtn" title={t('app.withShortcut', { label: t('app.termView.closeSplit'), key: splitKey })} aria-label={t('app.termView.closeSplit')} onclick={closeSplit}><Icon name="x" size={13} /></button>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="ws" class:resizing={!!dragging} bind:this={box} onpointermove={onDrag} onpointerup={endDrag} onpointercancel={endDrag} role="presentation">
-  <div class="terms" class:split={!!splitTab} bind:this={terms}>
+  <div class="terms" bind:this={terms}>
     <div
       class="tpane"
       class:prod={production}
@@ -142,27 +156,29 @@
       onfocusin={() => (focused = 'main')}
       role="presentation"
     >
-      {#if production}<span class="envtag">{t('app.termView.production')}</span>{/if}
-      {#if tab.deferred}
-        <div class="deferred">
-          <Icon name="term" size={28} />
-          <b>{tabTitle(tab)}</b>
-          <span class="mut">{t('app.termView.restored')}</span>
-          <button class="btn pri" onclick={() => (tab.deferred = false)}><Icon name="bolt" size={14} />{tab.kind === 'local' ? t('app.termView.startShell') : t('common.actions.connect')}</button>
-        </div>
-      {:else}
-        <Terminal
-          bind:this={mainTerm}
-          {tab}
-          active={active && (!splitTab || focused === 'main')}
-          {production}
-          oncwd={(p) => {
-            cwd = p;
-            store.updateTab(tab.id, { cwd: p });
-          }}
-        />
-      {/if}
-      {#if !tab.companion && !splitTab}{@render filesButton()}{/if}
+      {#if headed}{@render paneHead(tab, false)}{/if}
+      <div class="tbody">
+        {#if tab.deferred}
+          <div class="deferred">
+            <Icon name="term" size={28} />
+            <b>{tabTitle(tab)}</b>
+            <span class="mut">{t('app.termView.restored')}</span>
+            <button class="btn pri" onclick={() => (tab.deferred = false)}><Icon name="bolt" size={14} />{tab.kind === 'local' ? t('app.termView.startShell') : t('common.actions.connect')}</button>
+          </div>
+        {:else}
+          <Terminal
+            bind:this={mainTerm}
+            {tab}
+            active={active && (!splitTab || focused === 'main')}
+            {production}
+            oncwd={(p) => {
+              cwd = p;
+              store.updateTab(tab.id, { cwd: p });
+            }}
+          />
+        {/if}
+        {#if !headed && !tab.companion}<div class="corner">{@render filesButton()}</div>{/if}
+      </div>
     </div>
     {#if splitTab}
       <div class="divider" class:on={dragging === 'split'} onpointerdown={(e) => startDrag('split', e)} ondblclick={resetRatio} role="separator" aria-orientation="vertical" aria-label={t('app.termView.resizeSplit')} title={t('app.termView.resizeSplitTitle')}></div>
@@ -175,18 +191,17 @@
         role="presentation"
         in:slideIn={{ x: 12 }}
       >
-        <Terminal
-          bind:this={splitTerm}
-          tab={splitTab}
-          owner={tab}
-          active={active && focused === 'split'}
-          {production}
-          oncwd={(p) => (splitCwd = p)}
-          onclosepane={closeSplit}
-        />
-        <div class="corner">
-          {#if !tab.companion}{@render filesButton()}{/if}
-          <button class="filesbtn" title={t('app.withShortcut', { label: t('app.termView.closeSplit'), key: splitKey })} aria-label={t('app.termView.closeSplit')} onclick={closeSplit}><Icon name="x" size={13} /></button>
+        {@render paneHead(splitTab, true)}
+        <div class="tbody">
+          <Terminal
+            bind:this={splitTerm}
+            tab={splitTab}
+            owner={tab}
+            active={active && focused === 'split'}
+            {production}
+            oncwd={(p) => (splitCwd = p)}
+            onclosepane={closeSplit}
+          />
         </div>
       </div>
     {/if}
@@ -213,17 +228,17 @@
   .ws.resizing { cursor: col-resize; user-select: none; -webkit-user-select: none; }
   .ws.resizing :global(.xterm) { pointer-events: none; }
   .terms { position: relative; flex: 1; min-width: 0; display: flex; }
-  .tpane { position: relative; flex: 1; min-width: 0; }
-  .tpane.prod { box-shadow: inset 0 2px 0 var(--accent); }
+  .tpane { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .tbody { position: relative; flex: 1; min-height: 0; }
+  .phead { height: 28px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 12px; background: var(--chrome); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  .tpane.prod .phead { box-shadow: inset 0 2px 0 var(--accent); }
   /* the terminal you are not typing in steps back a little */
   .tpane :global(.xterm) { transition: opacity var(--t-base) var(--ease-out); }
   .tpane.dim :global(.xterm) { opacity: 0.8; }
-  .envtag { position: absolute; top: 8px; right: 40px; z-index: 3; font: 700 10px/1 var(--ui); letter-spacing: 0.1em; color: var(--accent); background: var(--soft); padding: 4px 7px; border-radius: 4px; pointer-events: none; }
-  .terms.split .envtag { right: 12px; }
-  .filesbtn { position: absolute; top: 6px; right: 10px; z-index: 3; width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--muted); display: grid; place-items: center; cursor: pointer; opacity: 0.75; transition: opacity var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out); }
+  .envtag { flex: none; font: 700 10px/1 var(--ui); letter-spacing: 0.1em; color: var(--accent); background: var(--soft); padding: 4px 7px; border-radius: 4px; }
+  .filesbtn { flex: none; width: 24px; height: 22px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--muted); display: grid; place-items: center; cursor: pointer; opacity: 0.75; transition: opacity var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out); }
   .filesbtn:hover { color: var(--fg); opacity: 1; }
-  .corner { position: absolute; top: 6px; right: 10px; z-index: 3; display: flex; gap: 4px; }
-  .corner .filesbtn { position: static; }
+  .corner { position: absolute; top: 6px; right: 10px; z-index: 3; }
   .divider { width: 5px; margin: 0 -2px; cursor: col-resize; z-index: 4; position: relative; flex: none; touch-action: none; }
   .divider::after { content: ''; position: absolute; left: 2px; top: 0; bottom: 0; width: 1px; background: var(--line); transition: background-color var(--t-fast) var(--ease-out); }
   .divider:hover::after, .divider.on::after { background: var(--accent); width: 2px; left: 1.5px; }

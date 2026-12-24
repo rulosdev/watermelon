@@ -281,6 +281,7 @@
       if (draft.id === tun.id) newTunnel();
       store.toast('success', t('tunnels.delete.done', { name: tun.name }), undefined, {
         label: t('common.actions.undo'),
+        undoesDelete: true,
         run: () => {
           api.tunnelSave(snap).catch((e) => store.error(t('tunnels.delete.restoreFailed'), e));
         },

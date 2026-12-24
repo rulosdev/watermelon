@@ -178,8 +178,6 @@
     "fontSize": "Tamaño de fuente",
     "fontSizeHint": "Ctrl + y Ctrl − lo cambian en la terminal",
     "lineHeight": "Altura de línea",
-    "ligatures": "Ligaduras",
-    "ligaturesHint": "Une caracteres como -> y != en las fuentes que lo admiten",
     "colors": "Colores",
     "colorsHint": "· un host puede usar los suyos (Host → Terminal)",
     "themeLabel": "Tema de la terminal",

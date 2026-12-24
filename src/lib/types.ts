@@ -170,7 +170,6 @@ export interface TerminalSettings {
   copyOnSelect: boolean;
   theme: string;
   bell: 'visual' | 'sound' | 'none';
-  ligatures: boolean;
   renderer: 'auto' | 'webgl' | 'dom';
 }
 
@@ -185,7 +184,6 @@ export interface SecuritySettings {
   legacyAlgorithms: boolean;
   agentForwardingDefault: boolean;
   checkUpdates: boolean;
-  crashReports: 'ask' | 'never';
   clearClipboardSeconds: number;
 }
 
@@ -343,6 +341,7 @@ export interface ConnectionDetails {
   hostKeyAlgorithm: string;
   hostKeyFingerprint: string;
   user: string;
+  /** Measured by a connection test; live connections report theirs in `store.latency`. */
   latencyMs: number | null;
   connectedAt: number;
   via: string[];
@@ -495,6 +494,7 @@ export type ConnState = 'connecting' | 'authenticating' | 'connected' | 'reconne
 
 export type WmEvent =
   | { type: 'connectionState'; hostId: Id; state: ConnState; message: string | null }
+  | { type: 'latency'; hostId: Id; latencyMs: number | null }
   | ({ type: 'hostKeyPrompt' } & HostKeyPrompt)
   | ({ type: 'authPrompt' } & AuthPrompt)
   | ({ type: 'choicePrompt' } & ChoicePrompt)

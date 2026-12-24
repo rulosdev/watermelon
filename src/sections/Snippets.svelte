@@ -249,6 +249,7 @@
       draft = null;
       store.toast('success', t('snippets.delete.done', { name: snap.name }), undefined, {
         label: t('common.actions.undo'),
+        undoesDelete: true,
         run: () => {
           api.snippetSave(snap).catch((e) => store.error(t('snippets.delete.restoreFailed'), e));
         },

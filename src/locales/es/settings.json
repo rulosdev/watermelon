@@ -18,7 +18,7 @@
     "terminal": {
       "label": "Terminal",
       "sub": "Fuente, cursor y reglas de resaltado",
-      "keywords": "fuente letra tamaño altura línea cursor parpadeo historial desplazamiento copiar seleccionar campana renderizador webgl ligaduras resaltado regex"
+      "keywords": "fuente letra tamaño altura línea cursor parpadeo historial desplazamiento copiar seleccionar campana renderizador webgl resaltado regex"
     },
     "keyboard": {
       "label": "Teclado",
@@ -28,7 +28,7 @@
     "security": {
       "label": "Seguridad y privacidad",
       "sub": "Valores seguros; las opciones riesgosas están desactivadas",
-      "keywords": "bloquear bóveda contraseña maestra clave recuperación olvidé clave del host heredados antiguos reenvío del agente pegar portapapeles osc 52 enlaces telemetría fallos errores actualizaciones poscuántico"
+      "keywords": "bloquear bóveda contraseña maestra clave recuperación olvidé clave del host heredados antiguos reenvío del agente pegar portapapeles osc 52 enlaces telemetría actualizaciones poscuántico"
     },
     "transfers": {
       "label": "Transferencias",
@@ -286,10 +286,6 @@
     "privacy": "Privacidad",
     "telemetry": "Telemetría",
     "telemetryHint": "Nunca se recopila nada",
-    "crashReports": "Informes de fallos",
-    "crashReportsHint": "Se guardan en esta computadora. Ves el informe censurado antes de que se envíe algo.",
-    "crashAsk": "Preguntar cada vez",
-    "crashNever": "No enviar nunca",
     "updates": "Buscar actualizaciones",
     "updatesHint": "Cada pocas horas busca una versión nueva en GitHub y la descarga. Se instala cuando cierras Watermelon."
   },

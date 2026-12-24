@@ -620,7 +620,8 @@ pub async fn connection_test(core: &Arc<Core>, host: Host) -> Result<ConnectionD
     let mut r = r?;
     r.use_saved_secrets = stored.is_some_and(|s| same_destination(&s, &r));
     let conn = crate::ssh::connect_resolved(core, &r).await?;
-    let d = conn.details.lock().unwrap().clone();
+    let mut d = conn.details.lock().unwrap().clone();
+    d.latency_ms = conn.latency().await;
     conn.disconnect().await;
     Ok(d)
 }

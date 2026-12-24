@@ -64,6 +64,8 @@
     },
     "runningTitle": "Quit while programs are running?",
     "stillRunning": "Still running:",
+    "liveTitle": "Quit with tunnels or transfers running?",
+    "stops": "This stops {list}.",
     "anyway": "Quit anyway"
   },
   "close": {

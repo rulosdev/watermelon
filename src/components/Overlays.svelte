@@ -1,7 +1,7 @@
 <script lang="ts">
   // Context menu + toasts.
   import Icon from './Icon.svelte';
-  import { store } from '../lib/state.svelte';
+  import { store, toastTime, type Toast } from '../lib/state.svelte';
   import { isTopModal, popModal, pushModal } from '../lib/modalStack';
   import { fadeOut, flip, popOut, slideOut } from '../lib/motion';
   import { trapFocus } from '../lib/focus';
@@ -63,6 +63,37 @@
 
   function close() {
     store.menu = null;
+  }
+
+  /** Takes a toast away when its time is up. Pointing at it or focusing it stops the count;
+   *  it then goes on where it was, never with less than two seconds left. */
+  function expires(node: HTMLElement, toast: Toast) {
+    let left = toastTime(toast);
+    let since = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let hover = false;
+    let focus = false;
+    const update = () => {
+      if (hover || focus) {
+        if (timer === undefined) return;
+        clearTimeout(timer);
+        timer = undefined;
+        left = Math.max(2000, left - (Date.now() - since));
+      } else if (timer === undefined) {
+        since = Date.now();
+        timer = setTimeout(() => store.dismissToast(toast.id), left);
+      }
+    };
+    const enter = () => { hover = true; update(); };
+    const leave = () => { hover = false; update(); };
+    const focusIn = () => { focus = true; update(); };
+    const focusOut = () => { focus = false; update(); };
+    node.addEventListener('pointerenter', enter);
+    node.addEventListener('pointerleave', leave);
+    node.addEventListener('focusin', focusIn);
+    node.addEventListener('focusout', focusOut);
+    update();
+    return { destroy: () => clearTimeout(timer) };
   }
 
   let askValue = $state('');
@@ -131,7 +162,7 @@
 
 <div class="toasts" aria-live="polite">
   {#each store.toasts as toast (toast.id)}
-    <div class="toast {toast.kind}" animate:flip out:slideOut={{ x: 28 }}>
+    <div class="toast {toast.kind}" use:expires={toast} animate:flip out:slideOut={{ x: 28 }}>
       <span class="ti"><Icon name={toast.kind === 'success' ? 'check' : toast.kind === 'error' ? 'alert' : toast.kind === 'warning' ? 'alert' : 'info'} size={16} /></span>
       <div class="grow selectable"><b>{toast.title}</b>{#if toast.body}<small>{toast.body}</small>{/if}</div>
       {#if toast.action}<button class="btn sm" onclick={() => { toast.action!.run(); store.dismissToast(toast.id); }}>{toast.action.label}</button>{/if}

@@ -106,8 +106,8 @@ const db = {
 function defaultSettings(): T.Settings {
   return {
     accent: '#C41E3A', appearance: 'dark', motion: 'system', language: 'system',
-    terminal: { fontFamily: 'JetBrains Mono, Cascadia Code, Fira Code, DejaVu Sans Mono, monospace', fontSize: 13, lineHeight: 1.25, cursorStyle: 'block', cursorBlink: true, scrollback: 10000, copyOnSelect: false, theme: 'watermelon', bell: 'visual', ligatures: false, renderer: 'auto' },
-    security: { autoLockMinutes: 15, lockOnSleep: true, lockOnScreenLock: true, pasteWarning: 'always', osc52Write: 'ask', linkOpen: 'ask', pqKexFirst: true, legacyAlgorithms: false, agentForwardingDefault: false, checkUpdates: true, crashReports: 'ask', clearClipboardSeconds: 30 },
+    terminal: { fontFamily: 'JetBrains Mono, Cascadia Code, Fira Code, DejaVu Sans Mono, monospace', fontSize: 13, lineHeight: 1.25, cursorStyle: 'block', cursorBlink: true, scrollback: 10000, copyOnSelect: false, theme: 'watermelon', bell: 'visual', renderer: 'auto' },
+    security: { autoLockMinutes: 15, lockOnSleep: true, lockOnScreenLock: true, pasteWarning: 'always', osc52Write: 'ask', linkOpen: 'ask', pqKexFirst: true, legacyAlgorithms: false, agentForwardingDefault: false, checkUpdates: true, clearClipboardSeconds: 30 },
     transfers: { parallelFiles: 4, verifyChecksum: false, conflictDefault: 'ask', bandwidthLimitKbps: 0, keepAwake: true, exclude: ['.git', 'node_modules'], keepExec: false },
     notifications: { transferDone: true, disconnect: true, agentInput: true, agentDone: true, commandDone: false },
     sync: { enabled: true, backend: 'folder', folderPath: '/home/you/Syncthing/watermelon', what: { hosts: true, identities: true, keys: ['k-work'], snippets: true, settings: true, history: false }, lastSync: now - 120000 },
@@ -548,6 +548,7 @@ export async function mockInvoke<R>(cmd: string, a: Record<string, any>): Promis
       emit({ type: 'connectionState', hostId: a.hostId, state: 'connecting', message: null });
       await delay(300);
       emit({ type: 'connectionState', hostId: a.hostId, state: 'connected', message: null });
+      emit({ type: 'latency', hostId: a.hostId, latencyMs: 18 });
       return r(openTerm(channelOf(a.onData), h?.label ?? 'server', h?.user || 'deploy', '/srv/api'));
     }
     case 'terminal_open_local': {

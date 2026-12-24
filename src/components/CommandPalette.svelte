@@ -170,8 +170,7 @@
   function hostItem(h: T.Host, group: string, s: number): Item {
     const env = store.envOf(h);
     const port = effectivePort(store.library, h);
-    const d = store.details[h.id];
-    const connected = store.conn[h.id]?.state === 'connected';
+    const lat = store.latency[h.id];
     return {
       key: `h:${h.id}`,
       group,
@@ -180,7 +179,7 @@
       icon: 'server',
       color: hostColor(store.library, h),
       badge: env !== 'none' ? env : undefined,
-      meta: connected && d?.latencyMs ? `${d.latencyMs} ms` : group === 'recent' && h.lastUsed ? fmtAgo(h.lastUsed) : undefined,
+      meta: lat ? `${lat} ms` : group === 'recent' && h.lastUsed ? fmtAgo(h.lastUsed) : undefined,
       score: s,
       host: true,
       sub: { title: h.label, icon: 'server', items: () => hostActions(h) },

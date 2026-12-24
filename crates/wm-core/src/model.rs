@@ -516,7 +516,6 @@ pub struct TerminalSettings {
     pub copy_on_select: bool,
     pub theme: String,
     pub bell: String,
-    pub ligatures: bool,
     pub renderer: String,
 }
 
@@ -532,7 +531,6 @@ impl Default for TerminalSettings {
             copy_on_select: false,
             theme: "watermelon".into(),
             bell: "visual".into(),
-            ligatures: false,
             renderer: "auto".into(),
         }
     }
@@ -558,8 +556,6 @@ pub struct SecuritySettings {
     /// Ask GitHub for a newer version every few hours and download it (src-tauri's
     /// updates.rs). The only request the app makes by itself.
     pub check_updates: bool,
-    /// "ask" | "never"
-    pub crash_reports: String,
     pub clear_clipboard_seconds: u32,
 }
 
@@ -576,7 +572,6 @@ impl Default for SecuritySettings {
             legacy_algorithms: false,
             agent_forwarding_default: false,
             check_updates: true,
-            crash_reports: "ask".into(),
             clear_clipboard_seconds: 30,
         }
     }
@@ -816,6 +811,7 @@ pub struct ConnectionDetails {
     pub host_key_algorithm: String,
     pub host_key_fingerprint: String,
     pub user: String,
+    /// None until it is measured (`Connection::latency`), which is never part of connecting.
     pub latency_ms: Option<u32>,
     pub connected_at: i64,
     pub via: Vec<String>,
